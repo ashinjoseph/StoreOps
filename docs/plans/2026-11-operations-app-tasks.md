@@ -1708,9 +1708,11 @@ resolves. The same figures are a copy: set it aside. Seen in a browser at
 phone width on a local fictional database: $113.00 voided, $90.40 counted,
 no page errors. Migration 0020;
 [ADR-0033](../adr/0033-an-updated-invoice-replaces-the-one-it-updates.md).
-**For the owner:** an update is recognised only by the same supplier and
-invoice number; an updated invoice with a new number is two receipts, and
-the old one is voided by hand.
+An update is recognised only by the same supplier and invoice number; an
+updated invoice with a new number is two receipts, and the old one is voided
+by hand. **The owner agreed (Nov 28).** The bookkeeper's open questions
+(QuickBooks export, HST, credit notes, dates, records) are in a shared
+question list the owner takes to their next meeting; the answers feed P5-09.
 
 ## Phase 6 — App
 
