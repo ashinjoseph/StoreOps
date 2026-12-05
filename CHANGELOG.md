@@ -2064,3 +2064,34 @@ New: `ops/test/staging-config.test.ts`, `ops/test/staging-tool.test.ts`,
 `ops/test/keep-awake.test.ts`, written first and seen failing on the previous
 code.
 
+
+### The staging app can be tried with the fictional store (card P2-10b)
+
+- **One switch, set by the owner:** the repository variable
+  `OPS_STAGING_SEED`. Empty: nothing happens. `fictional`: the next staging run
+  loads the repo's fictional store (five invented people, two tills, 120 days)
+  into the staging database. Any other value fails the run; no value loads
+  real data.
+- **Only into an empty database, never twice:** with anything in it, the load
+  says *the staging database already holds data: nothing was loaded* and
+  touches nothing. It goes through the import tool's own path in one
+  transaction, every fictional person with the owner's PIN
+  (`OPS_STAGING_SEED_PIN`, 6 to 8 digits, easy ones refused) hashed with
+  `OPS_STAGING_PIN_PEPPER`; no fixture PIN reaches the hosted database.
+  WhatsApp is written off and the fixture's phone numbers blank; one audit
+  row, `staging.seeded`, marks the database as fictional, and the real import
+  refuses it.
+- **A sign-in check** at the end of the run signs in once as the fictional
+  admin at the staging address and out again: the only way to learn that the
+  GitHub pepper is the Worker's `PIN_PEPPER`.
+- [The hosted staging deploy](docs/guides/hosted-deploy.md), "Try it with the
+  fictional store": the owner's steps, who the people are, and how to empty
+  the staging database again before the real copy.
+- **The sign-in page takes a PIN of 4 to 8 digits** in the Operations app, as
+  its server and Staff screen always did (the page stopped at 4, so a longer
+  PIN could not be typed). Inside Apps Script the four-digit check and its
+  words are unchanged. `tests/suites/ui-login-pin.js`, seen failing first.
+
+New: `ops/test/seed-staging.test.ts` and `ops/test/staging-signin.test.ts`;
+`ops/test/staging-config.test.ts` extended. Written first and seen failing on
+the previous code and against each of ten deliberate mutations.

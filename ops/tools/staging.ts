@@ -6,6 +6,8 @@
  *   node --experimental-strip-types ops/tools/staging.ts preflight   every secret present; the migration secret shaped right
  *   node --experimental-strip-types ops/tools/staging.ts buckets     the two staging buckets exist (made if missing)
  *   node --experimental-strip-types ops/tools/staging.ts health      the deployed /health answers 200 and healthy
+ *   node --experimental-strip-types ops/tools/staging.ts signin      the fictional admin signs in, once, with the seed PIN
+ *                                                                     (card P2-10b; only when the seed ran or found its own load)
  *
  * Exit code: 0 passed, 1 failed (the reason printed in words), 2 usage.
  *
@@ -18,6 +20,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const GUIDE = "docs/guides/hosted-deploy.md";
@@ -25,6 +28,8 @@ const STEP_HYPERDRIVE = `${GUIDE}, "Step 1"`;
 const STEP_SECRETS = `${GUIDE}, "Step 2"`;
 const STEP_TOKEN = `${GUIDE}, "Step 5"`;
 const STEP_FIRST_RUN = `${GUIDE}, "Step 3"`;
+const STEP_PEPPER = `${GUIDE}, "Step 4"`;
+const FICTIONAL_SECTION = `${GUIDE}, "Try it with the fictional store"`;
 
 export const STAGING_BUCKETS = ["storeops-receipts-staging", "storeops-backups-staging"] as const;
 
@@ -255,6 +260,113 @@ export async function healthGate(deps: HealthDeps): Promise<Outcome> {
   return { ok: false, lines };
 }
 
+// ---- the sign-in check (card P2-10b) ----------------------------------------------------------------------
+
+/**
+ * The only way to learn that the pepper the seed hashed the PINs with (the GitHub secret OPS_STAGING_PIN_PEPPER)
+ * is the Worker's PIN_PEPPER, which nothing can read back: sign in with it. ONE attempt per run, never a retry: a
+ * refused attempt counts towards the app's own lockout (login_max_fails, 5, within login_lockout_mins, 60, of the
+ * first refusal, per name), so a wrong pepper costs one failure per run and a sixth run within that hour finds
+ * the name locked; the lock ends 60 minutes after the first refused attempt. A success clears the count.
+ */
+export const PEPPER_MISMATCH = "the PIN was refused: OPS_STAGING_PIN_PEPPER in GitHub is not the same value as PIN_PEPPER on the Worker (or the Worker has none)";
+
+/** The staging Worker's own workers.dev address, and nothing else, is ever signed in to. */
+export const STAGING_HOST = /^storeops-ops-staging\.[a-z0-9-]+\.workers\.dev$/;
+
+export interface RpcAnswer {
+  status: number;
+  text(): Promise<string>;
+}
+
+export interface SignInDeps {
+  address: string;
+  name: string;
+  pin: string;
+  /** POST `body` (JSON) to `url`; one call is one request, never retried here. */
+  post: (url: string, body: string) => Promise<RpcAnswer>;
+}
+
+interface RpcBody {
+  ok?: unknown;
+  result?: { success?: unknown; token?: unknown; error?: unknown } | null;
+  error?: { message?: unknown };
+}
+
+async function readRpc(res: RpcAnswer): Promise<RpcBody> {
+  try {
+    return JSON.parse(await res.text()) as RpcBody;
+  } catch {
+    return {};
+  }
+}
+
+export async function signInCheck(deps: SignInDeps): Promise<Outcome> {
+  const lines: string[] = [];
+  let res: RpcAnswer;
+  try {
+    res = await deps.post(`${deps.address}/rpc/rpcLogin`, JSON.stringify({ args: [deps.name, deps.pin] }));
+  } catch (err) {
+    lines.push(error(`The sign-in check could not reach ${deps.address} (${err instanceof Error ? err.name : "no answer"}). It tries once only; re-run the workflow.`));
+    return { ok: false, lines };
+  }
+  const body = await readRpc(res);
+  const result = body.result;
+  if (res.status === 200 && body.ok === true && result && result.success === true && typeof result.token === "string" && result.token !== "") {
+    lines.push("sign-in check: the fictional admin signed in with OPS_STAGING_SEED_PIN: the two peppers are the same.");
+    // Sign out again, so the check leaves no session behind. Never printed: the token.
+    let out: RpcAnswer | null = null;
+    try {
+      out = await deps.post(`${deps.address}/rpc/rpcLogout`, JSON.stringify({ args: [result.token] }));
+    } catch {
+      out = null;
+    }
+    const outBody = out === null ? {} : await readRpc(out);
+    if (out !== null && out.status === 200 && outBody.ok === true) lines.push("sign-in check: signed out again.");
+    else lines.push("::warning::The sign-in check signed in but could not sign out: the session ends by itself after 24 hours (the setting session_hours).");
+    return { ok: true, lines };
+  }
+  if (res.status === 200 && body.ok === true && result && result.success === false) {
+    const said = typeof result.error === "string" ? result.error : "";
+    if (/^Too many failed attempts/.test(said)) {
+      lines.push(
+        error(
+          `The fictional admin is locked out by the app's own lockout (5 refused sign-ins within 60 minutes), so this run's PIN was not even checked. The earlier refusals mean OPS_STAGING_PIN_PEPPER in GitHub is not the same value as PIN_PEPPER on the Worker. Make the two the same (${FICTIONAL_SECTION}, item 1), wait until 60 minutes after the first refused attempt, then re-run.`,
+        ),
+      );
+    } else if (said === "Account is inactive") {
+      lines.push(error(`The fictional admin is switched off (inactive) in the staging app, so the sign-in check cannot tell whether the peppers match. Switch the person back on in Staff, or see ${FICTIONAL_SECTION}, item 7.`));
+    } else {
+      lines.push(
+        error(
+          `${PEPPER_MISMATCH}. Put the Worker's PIN_PEPPER value in the GitHub secret OPS_STAGING_PIN_PEPPER (${FICTIONAL_SECTION}, item 1); the PINs already stored were hashed with the GitHub value, so see item 7 to start again. Each refused run counts towards the app's lockout (5 within an hour).`,
+        ),
+      );
+    }
+    return { ok: false, lines };
+  }
+  const message = typeof body.error?.message === "string" ? body.error.message : "";
+  if (message === "SERVER_ERROR") {
+    lines.push(
+      error(
+        `The sign-in answered SERVER_ERROR, so the PIN could not be checked. Most often the Worker has no PIN_PEPPER (${STEP_PEPPER}); otherwise the sign-in ran out of processing time on the free plan (${GUIDE}, "Limits of the free plans that this app may meet"). The Worker's log says which.`,
+      ),
+    );
+    return { ok: false, lines };
+  }
+  lines.push(error(`The sign-in check got an answer it does not understand from ${deps.address}/rpc/rpcLogin (HTTP ${res.status}). It tries once only; re-run the workflow.`));
+  return { ok: false, lines };
+}
+
+/** The fictional admin's name, from the fixture itself (scripts/docs/fixtures.js): the first person whose role is admin. */
+export function fictionalAdminName(): string {
+  const req = createRequire(import.meta.url);
+  const { STAFF } = req("../../scripts/docs/fixtures.js") as { STAFF: Array<{ name: string; role: string }> };
+  const admin = STAFF.find((s) => s.role === "admin");
+  if (admin === undefined) throw new Error("the fixture has no admin");
+  return admin.name;
+}
+
 // ---- main ---------------------------------------------------------------------------------------------------
 
 export interface MainDeps {
@@ -263,6 +375,7 @@ export interface MainDeps {
   run?: Runner;
   fetch?: HealthDeps["fetch"];
   sleep?: HealthDeps["sleep"];
+  post?: SignInDeps["post"];
 }
 
 const OPS_DIR = fileURLToPath(new URL("../", import.meta.url));
@@ -271,6 +384,11 @@ const OPS_DIR = fileURLToPath(new URL("../", import.meta.url));
 const realRunner: Runner = (args) => {
   const r = spawnSync("npx", ["--no-install", "wrangler", ...args], { cwd: OPS_DIR, env: process.env, encoding: "utf8" });
   return { status: r.status ?? 1, output: `${r.stdout ?? ""}${r.stderr ?? ""}` };
+};
+
+const realPost: SignInDeps["post"] = async (url, body) => {
+  const res = await fetch(url, { method: "POST", redirect: "manual", headers: { "content-type": "application/json" }, body, signal: AbortSignal.timeout(30_000) });
+  return { status: res.status, text: () => res.text() };
 };
 
 const realFetch: HealthDeps["fetch"] = async (url) => {
@@ -306,7 +424,46 @@ export async function main(argv: readonly string[], deps: MainDeps): Promise<num
     }
     return report(outcome);
   }
-  deps.print("usage: staging.ts preflight | buckets | health");
+  if (cmd === "signin") {
+    const resultPath = deps.env["OPS_SEED_RESULT_PATH"];
+    let seeded = "";
+    try {
+      seeded = present(resultPath) ? readFileSync(resultPath, "utf8").trim() : "";
+    } catch {
+      seeded = "";
+    }
+    if (seeded === "not-asked") {
+      deps.print("sign-in check: skipped (the fictional store was not asked for: OPS_STAGING_SEED is empty).");
+      return 0;
+    }
+    if (seeded !== "seeded" && seeded !== "already") {
+      deps.print(error("The sign-in check found no result from the seed step, so it does not know whether to sign in. Re-run the workflow."));
+      return 1;
+    }
+    const pin = deps.env["OPS_STAGING_SEED_PIN"];
+    if (!present(pin)) {
+      deps.print(error(`the GitHub secret OPS_STAGING_SEED_PIN is missing or empty (${FICTIONAL_SECTION}, item 2).`));
+      return 1;
+    }
+    const file = deps.env["WRANGLER_OUTPUT_FILE_PATH"];
+    let text = "";
+    try {
+      text = present(file) ? readFileSync(file, "utf8") : "";
+    } catch {
+      text = "";
+    }
+    // Only ever the address this run's staging deploy printed, and only if it is the staging Worker's own.
+    const address = deployedAddress(text);
+    if (address === null || !STAGING_HOST.test(new URL(address).hostname)) {
+      deps.print(error("The sign-in check signs in only to the staging Worker's own address (storeops-ops-staging.<subdomain>.workers.dev), as this run's deploy printed it, and found none."));
+      return 1;
+    }
+    const outcome = await signInCheck({ address, name: fictionalAdminName(), pin, post: deps.post ?? realPost });
+    const summary = deps.env["GITHUB_STEP_SUMMARY"];
+    if (present(summary)) appendFileSync(summary, `\nSign-in check: ${outcome.ok ? "the fictional admin signed in (the peppers match)" : "FAILED (see the step's log)"}\n`);
+    return report(outcome);
+  }
+  deps.print("usage: staging.ts preflight | buckets | health | signin");
   return 2;
 }
 

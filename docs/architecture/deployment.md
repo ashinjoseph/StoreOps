@@ -53,7 +53,10 @@ to the working branch that changes `ops/` or a page under `src/`: preflight (sec
 printed), typecheck and tests against Postgres 17, the two staging buckets, the
 migrations as `ops_owner` over verified TLS, `wrangler deploy --env staging`, and
 a `/health` gate that also fails when the database link signs in as anything but
-`ops_app`. No pull-request trigger, read-only `contents` permission, one run at
+`ops_app`. Then, only when the repository variable `OPS_STAGING_SEED` is
+`fictional`, it loads the repo's fictional store into the staging database
+(empty only; never anything real; every fictional person with the owner's
+staging PIN) and signs in once to check the PIN pepper (card P2-10b). No pull-request trigger, read-only `contents` permission, one run at
 a time. Production (the top level of `ops/wrangler.toml`) keeps a placeholder
 database until the switch. The owner's steps, failure messages, rollback and
 costs: [the hosted deploy guide](../guides/hosted-deploy.md).

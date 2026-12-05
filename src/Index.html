@@ -1270,7 +1270,7 @@
     </div>
     <div class="field">
       <label>Input PIN</label>
-      <input type="tel" inputmode="numeric" pattern="[0-9]*" maxlength="4"
+      <input type="tel" inputmode="numeric" pattern="[0-9]*" maxlength="8"
              id="loginPin" class="pin-input" autocomplete="off">
     </div>
     <button class="btn-primary" id="loginBtn">Sign in</button>
@@ -1634,7 +1634,10 @@
     const name = $('loginName').value;
     const pin = $('loginPin').value.trim();
     if (!pin) return showLoginError('PIN is required');
-    if (pin.length !== 4) return showLoginError('PIN must be 4 digits');
+    // The Operations app takes a PIN of 4 to 8 digits (as its server and Staff screen do). Inside Apps Script
+    // the PINs are four characters and the check is as it always was.
+    if (isOpsApp_()) { if (!/^[0-9]{4,8}$/.test(pin)) return showLoginError('PIN must be 4 to 8 digits'); }
+    else if (pin.length !== 4) return showLoginError('PIN must be 4 digits');
     $('loginBtn').disabled = true;
     $('loginBtn').textContent = 'Signing in…';
     try {

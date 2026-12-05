@@ -92,6 +92,9 @@ table.
 
 ## History
 
+- **Dec 2026:** in the Operations app the sign-in page takes a PIN of 4 to 8
+  digits, as its server and Staff screen do; inside Apps Script the page
+  still asks for exactly four (`tests/suites/ui-login-pin.js`).
 - **Nov 2026:** the Operations app gets calls and screens of its own
   ([ADR-0023](../adr/0023-the-operations-app-has-rpcs-and-screens-of-its-own.md)).
   A drawer entry marked `opsOnly` shows only there; inside Apps Script

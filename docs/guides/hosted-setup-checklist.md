@@ -102,6 +102,12 @@ On the Settings screen, as an admin:
 
 ## 6. What to try in the rehearsal
 
+To try all of this first with invented data (five fictional people, two
+tills, 120 days of sales) before anything real is loaded: [the deploy
+guide](hosted-deploy.md), "Try it with the fictional store". It loads only
+into an empty staging database, and says how to empty it again before the
+real copy.
+
 In this order, each on the hosted app:
 
 1. Sign in, open and close a till, reconcile. (No WhatsApp or Clover keys:

@@ -30,6 +30,8 @@ waits for it, and a run is never stopped half way.
 | 4 | Migrate | Brings the staging database's tables up to date, signed in as `ops_owner`, over an encrypted connection whose certificate is checked against Supabase's own certificate | a migration fails, or the certificate does not check out |
 | 5 | Deploy | `wrangler deploy --env staging`: the Worker `storeops-ops-staging`, its page, its four schedules, its database link and its two buckets | Cloudflare refuses |
 | 6 | Health gate | Asks the new address's `/health` for up to a minute | it never answers "healthy" |
+| 7 | Seed | Only when you set the variable `OPS_STAGING_SEED` to `fictional`: loads the fictional store into the **empty** staging database ("Try it with the fictional store" below). Otherwise says *not asked for* | a setting it needs is missing or too weak, the variable has another value, or the database holds something that is not the fictional store |
+| 8 | Sign-in check | When the seed loaded the store (or found it there): signs in once, as the fictional admin, at the new address, and signs out | the PIN is refused (the two `PIN_PEPPER` values differ) |
 
 The address is printed in the run's summary (the first page of the run). It is
 `https://storeops-ops-staging.<your workers.dev subdomain>.workers.dev`.
@@ -42,6 +44,9 @@ The settings the workflow reads (names only; the values are in GitHub):
 | `CLOUDFLARE_ACCOUNT_ID` | secret | already set |
 | `OPS_DB_OWNER_URL` | secret | **to add**: Step 2 |
 | `OPS_DB_CA_CERT` | variable (a secret also works) | **to add**: Step 2. Public, not a secret |
+| `OPS_STAGING_PIN_PEPPER` | secret | only for the fictional store: the Worker's `PIN_PEPPER` again ("Try it with the fictional store", item 1) |
+| `OPS_STAGING_SEED_PIN` | secret | only for the fictional store: the PIN you choose (item 2) |
+| `OPS_STAGING_SEED` | variable | only for the fictional store: `fictional` switches the load on (item 3) |
 
 ## What it never does
 
@@ -56,6 +61,9 @@ The settings the workflow reads (names only; the values are in GitHub):
 - Never sets the Worker's own secrets (`PIN_PEPPER` and the others). You set
   those, in Cloudflare (Step 4).
 - Never changes the Hyperdrive config. You do (Step 1).
+- Never loads anything unless you set `OPS_STAGING_SEED` to `fictional`;
+  never loads real data; never adds to, changes or deletes rows that are
+  already in the database.
 
 ## Your remaining steps, in order
 
@@ -135,8 +143,9 @@ workflow. (If you would rather not wait, ask for a push.) Open the repository's
   a **workers.dev subdomain**: open **Workers & Pages** in the Cloudflare
   dashboard once and accept or choose one, then re-run.
 
-The database is empty after the first run (tables, no people). Bringing data
-in and signing in are the rehearsal itself ([the checklist](hosted-setup-checklist.md),
+The database is empty after the first run (tables, no people). To try the
+app with invented data first, see "Try it with the fictional store" below.
+Bringing the real data in is the rehearsal itself ([the checklist](hosted-setup-checklist.md),
 section 6), not this workflow.
 
 ### Step 4. After the first green run: `PIN_PEPPER`
@@ -182,6 +191,122 @@ Tokens**, the token, **Edit**, **Add more**, choose it, **Continue to
 summary**, **Update token**. The token's value does not change, so the GitHub
 secret stays as it is.
 
+## Try it with the fictional store
+
+After the first green run the staging database has its tables and no rows:
+nobody can sign in. This section loads the repo's **fictional store** into it
+(the same invented people, tills and sales the tests and the screenshots use),
+so you can try the hosted app on your phone before anything real goes near
+it. Do it once `PIN_PEPPER` is set on the Worker (Step 4).
+
+It is switched on by you, with a repository variable, and happens on the
+next run. It loads only into an **empty** staging database: if anything is
+there, it says *the staging database already holds data: nothing was loaded*
+and touches nothing. There is no setting that loads real data.
+
+1. **The GitHub secret `OPS_STAGING_PIN_PEPPER`.** The same value you gave the
+   Worker as `PIN_PEPPER` in Step 4 (from your password manager, *StoreOps
+   staging PIN_PEPPER*). The PINs are hashed with it, and a PIN hashed with a
+   different value never signs in. Cloudflare cannot show the Worker's value
+   again, so copy it from the password manager. In GitHub: the repository's
+   **Settings**, **Secrets and variables**, **Actions**, **Secrets** tab,
+   **New repository secret**. Name `OPS_STAGING_PIN_PEPPER`, paste, save. It
+   must be 16 characters or more.
+2. **The GitHub secret `OPS_STAGING_SEED_PIN`.** A PIN of **6 to 8 digits**
+   that you choose, for signing in as any of the fictional people. Same
+   place, **New repository secret**, name `OPS_STAGING_SEED_PIN`. The staging
+   address is on the public internet, so easy PINs are refused: `000000`,
+   `111111`, `123456`, `654321`, one digit repeated (`777777`), and a straight
+   run up or down (`234567`, `87654321`). Keep it in your password manager.
+
+   The sign-in page takes a PIN of 4 to 8 digits (it took exactly 4 until
+   Dec 5; the server and the Staff screen always took 4 to 8).
+3. **The repository variable `OPS_STAGING_SEED` = `fictional`.** Same page,
+   **Variables** tab, **New repository variable**: name `OPS_STAGING_SEED`,
+   value `fictional` (lower case, nothing else). Left empty or not there, the
+   load does nothing. Any other value fails the run.
+4. **Re-run the workflow.** On the Actions tab, open the last run of
+   **Operations app to staging** and press **Re-run all jobs** (or push a
+   change to `ops/`). Two steps at the end are new:
+   - **Seed (the fictional store, when asked for)** says
+     *seed: loaded the fictional store … tables, … rows*, then *5 people,
+     every one with the PIN in OPS_STAGING_SEED_PIN*. On later runs it says
+     *the staging database already holds data: nothing was loaded (it is the
+     fictional store …)*: that is right, nothing is loaded twice.
+   - **Sign-in check (the fictional admin, once)** signs in to the staging
+     address as the fictional admin with your PIN, then signs out. *the two
+     peppers are the same* means sign-in works. If it says *the PIN was
+     refused: OPS_STAGING_PIN_PEPPER in GitHub is not the same value as
+     PIN_PEPPER on the Worker (or the Worker has none)*, the two values differ:
+     see the table below.
+
+   The run's summary page says which happened, in one line each.
+5. **Who is in the fictional store.** Five invented people, all with the PIN
+   you chose in item 2 (the fixture's own four-digit PINs are never used):
+
+   | Name | Role | |
+   |---|---|---|
+   | Priya Nair | admin | the owner; the sign-in check signs in as her |
+   | Daniel Okafor | manager | the store manager; holds the business cash |
+   | Maya Chen | employee | her cstore till is open today |
+   | Jordan Reyes | employee | |
+   | Sam Patel | employee | |
+
+   The store: both tills, **cstore** and **vape**, with **120 days** of shifts,
+   sales and daily reconciliations up to the day before the load (the dates
+   move with the day it is loaded). The cstore moved to ePOS 21 days before
+   (one card figure since then); the vape till splits credit and debit. Also:
+   pay and payments, three commission rules and the bonuses they gave, and
+   weekly cash handovers to the manager, with the last few shifts' cash still
+   out. Products, suppliers and the shopping list are not in the Operations
+   app, so they are not loaded.
+
+   The load switches off what would call anyone: `notifier_enabled` is
+   written `false` (the fixture has it on), and the fixture's two WhatsApp
+   phone numbers and its WhatsApp address are left blank. Clover, the till
+   link and the assistants' door stay off as they are by default. The
+   database is marked as the fictional load by one row in the audit log,
+   action `staging.seeded` (Audit screen, by SYSTEM), saying which commit
+   loaded it.
+6. **What to try:** [the hosted setup checklist](hosted-setup-checklist.md),
+   section 6, on your phone, at the address in the run's summary. Sign in as
+   Priya Nair to see everything, as Maya Chen to close her open till.
+7. **When you are done with the fictional store** and the real copy is to
+   be loaded, the staging database has to be emptied first: the real import
+   refuses a database that holds anything, so fictional and real data can
+   never mix. No tool here deletes anything; you do it, in this order:
+   1. Delete the repository variable `OPS_STAGING_SEED` (Settings, Secrets
+      and variables, Actions, Variables). Do this **first**, or the next run
+      loads the fictional store again.
+   2. In the Supabase dashboard, open the Operations project's **SQL
+      editor** and run:
+
+      ```sql
+      drop schema ops cascade;
+      create schema ops authorization ops_owner;
+      grant usage on schema ops to ops_app, ops_read;
+      alter default privileges for role ops_owner in schema ops grant select, insert, update on tables to ops_app;
+      alter default privileges for role ops_owner in schema ops grant select on tables to ops_read;
+      alter default privileges for role ops_owner in schema ops grant usage, select on sequences to ops_app;
+      ```
+
+      The first two statements empty it: **`drop schema ops cascade`
+      destroys every table of the Operations app and every row in them** (the
+      fictional store, every sign-in and audit row since, the record of which
+      migrations ran); `create schema` makes it again, empty. The last four put
+      back what dropping the schema also removes: the app's and the reader's
+      right to use it, as the roles script first gave them. Without those
+      four, the app cannot read its own tables (the health gate then fails).
+      It does not touch the three roles or their passwords, the Hyperdrive
+      config, the Worker, `PIN_PEPPER`, or the files in the two staging
+      buckets.
+   3. Re-run the workflow. The migrations rebuild every table, empty, and
+      the seed step says *not asked for*. The database is then ready for the
+      real import.
+
+   The two GitHub secrets `OPS_STAGING_PIN_PEPPER` and `OPS_STAGING_SEED_PIN`
+   can then be deleted too; nothing uses them while the variable is unset.
+
 ## What each failure message means
 
 | The red line says | What it means | Fix |
@@ -204,6 +329,17 @@ secret stays as it is.
 | *… as the owner of schema ops* or *… a role that cannot write* | the Hyperdrive config signs in as `ops_owner` or `ops_read` | Step 1 |
 | *The staging Worker answers but cannot reach the database* | the link's host, port, user or password is wrong, or the project is paused | Step 1; in Supabase, resume the project if it says *Paused* |
 | *Wrangler's output did not name an address* or *did not answer /health with 200* | the address is new and not reachable yet, or workers.dev is off | Re-run; Step 3, last item |
+| *seed: not asked for* | a message, not a failure: `OPS_STAGING_SEED` is not set | "Try it with the fictional store", item 3, if you want the load |
+| *the repository variable OPS_STAGING_SEED holds a value this step does not know* | it is set to something other than `fictional` | set it to `fictional`, or delete it |
+| *the GitHub secret OPS_STAGING_PIN_PEPPER is missing or empty* or *… is shorter than 16 characters* | item 1 not done, or something else pasted | "Try it with the fictional store", item 1 |
+| *the GitHub secret OPS_STAGING_SEED_PIN is missing or empty*, *… must be 6 to 8 digits*, *… one of the first PINs anyone would try*, *… one digit repeated* or *… a straight run of digits* | item 2 not done, or the PIN is too easy (it is never shown) | choose another: item 2 |
+| *the staging database already holds data: nothing was loaded (it is the fictional store …)* | a message, not a failure: it was loaded on an earlier run | nothing |
+| *the staging database already holds data: nothing was loaded, and it is NOT the fictional load* | something else is in the staging database; nothing was touched | delete the variable `OPS_STAGING_SEED`, and ask before emptying anything (item 7) |
+| *the seed runs only from the staging workflow's own step* | the seed tool was started some other way | it is not meant to be run by hand |
+| *the PIN was refused: OPS_STAGING_PIN_PEPPER in GitHub is not the same value as PIN_PEPPER on the Worker (or the Worker has none)* | the two pepper values differ. The PINs in the database were hashed with the GitHub value, so they do not work with the Worker's | Decide which value to keep. Easiest: put the Worker's value in `OPS_STAGING_PIN_PEPPER` and load again (item 7, then the variable again). Or set the Worker's `PIN_PEPPER` to the GitHub value (Step 4) and re-run: nothing has to be reloaded |
+| *The fictional admin is locked out by the app's own lockout* | five runs in a row were refused within an hour (each run tries once and counts as one wrong PIN for Priya Nair; so does a wrong try on your phone) | fix the pepper as above, wait an hour from the first refused run, re-run |
+| *The sign-in answered SERVER_ERROR* | the Worker has no `PIN_PEPPER`, or sign-in ran out of processing time | Step 4; or "Limits of the free plans" below |
+| *The sign-in check signs in only to the staging Worker's own address* | the deploy did not print the `storeops-ops-staging` address | Step 3, last item |
 
 ## Going back
 

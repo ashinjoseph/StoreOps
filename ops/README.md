@@ -26,7 +26,10 @@ Hosted, it runs as the staging Worker `storeops-ops-staging` (`wrangler.toml`,
 push to the working branch: checks, the two staging buckets, `npm run db:migrate`
 as `ops_owner` (with `OPS_DB_CA_CERT` the connection verifies the server's
 certificate; a local database without it connects as before), then
-`npx wrangler deploy --env staging` and a `/health` gate. The top level of
+`npx wrangler deploy --env staging` and a `/health` gate; then, when the owner
+sets the repository variable `OPS_STAGING_SEED` to `fictional`, `tools/seed-staging.ts`
+loads the fictional store into the empty staging database and `tools/staging.ts signin`
+signs in once (card P2-10b; not an npm script on purpose). The top level of
 `wrangler.toml` is production and keeps a placeholder database on purpose: never
 deploy without `--env staging`. Steps and costs:
 [docs/guides/hosted-deploy.md](../docs/guides/hosted-deploy.md).

@@ -431,6 +431,18 @@ and its `/health` answered healthy as the app's own role. Three earlier runs
 stopped safely before touching anything: the certificate missing, the
 migration secret still naming `postgres`, then a refused password; the
 preflight now names each of those mistakes in words.
+**The fictional store (P2-10b, Dec 5; the owner: "load the fictional store
+first").** Switched on by the repository variable `OPS_STAGING_SEED` =
+`fictional`: the workflow loads the repo's fictional store into the EMPTY
+staging database through the import's own path (a database that holds
+anything is never touched), every fictional person with the PIN the owner
+chose (`OPS_STAGING_SEED_PIN`, hashed with `OPS_STAGING_PIN_PEPPER`), marks
+the load with an audit row, switches WhatsApp off, and then signs in once at
+the deployed address to prove the pepper matches the Worker's. No value loads
+real data. Found on the way and fixed at landing: the sign-in page took
+exactly 4 digits though the server takes 4 to 8; in the Operations app it now
+takes 4 to 8. How to empty the staging database again before the real copy
+is in [the guide](../guides/hosted-deploy.md).
 **Open, for the owner:**
 1. **Workers Free allows 10 ms of CPU per request and five schedules per
    account.** A PIN check and the nightly copy may each go over 10 ms; the

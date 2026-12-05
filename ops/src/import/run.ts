@@ -104,6 +104,59 @@ export function classifyTabs(contract: Contract, exported: ExportDir): { load: S
 /** The tables in the order of the export's tabs, for a stable report. */
 const rank = (exported: ExportDir): Map<string, number> => new Map(exported.tabs.map((t) => [t.entry.name, t.entry.index]));
 
+export interface ImportTabsOptions {
+  /** The tabs to load: already sorted by classifyTabs (or, for the staging seed, the fictional store's own). */
+  load: readonly SheetTab[];
+  dryRun: boolean;
+  /** The exact number of rejects accepted (0: none). The transaction commits only for a real run with exactly these. */
+  accepted: number;
+  openSessionsBlank: boolean;
+  pepper: string;
+  contract: Contract;
+  migrationsDir?: string;
+  storeId: string;
+}
+
+export interface ImportTabsResult {
+  result: LoadResult;
+  rules: RulesReport;
+  committed: boolean;
+}
+
+/**
+ * The import's database half, on a connection the caller owns (connected, not in a transaction): the rules,
+ * then ONE transaction that checks the database (migrated, the expected shape, the store, every table it loads
+ * into empty), loads every tab, checks the counts and commits only as `accepted` says. runImport calls it for
+ * an export directory; the staging seed (src/staging/seed.ts, card P2-10b) calls it for the fictional store, so
+ * both go through the same path. Nothing is ever deleted.
+ */
+export async function importTabs(client: pg.Client, options: ImportTabsOptions): Promise<ImportTabsResult> {
+  const { contract, storeId } = options;
+  const { report: rules, prepare } = createRules({ openSessionsBlank: options.openSessionsBlank, pepper: options.pepper });
+  const tableNames = sheetTables(contract);
+  let committed = false;
+  const result = await loadTabs(client, options.load, {
+    contract,
+    storeId,
+    extraColumns: EXTRA_COLUMNS,
+    prepare,
+    afterBegin: async (db) => {
+      await checkMigrations(db, options.migrationsDir);
+      await checkSchemaShape(db, contract, tableNames, EXTRA_COLUMNS);
+      await checkStore(db, storeId);
+      await checkEmpty(db, tableNames);
+    },
+    beforeFinish: async (db, r) => {
+      await checkCounts(db, Object.fromEntries(tableNames.map((t) => [t, r.counts[t]?.inserted ?? 0])));
+    },
+    finish: (r) => {
+      committed = !options.dryRun && r.rejects.length === options.accepted;
+      return committed ? "commit" : "rollback";
+    },
+  });
+  return { result, rules, committed };
+}
+
 export async function runImport(options: RunOptions): Promise<RunResult> {
   const startedAt = new Date();
   const pepper = checkPepper(options.pepper);
@@ -112,7 +165,6 @@ export async function runImport(options: RunOptions): Promise<RunResult> {
   const { load, skipped } = classifyTabs(contract, exported);
   const storeId = options.storeId ?? "store_main";
   const accepted = options.acceptRejects ?? 0;
-  const { report: rules, prepare } = createRules({ openSessionsBlank: options.openSessionsBlank, pepper });
   const tableNames = sheetTables(contract);
 
   const client = new pg.Client({ connectionString: options.databaseUrl });
@@ -120,27 +172,19 @@ export async function runImport(options: RunOptions): Promise<RunResult> {
   client.on("error", () => undefined);
   await client.connect();
   let result: LoadResult;
+  let rules: RulesReport;
   let committed = false;
   try {
-    result = await loadTabs(client, load, {
+    ({ result, rules, committed } = await importTabs(client, {
+      load,
+      dryRun: options.dryRun,
+      accepted,
+      openSessionsBlank: options.openSessionsBlank,
+      pepper,
       contract,
+      ...(options.migrationsDir !== undefined ? { migrationsDir: options.migrationsDir } : {}),
       storeId,
-      extraColumns: EXTRA_COLUMNS,
-      prepare,
-      afterBegin: async (db) => {
-        await checkMigrations(db, options.migrationsDir);
-        await checkSchemaShape(db, contract, tableNames, EXTRA_COLUMNS);
-        await checkStore(db, storeId);
-        await checkEmpty(db, tableNames);
-      },
-      beforeFinish: async (db, r) => {
-        await checkCounts(db, Object.fromEntries(tableNames.map((t) => [t, r.counts[t]?.inserted ?? 0])));
-      },
-      finish: (r) => {
-        committed = !options.dryRun && r.rejects.length === accepted;
-        return committed ? "commit" : "rollback";
-      },
-    });
+    }));
   } finally {
     await client.end().catch(() => undefined);
   }

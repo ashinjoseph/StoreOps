@@ -4,7 +4,8 @@ name: Operations app to staging
 #
 # On every push to the working branch that touches ops/, a page under src/*.html (or this file): check the app, make sure the two
 # staging buckets exist, run the database migrations as ops_owner, deploy the Worker storeops-ops-staging
-# (`wrangler deploy --env staging`), then ask the deployed /health until it is healthy. Each step fails the
+# (`wrangler deploy --env staging`), then ask the deployed /health until it is healthy; then, only when the owner
+# asked for it (card P2-10b), load the fictional store and sign in once to check the PIN pepper. Each step fails the
 # run in plain words; the logic of the steps that decide anything is in ops/tools/staging.ts, which has
 # tests (ops/test/staging-tool.test.ts; this file's shape is pinned by ops/test/staging-config.test.ts).
 #
@@ -110,3 +111,29 @@ jobs:
         run: node --experimental-strip-types ops/tools/staging.ts health
         env:
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.ndjson
+
+      # Card P2-10b. Only when the repository VARIABLE OPS_STAGING_SEED is "fictional" (empty: nothing; anything
+      # else: the run fails). Loads the repo's fictional store, once, into an EMPTY staging database (a database
+      # that holds anything is never touched), as ops_owner over the migrations' TLS, every fictional person with
+      # the owner's PIN, and marks it as the fictional load. ops/tools/seed-staging.ts; tests in
+      # ops/test/seed-staging.test.ts. The only place OPS_SEED_TARGET is set.
+      - name: Seed (the fictional store, when asked for)
+        run: node --import ./ops/tools/ts-resolve.mjs --experimental-strip-types ops/tools/seed-staging.ts
+        env:
+          OPS_SEED_TARGET: staging
+          OPS_STAGING_SEED: ${{ vars.OPS_STAGING_SEED }}
+          OPS_DB_OWNER_URL: ${{ secrets.OPS_DB_OWNER_URL }}
+          OPS_DB_CA_CERT: ${{ vars.OPS_DB_CA_CERT || secrets.OPS_DB_CA_CERT }}
+          OPS_STAGING_PIN_PEPPER: ${{ secrets.OPS_STAGING_PIN_PEPPER }}
+          OPS_STAGING_SEED_PIN: ${{ secrets.OPS_STAGING_SEED_PIN }}
+          OPS_SEED_RESULT_PATH: ${{ runner.temp }}/seed-result.txt
+
+      # When the seed loaded the store or found its own load: sign in ONCE, at the address this run's deploy
+      # printed, as the fictional admin with OPS_STAGING_SEED_PIN, then sign out. The only way to learn that the
+      # GitHub pepper is the Worker's. Prints no token and no PIN.
+      - name: Sign-in check (the fictional admin, once)
+        run: node --experimental-strip-types ops/tools/staging.ts signin
+        env:
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.ndjson
+          OPS_SEED_RESULT_PATH: ${{ runner.temp }}/seed-result.txt
+          OPS_STAGING_SEED_PIN: ${{ secrets.OPS_STAGING_SEED_PIN }}

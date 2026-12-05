@@ -5,8 +5,9 @@
 // What is pinned: staging is a separate Worker with every binding the code needs and its own buckets; the
 // top level (production) still cannot deploy by accident; the workflow runs only on a push to the working
 // branch, with read-only permissions, one at a time, in the order preflight, checks, buckets, migrations,
-// deploy, health; and no step prints a secret, puts one on a command line, or turns on tracing.
-import { readFileSync } from "node:fs";
+// deploy, health, then (card P2-10b) the seed and the sign-in check; and no step prints a secret, puts one on a
+// command line, or turns on tracing. The seed's two new secrets reach those two steps only.
+import { readdirSync, readFileSync } from "node:fs";
 import { unstable_readConfig } from "wrangler";
 import { parse } from "yaml";
 import { describe, expect, it } from "vitest";
@@ -18,7 +19,7 @@ const WORKFLOW_PATH = new URL("../../.github/workflows/ops-staging-deploy.yml", 
 const WORKING_BRANCH = "claude/branch-divergence-merge-analysis-p4lsfm";
 const STAGING_HYPERDRIVE_ID = "9060c89d95c34fbd99782321b434107c";
 const PLACEHOLDER = "REPLACE_IN_P2-10";
-const SECRET_NAMES = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "OPS_DB_OWNER_URL"] as const;
+const SECRET_NAMES = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "OPS_DB_OWNER_URL", "OPS_STAGING_PIN_PEPPER", "OPS_STAGING_SEED_PIN"] as const;
 
 type Config = ReturnType<typeof unstable_readConfig>;
 const read = (env?: string): Config => unstable_readConfig({ config: new URL("wrangler.toml", OPS).pathname, ...(env ? { env } : {}) });
@@ -179,12 +180,12 @@ describe("the workflow: when it runs and with what rights", () => {
 });
 
 describe("the workflow: the order of its steps", () => {
-  it("preflight, then checks, then buckets, then migrations, then deploy, then the health gate", () => {
+  it("preflight, then checks, then buckets, then migrations, then deploy, then the health gate, then the seed, then the sign-in check", () => {
     const w = workflow();
     const jobs = Object.values(w.jobs);
     expect(jobs).toHaveLength(1);
     const steps = (jobs[0] as Job).steps;
-    const order = ["preflight", "typecheck", "test", "buckets", "migrate", "deploy", "health"].map((p) => stageIndex(steps, p));
+    const order = ["preflight", "typecheck", "test", "buckets", "migrate", "deploy", "health", "seed", "sign-in check"].map((p) => stageIndex(steps, p));
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     // Preflight is the first thing after the checkout and Node: before anything is installed.
     expect(stageIndex(steps, "preflight")).toBe(2);
@@ -194,7 +195,7 @@ describe("the workflow: the order of its steps", () => {
 
   it("the preflight, buckets and health steps are the tested tool (tools/staging.ts), not inline logic", () => {
     const steps = allSteps(workflow());
-    for (const [stage, cmd] of [["preflight", "preflight"], ["buckets", "buckets"], ["health", "health"]] as const) {
+    for (const [stage, cmd] of [["preflight", "preflight"], ["buckets", "buckets"], ["health", "health"], ["sign-in check", "signin"]] as const) {
       const step = steps[stageIndex(steps, stage)] as Step;
       expect(step.run?.trim()).toBe(`node --experimental-strip-types ops/tools/staging.ts ${cmd}`);
     }
@@ -257,6 +258,90 @@ describe("the workflow: no secret is ever printed or put on a command line", () 
     for (const stage of ["typecheck", "test"]) {
       const s = steps[stageIndex(steps, stage)] as Step;
       expect(JSON.stringify(s.env ?? {})).not.toMatch(/secrets\.|vars\./);
+    }
+  });
+});
+
+// ---- card P2-10b: the fictional store, when asked for ----------------------------------------------------
+
+describe("the workflow: the seed and the sign-in check (card P2-10b)", () => {
+  const steps = (): Step[] => allSteps(workflow());
+  const at = (prefix: string): Step => {
+    const all = steps();
+    return all[stageIndex(all, prefix)] as Step;
+  };
+
+  it("exactly two steps were added, right after the health gate, and the sign-in check is the last step", () => {
+    const all = steps();
+    expect(all).toHaveLength(12);
+    expect(all.slice(-3).map((s) => (s.name ?? "").split(" (")[0])).toEqual(["Health gate", "Seed", "Sign-in check"]);
+    expect(at("seed").name).toBe("Seed (the fictional store, when asked for)");
+    expect(stageIndex(all, "sign-in check")).toBe(all.length - 1);
+    expect(stageIndex(all, "seed")).toBe(stageIndex(all, "health") + 1);
+    expect(stageIndex(all, "seed")).toBeGreaterThan(stageIndex(all, "migrate"));
+    expect(stageIndex(all, "seed")).toBeGreaterThan(stageIndex(all, "deploy"));
+  });
+
+  it("the seed step is the tested tool, run from the repository's root, and nothing else", () => {
+    const s = at("seed");
+    expect(s.run?.trim()).toBe("node --import ./ops/tools/ts-resolve.mjs --experimental-strip-types ops/tools/seed-staging.ts");
+    expect(s["working-directory"]).toBeUndefined();
+    expect(s.with).toBeUndefined();
+    expect(s.uses).toBeUndefined();
+  });
+
+  it("the seed step's env: the switch from a repository VARIABLE (no fallback), the target fixed to staging, the owner's connection as the migrations have it, and the two new secrets", () => {
+    expect(at("seed").env).toEqual({
+      OPS_SEED_TARGET: "staging",
+      OPS_STAGING_SEED: "${{ vars.OPS_STAGING_SEED }}",
+      OPS_DB_OWNER_URL: "${{ secrets.OPS_DB_OWNER_URL }}",
+      OPS_DB_CA_CERT: "${{ vars.OPS_DB_CA_CERT || secrets.OPS_DB_CA_CERT }}",
+      OPS_STAGING_PIN_PEPPER: "${{ secrets.OPS_STAGING_PIN_PEPPER }}",
+      OPS_STAGING_SEED_PIN: "${{ secrets.OPS_STAGING_SEED_PIN }}",
+      OPS_SEED_RESULT_PATH: "${{ runner.temp }}/seed-result.txt",
+    });
+  });
+
+  it("the sign-in check's env: the deploy's own record of the address, the seed's result and the PIN; no pepper, no database", () => {
+    expect(at("sign-in check").env).toEqual({
+      WRANGLER_OUTPUT_FILE_PATH: "${{ runner.temp }}/wrangler-output.ndjson",
+      OPS_SEED_RESULT_PATH: "${{ runner.temp }}/seed-result.txt",
+      OPS_STAGING_SEED_PIN: "${{ secrets.OPS_STAGING_SEED_PIN }}",
+    });
+  });
+
+  it("the new secrets and the switch reach only these two steps; OPS_SEED_TARGET is set by the seed step alone", () => {
+    const seedName = at("seed").name;
+    const signInName = at("sign-in check").name;
+    for (const s of steps()) {
+      const env = JSON.stringify(s.env ?? {});
+      if (s.name !== seedName) {
+        for (const word of ["OPS_STAGING_PIN_PEPPER", '"OPS_STAGING_SEED"', "vars.OPS_STAGING_SEED", "OPS_SEED_TARGET"]) expect(env, `${s.name}: ${word}`).not.toContain(word);
+      }
+      if (s.name !== seedName && s.name !== signInName) expect(env, s.name).not.toContain("OPS_STAGING_SEED_PIN");
+    }
+    const w = workflow();
+    expect(JSON.stringify(w.env ?? {})).not.toMatch(/OPS_STAGING|OPS_SEED/);
+    for (const job of Object.values(w.jobs)) expect(JSON.stringify(job.env ?? {})).not.toMatch(/OPS_STAGING|OPS_SEED/);
+    // The steps before them keep exactly their own settings.
+    expect(Object.keys(at("deploy").env ?? {}).sort()).toEqual(["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "WRANGLER_OUTPUT_FILE_PATH"]);
+    expect(Object.keys(at("health").env ?? {})).toEqual(["WRANGLER_OUTPUT_FILE_PATH"]);
+    expect(Object.keys(at("preflight").env ?? {}).sort()).toEqual(["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "OPS_DB_CA_CERT", "OPS_DB_OWNER_URL"]);
+    expect(Object.keys(at("buckets").env ?? {}).sort()).toEqual(["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"]);
+  });
+
+  it("the seed can be run by nothing else: no other workflow names it or its settings, and no npm script a person would run by habit does", () => {
+    const dir = new URL("../../.github/workflows/", import.meta.url);
+    for (const f of readdirSync(dir)) {
+      if (f === "ops-staging-deploy.yml") continue;
+      const text = readFileSync(new URL(f, dir), "utf8");
+      for (const word of ["seed-staging", "OPS_SEED_TARGET", "OPS_STAGING_SEED", "OPS_STAGING_PIN_PEPPER", "staging.ts signin"]) expect(text, `${f}: ${word}`).not.toContain(word);
+    }
+    expect(steps().filter((s) => (s.run ?? "").includes("seed-staging")).map((s) => s.name)).toEqual([at("seed").name]);
+    expect(steps().filter((s) => s.env !== undefined && "OPS_SEED_TARGET" in s.env).map((s) => s.name)).toEqual([at("seed").name]);
+    for (const pkg of ["../package.json", "../../package.json"]) {
+      const scripts = (JSON.parse(readFileSync(new URL(pkg, import.meta.url), "utf8")) as { scripts?: Record<string, string> }).scripts ?? {};
+      for (const [name, cmd] of Object.entries(scripts)) expect(cmd, `${pkg} ${name}`).not.toMatch(/seed-staging|OPS_SEED_TARGET|staging\.ts signin/);
     }
   });
 });
