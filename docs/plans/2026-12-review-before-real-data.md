@@ -1,7 +1,9 @@
 # Review before real data (Dec 5, 2026)
 
-Status: findings only. Nothing here is fixed yet; the owner decides what is
-built. Six independent reviewers each ran the Operations app locally at
+Status: the owner chose what is built first (Dec 5): A1 to A6 and A8 to A10
+are being fixed, then A7; the answers are at the end of this page and in the
+[task ledger](2026-11-operations-app-tasks.md). The findings below are as
+reported. Six independent reviewers each ran the Operations app locally at
 commit `875d25d`, with the same fictional store the hosted staging app
 uses, and reported. None changed the code. This page is their findings
 combined, with duplicates merged and ranked by what must happen before the
@@ -100,3 +102,7 @@ right keyboards.
 5. Cloudflare's paid plan (US$5 a month) if sign-in or the nightly copy
    exceeds the free plan's limit, and to run staging and production together.
 6. Is the nightly Google Sheet copy still wanted, or is a CSV export enough?
+
+Answered on Dec 5: (1) a secret link, sent in the WhatsApp message; (2) yes;
+(3) to anyone but themselves; (4) the region does not matter, keep it.
+Questions 5 and 6 are open.

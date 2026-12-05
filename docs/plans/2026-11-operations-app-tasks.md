@@ -1769,8 +1769,22 @@ store and reported; none changed the code. Their findings, combined and
 ranked, with the questions for the owner:
 [Review before real data](2026-12-review-before-real-data.md). Thirteen
 items are marked "before real data", eleven "should", and the consolidation
-work is listed for after the switch. Nothing from it is built yet: the owner
-decides what goes first.
+work is listed for after the switch.
+
+**The owner's answers (Dec 5).** Fix nine of the thirteen first: A1, A2, A3,
+A4, A5, A6, A8, A9, A10 (cards R1, R2 and R3, in progress). Then:
+
+- The no-login report pages get **a secret link**, the one sent in the
+  WhatsApp message (A4).
+- One person **should** be able to work both tills in a day (A7): card R4.
+- A cashier may hand cash to **anyone** but themselves (A2).
+- The database region does not matter: it stays where it is.
+- New: **a manager can fix shifts**, not only an admin: add or change one
+  that is in progress, remove one, give it to someone else, and correct
+  earlier ones when the times were different. Card R4.
+
+Still open: A11, A12 (part of R2), A13, the "should" list, the paid plan,
+and whether the nightly Google Sheet copy is still wanted.
 
 ## Phase 6 — App
 
