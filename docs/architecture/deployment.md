@@ -44,6 +44,20 @@ Apps Script. The script IDs are written inline in each workflow instead of
 coming from a secret, so the target of a deploy is visible in review. The only
 secret is `CLASPRC_JSON` (the clasp OAuth credentials).
 
+### The Operations app (staging only)
+
+The Operations app under `ops/` (not live) has one hosted environment, for the
+rehearsal: the Cloudflare Worker `storeops-ops-staging` over the Operations
+Supabase project. `.github/workflows/ops-staging-deploy.yml` deploys it on a push
+to the working branch that changes `ops/` or a page under `src/`: preflight (secrets present, none
+printed), typecheck and tests against Postgres 17, the two staging buckets, the
+migrations as `ops_owner` over verified TLS, `wrangler deploy --env staging`, and
+a `/health` gate that also fails when the database link signs in as anything but
+`ops_app`. No pull-request trigger, read-only `contents` permission, one run at
+a time. Production (the top level of `ops/wrangler.toml`) keeps a placeholder
+database until the switch. The owner's steps, failure messages, rollback and
+costs: [the hosted deploy guide](../guides/hosted-deploy.md).
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every push and pull request:

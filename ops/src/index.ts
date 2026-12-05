@@ -2,7 +2,8 @@
 //
 //   GET|HEAD /?v=recon, /?v=sales   the two public pages (public/pages.ts): no session, the payload
 //                                   built in one read-only transaction and inlined (ADR-0003)
-//   /health                         the service and one trivial database query
+//   /health                         the service and one database query: is the link signed in as the app's
+//                                   own role (db/role-check.ts; card P2-10)? 503 with the reason if not
 //   /rpc/*                          the RPC router (contract, handlers, a real database connection)
 //   /mcp                            the door for AI assistants (mcp/server.ts; ADR-0025): off unless the
 //                                   setting assistants_enabled is true; a key, not a session
@@ -22,10 +23,11 @@
 import rpcContractJson from "../contracts/rpc.json";
 import rpcOpsJson from "../contracts/rpc-ops.json";
 import { runWeeklyCommissions } from "./cron";
-import { isBackupCron, runScheduledBackup } from "./backup/nightly";
+import { isBackupCron, runNightlyFiring } from "./backup/nightly";
 import { backupStorage, isBackupBucket } from "./backup/storage";
 import { connect } from "./db/client";
 import { connectionString, DbNotConfiguredError } from "./db/connection";
+import { checkRole } from "./db/role-check";
 import { handleMcp } from "./mcp/server";
 import { handlePublic, publicView } from "./public/pages";
 import { handleTicketUpload, handleUpload, handleView, UPLOAD_PATH, VIEW_CSP, VIEW_PREFIX, type ReceiptRouteDeps } from "./receipts/routes";
@@ -85,12 +87,17 @@ function rpcRouter(env: Env): RpcHandle {
 
 const HEALTH_TIMEOUT_MS = 2000;
 
-/** True when `select 1` answers within the timeout. Never throws; says nothing about why it failed. */
-async function databaseUp(env: Env): Promise<boolean> {
+/**
+ * "ok" when the role check (db/role-check.ts: one statement) answers within the timeout and the database link
+ * signs in as the app's own role; the reason, in words, when it signs in as anything else (card P2-10); "down"
+ * when the database cannot be reached or does not answer in time. Never throws; says nothing about why the
+ * database is down, and the reason never says where the database is or who signed in.
+ */
+async function databaseState(env: Env): Promise<"ok" | "down" | { reason: string }> {
   let conn: Awaited<ReturnType<typeof connect>> | undefined;
   const attempt = (async () => {
     conn = await connect(connectionString(env));
-    await conn.query("select 1");
+    return checkRole(conn);
   })();
   // A connection that finishes opening after the timeout must still be closed.
   const settled = attempt.finally(() => conn?.close().catch(() => undefined));
@@ -100,10 +107,10 @@ async function databaseUp(env: Env): Promise<boolean> {
     timer = setTimeout(() => reject(new Error("timeout")), HEALTH_TIMEOUT_MS);
   });
   try {
-    await Promise.race([settled, timeout]);
-    return true;
+    const problem = await Promise.race([settled, timeout]);
+    return problem === null ? "ok" : { reason: problem };
   } catch {
-    return false;
+    return "down";
   } finally {
     clearTimeout(timer);
   }
@@ -117,9 +124,10 @@ function json(body: unknown, status: number): Response {
 }
 
 async function health(env: Env): Promise<Response> {
-  return (await databaseUp(env))
-    ? json({ ok: true, service: "storeops-ops", db: "ok" }, 200)
-    : json({ ok: false, service: "storeops-ops", db: "down" }, 503);
+  const state = await databaseState(env);
+  if (state === "ok") return json({ ok: true, service: "storeops-ops", db: "ok" }, 200);
+  if (state === "down") return json({ ok: false, service: "storeops-ops", db: "down" }, 503);
+  return json({ ok: false, service: "storeops-ops", db: "wrong_role", reason: state.reason }, 503);
 }
 
 const SECURITY_HEADERS: ReadonlyArray<readonly [string, string]> = [
@@ -193,8 +201,9 @@ export default {
   /**
    * The scheduled jobs (wrangler.toml [triggers]). Each is independent of the other.
    *   The nightly copy's two crons (src/backup/nightly.ts): scheduled for both UTC hours that can be 03:00 in
-   *     Toronto; the job does nothing unless it is 03:00 there. A failed copy is audited and logged and is
-   *     never thrown, so it cannot touch the Monday run.
+   *     Toronto; the copy is made only at the one that is 03:00 there, and the other makes one trivial read
+   *     (the keep-awake, card P2-10). A failed copy is audited and logged and is never thrown, so it cannot
+   *     touch the Monday run.
    *   Every other firing is the Monday commission cron (src/cron.ts), exactly as before: both UTC hours that
    *     can be 09:00 in Toronto; runWeeklyCommissions does nothing unless this one is. It throws when the run
    *     fails, so Cloudflare records the failure.
@@ -203,7 +212,9 @@ export default {
     if (isBackupCron(controller.cron)) {
       // The scheduled time plus the time that has passed since (performance.now only moves forward), so the audit row can say how long the copy took.
       const t0 = performance.now();
-      await runScheduledBackup({
+      // runNightlyFiring: the copy when it is 03:00 in Toronto, else one trivial read (the keep-awake: every
+      // daily firing reaches the database, so a free hosted project is never idle long enough to be paused).
+      await runNightlyFiring({
         openDb: async () => connect(connectionString(env)),
         storage: isBackupBucket(env.BACKUPS) ? backupStorage(env.BACKUPS) : null,
         now: () => new Date(controller.scheduledTime + (performance.now() - t0)),

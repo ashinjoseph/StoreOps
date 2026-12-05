@@ -41,7 +41,7 @@ hand one out.
 | P2-09a | Sheet rows into the new database (fixture loader) | T2 | P2-02 | money | done |
 | P2-09 | Parity harness | T3 | P2-07, P2-09a | | done |
 | P2-09b | Parity fixture: a payroll admin and an inactive person | T2 | P2-09 | | done |
-| P2-10 | Staging deploy | T2 | P2-08b | security | todo (staging runs locally for now; the hosted rehearsal is still needed before production) |
+| P2-10 | Staging deploy | T2 | P2-08b | security | built (Dec 5); the first hosted run and the rehearsal are in progress |
 | P3-01 | Port Staff | T1 | P2-09 | | done |
 | P3-02 | ~~Port ProductTypes and ProductMaster~~ | | | | dropped |
 | P3-03 | ~~Product import by CSV upload~~ | | | | dropped |
@@ -411,6 +411,33 @@ idle; `TILL_API_BASE_URL` and `TILL_API_KEY` set for the till's staging.
 **Done when:** the staging URL serves the login page and `/health`; the
 spec's checks pass against Supabase as `ops_app`; the report names every
 paid service this turned on and its expected cost.
+**Built (Dec 5).** The owner made the hosted pieces: a Supabase project
+(Postgres 17, the three roles, an empty schema `ops`), a Hyperdrive link
+(now signing in as `ops_app`, caching off: both checked), the two buckets and
+the GitHub secrets. The workflow `ops-staging-deploy.yml` deploys the Worker
+`storeops-ops-staging` on a push that changes `ops/` or a page under `src/`:
+preflight, the app's checks, the two staging buckets, the migrations as
+`ops_owner` over a verified TLS connection, the deploy, then a health gate.
+`/health` now answers 503 in words when the database link signs in as
+anything but the app's role. The Worker's daily schedule always reads the
+database, which keeps a free project from being paused. Production cannot be
+deployed: its database id is a placeholder and no workflow deploys without
+`--env staging`. The owner's guide:
+[The hosted staging deploy](../guides/hosted-deploy.md).
+**Open, for the owner:**
+1. **Workers Free allows 10 ms of CPU per request and five schedules per
+   account.** A PIN check and the nightly copy may each go over 10 ms; the
+   rehearsal will show it. The fix is Workers Paid (US$5 a month). Staging
+   uses four schedules, so production's four need the paid plan or staging's
+   removed.
+2. Without `PIN_PEPPER` on the Worker, sign-in answers "SERVER_ERROR", not a
+   sentence. The guide says what it means; a plainer message is a small
+   later change.
+3. **The first person on an empty hosted database:** `pin:set` refuses a
+   database that is not local, so the rehearsal needs either the fictional
+   fixture loaded or the real export imported (the dry run, P4-04).
+4. The database is in `us-west-2`; the store is in Toronto. It can only be
+   changed by making a new project.
 
 ## Phase 3 — Port, module by module
 

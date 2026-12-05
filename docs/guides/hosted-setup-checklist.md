@@ -6,8 +6,13 @@ P2-10 in the [task cards](../plans/2026-11-operations-app-tasks.md)) and,
 done a second time with production names, for the switch itself.
 
 Each build that needs something from the hosted side wrote it in its own
-card. This page gathers those in one place. Nothing here has been done yet:
-the app has only ever run locally.
+card. This page gathers those in one place.
+
+**Dec 5:** the Supabase project, the roles, the Hyperdrive config and the two
+production buckets exist, and the staging deploy is built (card P2-10). Its
+own guide, [The hosted staging deploy](hosted-deploy.md), has the steps still
+yours, in order: the Hyperdrive config's user and caching, two settings in
+GitHub, and `PIN_PEPPER` after the first run.
 
 **Never put a key in the repository, a chat, a ticket or the Sheet.** Keys
 go in your password manager and into the place named below, nowhere else.
@@ -28,7 +33,11 @@ go in your password manager and into the place named below, nowhere else.
 2. Run the roles script once in the SQL editor, with three new strong
    passwords (owner, app, read). Password manager first.
 3. In the project's API settings, keep `ops` **out of the exposed schemas**.
-4. The deploy runs the migrations (there are 20 so far) before the app.
+4. The deploy runs the migrations (there are 20 so far) before the app, as
+   `ops_owner`, through the **Session pooler** (the direct address has no IPv4
+   on the free plan), with Supabase's certificate checked. It needs the GitHub
+   secret `OPS_DB_OWNER_URL` and the variable `OPS_DB_CA_CERT`
+   ([the deploy guide](hosted-deploy.md), Step 2).
 
 To confirm in the rehearsal:
 
@@ -37,15 +46,18 @@ To confirm in the rehearsal:
   the 8 seconds a till read may take;
 - how many connections the plan allows against what the app opens at a
   busy moment;
-- that the free plan does not pause the project (a weekly request keeps it
-  awake; that request is part of card P2-10 and is not built yet).
+- that the free plan does not pause the project. The Worker keeps it awake by
+  itself: every daily firing of the nightly-copy schedule queries the
+  database (built in card P2-10; [the deploy guide](hosted-deploy.md),
+  "Keeping the free database awake"). It stops if the Worker is not deployed.
 
 ## 3. Cloudflare
 
 | Thing | Name | Notes |
 |---|---|---|
-| The app | `storeops-ops` | Deployed by a workflow, never by hand from a laptop |
-| Database connection (Hyperdrive) | binding `HYPERDRIVE` | Made with the **app** role's password. Its id replaces the placeholder in `ops/wrangler.toml` |
+| The app | `storeops-ops` | Deployed by a workflow, never by hand from a laptop. For the rehearsal: **`storeops-ops-staging`**, deployed by `.github/workflows/ops-staging-deploy.yml` on every push to the working branch that changes `ops/` ([the deploy guide](hosted-deploy.md)) |
+| Database connection (Hyperdrive) | binding `HYPERDRIVE` | Signs in as **`ops_app`** (through the Session pooler: `ops_app.<project ref>`) with the **app** role's password, never `postgres`: `/health` answers 503 otherwise. **Query caching OFF**: cached reads are not refreshed by writes, and the app cannot switch it off for itself. The staging config's id is in `ops/wrangler.toml` under `[env.staging]`; the top level keeps its placeholder until the switch, so production cannot be deployed by accident |
+| Staging buckets | `storeops-receipts-staging`, `storeops-backups-staging` | Made by the staging workflow if missing, so rehearsal files never go into the locked receipt bucket. No lock, no rules needed |
 | Receipt files | bucket `storeops-receipts` | Private. **Put a retention lock on it** for seven years (the owner confirmed seven, Nov 28): the app cannot be denied the right to erase from its own storage, so the lock is the real guard. (The CRA's guide says six years from the end of the tax year a record belongs to, which can be nearly seven years after the purchase.) **Add a rule that moves a file to the cheaper "infrequent access" storage after 30 days** (the owner's choice, Nov 28: recent receipts at hand, older ones archived). An archived file still opens at once; opening it costs a little, and it cannot be moved back by a rule. **The app's setting `receipt_archive_after_days` (Settings, *Other*; default 30) must be the same number of days as this rule**: the app does not ask the storage which class a file is in, it counts days. If the app's number is the larger, the page opens previews of archived files unasked and each costs the small fee; if it is smaller, it only holds back previews it could have shown. Where the bucket is: no requirement (the owner, Nov 28), so the default location is fine. Every receipt file is in this bucket from the moment it is added; archiving moves it to a cheaper class **inside the same bucket**, not to another place, and the nightly copy holds the records about each file, not the files themselves |
 | Nightly copies | bucket `storeops-backups` | Private. **Add a rule that removes copies after 90 days**: the app never deletes one, so without the rule they pile up |
 | Schedules | four, already in `ops/wrangler.toml` | Two for the Monday commission run, two for the nightly copy at 03:00 Toronto. Two each so the hour is right in winter and summer |
@@ -109,17 +121,22 @@ In this order, each on the hosted app:
 
 ## 7. What it will cost
 
-To be filled in at the rehearsal, service by service: the card requires the
-report to name every paid service this turns on and its expected cost.
-Known so far: the database plan in use has no automatic backups (hence the
-nightly copy), and file storage is charged by how much is kept (a nightly
-copy of the store's records today is about 4 MB; receipt photos are a few
-MB each).
+Service by service, with the free plans' limits this app may meet: [the
+deploy guide](hosted-deploy.md), "What this costs". In short: nothing at this
+store's size, unless the Workers Free plan's 10 ms of processing per request
+stops sign-in or the nightly copy; then the Workers Paid plan, US$5 a month.
+Also: the database plan in use has no automatic backups (hence the nightly
+copy), and file storage is charged by how much is kept (a nightly copy of the
+store's records today is about 4 MB; receipt photos are a few MB each).
 
 ## 8. What is still not built for hosting
 
-- The workflow that deploys to a staging address and runs the migrations
-  first (card P2-10).
-- The weekly request that keeps a free database project awake (P2-10).
+- ~~The workflow that deploys to a staging address and runs the migrations
+  first (card P2-10).~~ Built: [the deploy guide](hosted-deploy.md).
+- ~~The weekly request that keeps a free database project awake (P2-10).~~
+  Built: the Worker's daily schedule queries the database every day (no
+  GitHub schedule: those only run from the default branch).
+- The production deploy (the top level of `ops/wrangler.toml`, its own
+  Hyperdrive config and workflow): at the switch (card P4-05).
 - A limit on how often the public pages can be asked for.
 - The readable Google Sheet copy each night (card P4-06b), if still wanted.

@@ -38,7 +38,7 @@ ops/                 the Operations app being built to replace src/: a Cloudflar
   contracts/         frozen contracts: rpc.json (generated), till-api.v1.yaml (from the till side)
 scripts/docs/        runtime (src/ in Node), fixtures, screenshots, schema/code-map generators
 docs/                architecture, components, ADRs, guides, generated reference
-.github/workflows/   ci.yml (tests), test-deploy.yml (branch → test), deploy.yml (main → prod)
+.github/workflows/   ci.yml (tests), test-deploy.yml (branch → test), deploy.yml (main → prod), ops-staging-deploy.yml (branch → the Operations app's staging Worker)
 ```
 
 ## Commands

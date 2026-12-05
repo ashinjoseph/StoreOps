@@ -18,8 +18,10 @@ directory = "./public"
 binding = "ASSETS"
 run_worker_first = true
 
-# The database connection. The id is a placeholder: card P2-10 (staging)
-# creates the Hyperdrive config and sets it. Locally, wrangler reads the
+# The database connection. The id here (the top level, which is production) is a
+# placeholder ON PURPOSE: `wrangler deploy` without `--env staging` cannot reach a
+# database, so production cannot be deployed by accident (a test pins it). The
+# staging Worker's real id is in [env.staging] below (card P2-10). Locally, wrangler reads the
 # connection string from the environment variable
 # CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE
 # (WRANGLER_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE is the deprecated
@@ -71,3 +73,39 @@ crons = ["0 13 * * 1", "0 14 * * 1", "0 7 * * *", "0 8 * * *"]
 #                  off (setting till_enabled is false) and nothing calls it yet (card P5-02a).
 #                  Type the day it expires into the setting till_key_expires_on when installing it.
 # The three older secrets (WHATSAPP_API_TOKEN, CLOVER_CSTORE_TOKEN, CLOVER_VAPE_TOKEN) are set the same way.
+
+# ---- staging (card P2-10; docs/guides/hosted-deploy.md) ------------------------------------------------------
+# The hosted rehearsal: a SEPARATE Worker, storeops-ops-staging, deployed only by
+# .github/workflows/ops-staging-deploy.yml with `npx wrangler deploy --env staging`, after the migrations.
+#
+# What an environment takes from the top level and what it must say again (wrangler's own rules, read in its
+# config code, and the "Environments" page of the Workers docs): main, compatibility_date and _flags, [build],
+# [assets] (and so the ASSETS binding), workers_dev and [triggers] are INHERITED; every other binding
+# (Hyperdrive, R2, vars) is NOT inherited and must be listed here. The crons are listed here again anyway, so
+# the schedule is visible where it runs; a test keeps them equal to the top level's and to the code's.
+#
+# Its own two buckets, so a rehearsal's files never land in the production receipt bucket (which has a
+# seven-year retention lock: a file put there by mistake could not be removed). The workflow creates them if
+# they are missing.
+#
+# Secrets of this Worker (never in this file): PIN_PEPPER, set by the owner in the Cloudflare dashboard on
+# storeops-ops-staging after the first deploy. TILL_API_KEY, WhatsApp and Clover: not set for the rehearsal.
+[env.staging]
+name = "storeops-ops-staging"
+
+[env.staging.triggers]
+crons = ["0 13 * * 1", "0 14 * * 1", "0 7 * * *", "0 8 * * *"]
+
+# The staging Hyperdrive config (not a secret: an id, useless without the account's token). Its user must be
+# ops_app and its query caching OFF: both are set in the Cloudflare dashboard, not here (the guide, Step 1).
+[[env.staging.hyperdrive]]
+binding = "HYPERDRIVE"
+id = "9060c89d95c34fbd99782321b434107c"
+
+[[env.staging.r2_buckets]]
+binding = "RECEIPTS"
+bucket_name = "storeops-receipts-staging"
+
+[[env.staging.r2_buckets]]
+binding = "BACKUPS"
+bucket_name = "storeops-backups-staging"

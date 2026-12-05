@@ -1,0 +1,112 @@
+name: Operations app to staging
+
+# Card P2-10; the owner's guide is docs/guides/hosted-deploy.md.
+#
+# On every push to the working branch that touches ops/, a page under src/*.html (or this file): check the app, make sure the two
+# staging buckets exist, run the database migrations as ops_owner, deploy the Worker storeops-ops-staging
+# (`wrangler deploy --env staging`), then ask the deployed /health until it is healthy. Each step fails the
+# run in plain words; the logic of the steps that decide anything is in ops/tools/staging.ts, which has
+# tests (ops/test/staging-tool.test.ts; this file's shape is pinned by ops/test/staging-config.test.ts).
+#
+# Never: a trigger on pull requests (a fork's code would run with these secrets); a production deploy (the top
+# level of ops/wrangler.toml has a placeholder database on purpose); `main`; a secret in a command line, an
+# echo, a file that is uploaded, or a step that traces its commands. Secrets reach only the steps that need
+# them, through `env:`. Nothing is uploaded.
+on:
+  push:
+    branches: [claude/branch-divergence-merge-analysis-p4lsfm]
+    paths:
+      - 'ops/**'
+      # The app's pages are built from these (ops/tools/build-ui.mjs): a change to one is a change to the app.
+      - 'src/*.html'
+      - '.github/workflows/ops-staging-deploy.yml'
+
+permissions:
+  contents: read
+
+# One deploy at a time. A push while one runs waits for it; a run is never cancelled part-way (a migration
+# half done would be rolled back by its own transaction, but the deploy after it would not happen).
+concurrency:
+  group: ops-staging-deploy
+  cancel-in-progress: false
+
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: ops
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-throwaway-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ops"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: ops/package-lock.json
+
+      # Every secret this run needs is there (checked without printing any), and the migration secret is
+      # shaped right. Also says, every run, the one thing it cannot check: Hyperdrive's caching must be off.
+      - name: Preflight (secrets present, nothing printed)
+        run: node --experimental-strip-types ops/tools/staging.ts preflight
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          OPS_DB_OWNER_URL: ${{ secrets.OPS_DB_OWNER_URL }}
+          OPS_DB_CA_CERT: ${{ vars.OPS_DB_CA_CERT || secrets.OPS_DB_CA_CERT }}
+
+      - name: Install (from the lockfile)
+        run: npm ci
+        working-directory: ops
+
+      # Deploy only what passes here, whatever the separate CI run says. No secret in these two steps.
+      - name: Typecheck
+        run: npm --prefix ops run typecheck
+
+      - name: Test (the ops suite, against Postgres 17)
+        run: npm --prefix ops test
+        env:
+          OPS_DB_SUPERUSER_URL: postgres://postgres:ci-throwaway-password@127.0.0.1:5432/ops
+
+      - name: Buckets (the two staging buckets exist)
+        run: node --experimental-strip-types ops/tools/staging.ts buckets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      # As ops_owner, over TLS with the server's certificate verified against Supabase's CA.
+      - name: Migrate the staging database (as ops_owner)
+        run: npm --prefix ops run db:migrate
+        env:
+          OPS_DB_OWNER_URL: ${{ secrets.OPS_DB_OWNER_URL }}
+          OPS_DB_CA_CERT: ${{ vars.OPS_DB_CA_CERT || secrets.OPS_DB_CA_CERT }}
+
+      # The repo's own pinned wrangler (ops/node_modules). Its record of the deploy, with the address, goes to
+      # a file on the runner that the health step reads; nothing is uploaded.
+      - name: Deploy the staging Worker
+        run: npx wrangler deploy --env staging
+        working-directory: ops
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.ndjson
+
+      - name: Health gate (the deployed /health answers 200 and healthy)
+        run: node --experimental-strip-types ops/tools/staging.ts health
+        env:
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.ndjson

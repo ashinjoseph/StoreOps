@@ -173,7 +173,13 @@ run's 13:00 and 14:00). Exactly one of the two counts every day of the year: on
 the spring clock-change day (the second Sunday of March, 02:00 jumps to 03:00)
 07:00Z is 03:00 EDT; on the autumn day (the first Sunday of November, 02:00 repeats)
 08:00Z is 03:00 EST; 03:00 is never skipped or repeated. A test walks every day of
-two years. A firing that is not 03:00 does nothing and opens no connection.
+two years. A firing that is not 03:00 makes no copy; it makes one small read
+instead (`select now()`), the **keep-awake** (card P2-10): so every daily firing
+queries the database, whatever the state (copy due or not, no bucket, a bucket
+that fails), and a free hosted project is never idle long enough to be paused.
+`now()` because Hyperdrive never answers it from its cache. It never throws; a
+failure is logged as `keep_awake.failed`. It stops only if the Worker is not
+deployed ([the deploy guide](../guides/hosted-deploy.md)).
 
 The firing is told from the Monday commission cron by its cron expression; each is
 an independent job. The copy never throws out of the scheduled handler (a failure
@@ -304,6 +310,7 @@ request's limits.
 | `ops/test/backup-copy.test.ts` | the round trip into a second database (every table equal value for value, the cutover reading equal, identity counters continue, a PIN signs in); one consistent picture; the table list; parts and the memory bound; the manifest written last, every length and SHA-256 recomputed independently, a failure at every file leaving none, a second run the same day in a new folder, no delete; that a copy only reads |
 | `ops/test/backup-run.test.ts` | failures (the bucket refusing, the database dropping mid-read, the binding missing: audited with no row content, never thrown); the scheduled handler for each cron and every day of two years; who may press the button; two at once; each state of `lastBackup` |
 | `ops/test/backup-restore.test.ts` | the restore refusing (no manifest, a missing, a changed, a shorter and an extra file, a database with rows, an older migration, not local) and leaving the database exactly as it was; a difference reported and nothing kept; a dry run; the tool's exit codes and last line |
+| `ops/test/keep-awake.test.ts` | every daily firing (both crons, every hour of a summer and a winter day; a good bucket, none, a failing one) makes at least one query the database answers; the keep-awake read is never cached by Hyperdrive and never throws; the Worker's scheduled handler goes through it |
 | `ops/test/settings.test.ts`, `ops/test/cron.test.ts` | `lastBackup` in `rpcGetSettings`; `wrangler.toml` lists the Monday and nightly crons |
 | `tests/suites/ui-backups.js` | the line and the control on Settings: for an admin only, each state's words, a warning visibly a warning, the button's call, result and refusal, everything escaped |
 
@@ -312,3 +319,6 @@ request's limits.
 - **Nov 2026 (card P4-06a):** the nightly copy, "Make a copy now", the Settings
   line and the restore tool; [ADR-0028](../adr/0028-the-app-makes-its-own-nightly-copy.md).
   A second, readable copy in a Google Sheet is a later card.
+- **Dec 2026 (card P2-10):** the firing that makes no copy reads the database
+  once (the keep-awake for a free hosted project); the staging Worker writes to
+  its own bucket, `storeops-backups-staging`.

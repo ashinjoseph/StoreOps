@@ -2037,3 +2037,30 @@ New: `ops/test/receipt-revisions.test.ts` and new assertions in
 `tests/suites/ui-receipts.js`, written first and seen failing on the previous
 code.
 
+### The Operations app deploys itself to a staging address (card P2-10)
+
+- **A staging Worker, `storeops-ops-staging`,** with its own two buckets
+  (`storeops-receipts-staging`, `storeops-backups-staging`: rehearsal files
+  never go into the locked receipt bucket) and the staging Hyperdrive config
+  (`ops/wrangler.toml`, `[env.staging]`). The production part keeps its
+  placeholder database, so it cannot be deployed by accident.
+- **A workflow, `ops-staging-deploy.yml`,** on every push to the working branch
+  that changes `ops/` or a page under `src/`: preflight (every secret there, none shown), the app's
+  checks, the buckets, the migrations as `ops_owner`, the deploy, and a
+  `/health` gate. No pull-request trigger, read-only, one run at a time.
+- **The migrations check the database's certificate** against Supabase's own
+  (`OPS_DB_CA_CERT`); a local database without TLS connects as before.
+- **`/health` refuses to look healthy** (503, with the reason) when the
+  database link signs in as a superuser, the schema's owner or a role that
+  cannot write: *the database link signs in as a superuser: it must be ops_app*.
+- **The keep-awake:** every daily firing of the nightly-copy schedule queries
+  the database, so a free Supabase project is not paused for being idle.
+- [The hosted staging deploy](docs/guides/hosted-deploy.md): the owner's
+  remaining steps (the Hyperdrive config's user and caching, two GitHub
+  settings, `PIN_PEPPER`), each failure message, going back, and the costs.
+
+New: `ops/test/staging-config.test.ts`, `ops/test/staging-tool.test.ts`,
+`ops/test/db-tls.test.ts`, `ops/test/health-role.test.ts` and
+`ops/test/keep-awake.test.ts`, written first and seen failing on the previous
+code.
+

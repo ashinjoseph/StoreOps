@@ -6,6 +6,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+// With the extension: Node runs this file directly (tools/db-migrate.ts), without the resolver the Worker's
+// bundler has.
+import { migrationClientConfig } from "./tls.ts";
 
 export const DEFAULT_MIGRATIONS_DIR = fileURLToPath(new URL("../../migrations/", import.meta.url));
 
@@ -14,6 +17,12 @@ export interface MigrateOptions {
   dir?: string;
   /** Called with one line per applied file (the CLI prints them). */
   log?: (line: string) => void;
+  /**
+   * The database's CA certificate as PEM text (OPS_DB_CA_CERT; card P2-10). Given, or for any database not on
+   * this machine, the connection uses TLS and verifies the server's certificate (src/db/tls.ts). A local
+   * database with none is connected to exactly as before.
+   */
+  caCert?: string | undefined;
 }
 
 export interface MigrateResult {
@@ -77,7 +86,7 @@ export async function migrate(connectionString: string, options: MigrateOptions 
   // Validate the folder before touching the database.
   const files = readMigrationFiles(dir);
 
-  const client = new pg.Client({ connectionString });
+  const client = new pg.Client(migrationClientConfig(connectionString, { caCert: options.caCert }));
   await client.connect();
   try {
     await client.query("select pg_advisory_lock($1::bigint)", [LOCK_KEY]);

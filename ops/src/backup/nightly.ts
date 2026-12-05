@@ -15,7 +15,8 @@
 // lifecycle rule removes it.
 //
 // WHEN. Nightly at 03:00 Toronto (the cron fires at both UTC hours that can be 03:00 there, and
-// `runScheduledBackup` does nothing unless it is 03:00 in Toronto), and on demand by an admin
+// `runScheduledBackup` does nothing unless it is 03:00 in Toronto; the scheduled handler calls `runNightlyFiring`,
+// which makes the other firing read the database once: the keep-awake, card P2-10), and on demand by an admin
 // (`runBackup`, the "Make a copy now" button). One at a time: a second request while one runs is refused.
 //
 // IT REPORTS ITSELF. One audit row per run: backup.nightly (folder, tables, rows, bytes, files, how long) or
@@ -27,6 +28,7 @@
 //
 // The clock is the caller's `now`; there is no environment or randomness here.
 import { DbError, type Db } from "../db/client";
+import { keepDatabaseAwake } from "../db/keep-awake";
 import { withTransaction } from "../db/tx";
 import * as audit from "../lib/audit";
 import { formatDate, wallClock } from "../lib/dates";
@@ -313,4 +315,15 @@ export function isBackupCron(cron: string | undefined): boolean {
 export async function runScheduledBackup(deps: NightlyDeps): Promise<NightlyResult | { ran: false; reason: string }> {
   if (wallClock(deps.now()).hour !== BACKUP_HOUR) return { ran: false, reason: `not ${BACKUP_HOUR}:00 in Toronto` };
   return runBackup(deps);
+}
+
+/**
+ * One firing of the nightly copy's crons, as the Worker's scheduled handler runs it: the copy when it is due,
+ * else the keep-awake read (card P2-10). Either way the database is queried, every day: a due firing opens a
+ * connection and reads (or, failing, writes its audit row); the other one reads `now()`. Never throws.
+ */
+export async function runNightlyFiring(deps: NightlyDeps): Promise<NightlyResult | { ran: false; reason: string }> {
+  const out = await runScheduledBackup(deps);
+  if ("ran" in out && out.ran === false) await keepDatabaseAwake(deps.openDb, deps.log);
+  return out;
 }

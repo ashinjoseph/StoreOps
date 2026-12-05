@@ -64,6 +64,7 @@ flowchart LR
 | rehearse the move off Sheets | [Dry run](guides/cutover-dry-run.md): the real Sheet into a local database, with a report of every difference |
 | bring the old purchase list in as history | [Import the old purchase list](guides/import-the-old-purchase-list.md): the owner's tool, a dry run first, what the report means, and what to do with the rows afterwards |
 | set it up hosted | [The hosted setup](guides/hosted-setup-checklist.md): one checklist of what the app needs from Cloudflare and the database, the keys and where each goes, and what to try in the rehearsal |
+| put the new app on a staging address | [The hosted staging deploy](guides/hosted-deploy.md): what the workflow does on each push, your remaining steps in order, what each failure means, going back, and what it costs |
 | try a nightly copy of the app's records | [Restore a nightly copy](guides/restore-a-nightly-copy.md): download one, load it into an empty local database, and see every table match |
 | change it safely | [Testing](guides/testing.md) and [keeping the docs current](guides/docs-process.md) |
 | let an AI assistant in | [Connect an assistant](guides/connect-an-assistant.md): open the door, make a key, check it, withdraw it |
@@ -94,6 +95,7 @@ docs/
 │   ├── docs-process.md       the docs checklist, enforced by CI
 │   ├── whatsapp-templates.md template bodies to submit to Meta
 │   ├── connect-an-assistant.md  give an AI assistant a key to the Operations app
+│   ├── hosted-deploy.md      the Operations app's staging deploy: the owner's steps, failures, rollback, costs
 │   └── email-invoice-scan.md    the daily mailbox scan: connections, instructions, limits, first-run checks
 ├── reference/
 │   ├── code-map.md           every module, RPC (with roles) and enum (generated)

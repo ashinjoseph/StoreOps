@@ -1,0 +1,286 @@
+/// <reference types="node" />
+/**
+ * The staging workflow's own steps (card P2-10; .github/workflows/ops-staging-deploy.yml), here so they have
+ * tests (ops/test/staging-tool.test.ts) instead of being shell inside YAML.
+ *
+ *   node --experimental-strip-types ops/tools/staging.ts preflight   every secret present; the migration secret shaped right
+ *   node --experimental-strip-types ops/tools/staging.ts buckets     the two staging buckets exist (made if missing)
+ *   node --experimental-strip-types ops/tools/staging.ts health      the deployed /health answers 200 and healthy
+ *
+ * Exit code: 0 passed, 1 failed (the reason printed in words), 2 usage.
+ *
+ * NEVER prints a secret's value. Secrets arrive in the environment (the workflow's `env:`), are passed on to
+ * wrangler the same way, never as an argument; what is printed is names, verdicts and wrangler's own words
+ * with the account id and token blanked out. Lines starting "::error::" and "::notice::" are GitHub's
+ * annotations: they show on the run's summary page.
+ *
+ * Imports nothing outside Node, so preflight runs before `npm ci`.
+ */
+import { spawnSync } from "node:child_process";
+import { appendFileSync, readFileSync } from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+export const GUIDE = "docs/guides/hosted-deploy.md";
+const STEP_HYPERDRIVE = `${GUIDE}, "Step 1"`;
+const STEP_SECRETS = `${GUIDE}, "Step 2"`;
+const STEP_TOKEN = `${GUIDE}, "Step 5"`;
+const STEP_FIRST_RUN = `${GUIDE}, "Step 3"`;
+
+export const STAGING_BUCKETS = ["storeops-receipts-staging", "storeops-backups-staging"] as const;
+
+export interface Outcome {
+  ok: boolean;
+  lines: string[];
+}
+
+type Env = Readonly<Record<string, string | undefined>>;
+
+const present = (v: string | undefined): v is string => typeof v === "string" && v.trim() !== "";
+const error = (text: string): string => `::error::${text}`;
+const notice = (text: string): string => `::notice::${text}`;
+
+// ---- preflight ------------------------------------------------------------------------------------------
+
+const NEEDED: ReadonlyArray<readonly [string, string, string]> = [
+  ["CLOUDFLARE_API_TOKEN", "the GitHub secret", STEP_TOKEN],
+  ["CLOUDFLARE_ACCOUNT_ID", "the GitHub secret", STEP_TOKEN],
+  ["OPS_DB_OWNER_URL", "the GitHub secret", STEP_SECRETS],
+  ["OPS_DB_CA_CERT", "the GitHub variable (or secret)", STEP_SECRETS],
+];
+
+const UNCHECKED_SSLMODES = new Set(["disable", "allow", "prefer", "no-verify"]);
+const PEM_CERT = /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/;
+
+/** What is wrong with the migration secret, in words that never quote it; null when nothing is. */
+function ownerUrlProblem(value: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    return "OPS_DB_OWNER_URL is not a postgres:// connection string";
+  }
+  if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") return "OPS_DB_OWNER_URL is not a postgres:// connection string";
+  const user = decodeURIComponent(url.username);
+  // On Supabase's pooler the user is written ops_owner.<project ref>; directly, plain ops_owner.
+  if (user !== "ops_owner" && !user.startsWith("ops_owner.")) {
+    return "OPS_DB_OWNER_URL signs in as another user: the migrations must sign in as ops_owner (on the Session pooler, written ops_owner.<project ref>), never as postgres or the app";
+  }
+  if (url.password === "") return "OPS_DB_OWNER_URL has no password in it: put ops_owner's password where the string says [YOUR-PASSWORD]";
+  if (/^db\..+\.supabase\.co$/i.test(url.hostname)) {
+    return "OPS_DB_OWNER_URL is the database's direct address, which GitHub's runners cannot reach (it has no IPv4): use the Session pooler string instead";
+  }
+  const mode = url.searchParams.get("sslmode");
+  if (mode !== null && UNCHECKED_SSLMODES.has(mode.toLowerCase())) {
+    return "OPS_DB_OWNER_URL asks for an sslmode that would not check the database's certificate: remove the ?sslmode=... part";
+  }
+  return null;
+}
+
+export function preflight(env: Env): Outcome {
+  const lines: string[] = [];
+  let ok = true;
+  for (const [name, kind, where] of NEEDED) {
+    if (!present(env[name])) {
+      ok = false;
+      lines.push(error(`${kind} ${name} is missing or empty. Add it in GitHub: the repository's Settings, Secrets and variables, Actions (${where}).`));
+    }
+  }
+  const owner = env["OPS_DB_OWNER_URL"];
+  if (present(owner)) {
+    const problem = ownerUrlProblem(owner);
+    if (problem !== null) {
+      ok = false;
+      lines.push(error(`${problem} (${STEP_SECRETS}).`));
+    }
+  }
+  const ca = env["OPS_DB_CA_CERT"];
+  if (present(ca) && !PEM_CERT.test(ca)) {
+    ok = false;
+    lines.push(error(`OPS_DB_CA_CERT is not a certificate in PEM text: paste the whole contents of the file downloaded from Supabase, from -----BEGIN CERTIFICATE----- to -----END CERTIFICATE----- (${STEP_SECRETS}).`));
+  }
+  // What no step here can check: the Hyperdrive config's own settings. The health gate catches the user; the
+  // caching it cannot see, so it is said on every run.
+  lines.push(
+    notice(
+      `Not checked by this run: the Hyperdrive config must sign in as ops_app and must have query caching turned OFF (cached reads are not refreshed by writes: sessions, permissions and money would be read stale). Set both in the Cloudflare dashboard (${STEP_HYPERDRIVE}).`,
+    ),
+  );
+  if (ok) lines.push("preflight: every secret is present (values not shown)");
+  return { ok, lines };
+}
+
+// ---- buckets --------------------------------------------------------------------------------------------
+
+/** Runs `npx wrangler <args>` in ops/ with the secrets in its environment; the output is stdout and stderr together. */
+export type Runner = (args: string[]) => { status: number; output: string };
+
+/** Blank out the values of the secrets this step holds, should wrangler ever print one. */
+function blank(text: string, env: Env): string {
+  let out = text;
+  for (const name of ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]) {
+    const v = env[name];
+    if (present(v) && v.trim().length >= 4) out = out.split(v.trim()).join("***");
+  }
+  return out;
+}
+
+export function ensureBuckets(run: Runner, env: Env): Outcome {
+  const lines: string[] = [];
+  for (const bucket of STAGING_BUCKETS) {
+    const { status, output } = run(["r2", "bucket", "create", bucket]);
+    if (status === 0) {
+      lines.push(`bucket ${bucket}: created`);
+      continue;
+    }
+    if (/\b10004\b|already exists/i.test(output)) {
+      lines.push(`bucket ${bucket}: already there`);
+      continue;
+    }
+    if (/\b10000\b|Authentication error|\b403\b|not authori[sz]ed|Unauthori[sz]ed|permission/i.test(output)) {
+      lines.push(
+        error(
+          `Cloudflare refused to make the bucket ${bucket}: the token CLOUDFLARE_API_TOKEN may not manage R2 buckets. Give it the permission "Workers R2 Storage: Edit" (the "Edit Cloudflare Workers" template has it) (${STEP_TOKEN}).`,
+        ),
+      );
+      return { ok: false, lines };
+    }
+    lines.push(error(`Making the bucket ${bucket} failed. Wrangler said:`));
+    lines.push(blank(output.trim(), env));
+    return { ok: false, lines };
+  }
+  return { ok: true, lines };
+}
+
+// ---- the deployed address and the health gate -----------------------------------------------------------
+
+/** The Worker's address from wrangler's output file (WRANGLER_OUTPUT_FILE_PATH): the last deploy record's https target. */
+export function deployedAddress(outputFileText: string): string | null {
+  let address: string | null = null;
+  for (const line of outputFileText.split("\n")) {
+    if (line.trim() === "") continue;
+    let entry: unknown;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const e = entry as { type?: unknown; targets?: unknown };
+    if (e.type !== "deploy" || !Array.isArray(e.targets)) continue;
+    const https = e.targets.find((t): t is string => typeof t === "string" && /^https:\/\/[^\s/]+$/.test(t));
+    address = https ?? null;
+  }
+  return address;
+}
+
+export interface HealthAnswer {
+  status: number;
+  text(): Promise<string>;
+}
+
+export interface HealthDeps {
+  address: string;
+  fetch: (url: string) => Promise<HealthAnswer>;
+  sleep: (ms: number) => Promise<void>;
+  attempts?: number;
+  delayMs?: number;
+}
+
+export async function healthGate(deps: HealthDeps): Promise<Outcome> {
+  const attempts = deps.attempts ?? 12;
+  const url = `${deps.address}/health`;
+  const lines: string[] = [];
+  let last = "no answer";
+  for (let i = 1; i <= attempts; i++) {
+    try {
+      const res = await deps.fetch(url);
+      let body: { ok?: unknown; db?: unknown; reason?: unknown } = {};
+      try {
+        body = JSON.parse(await res.text()) as typeof body;
+      } catch {
+        body = {};
+      }
+      if (res.status === 200 && body.ok === true && body.db === "ok") {
+        lines.push(`health: ${url} answered 200 and healthy (attempt ${i})`);
+        return { ok: true, lines };
+      }
+      if (body.db === "wrong_role") {
+        const reason = typeof body.reason === "string" ? body.reason : "the database link does not sign in as the app's role";
+        lines.push(error(`The staging Worker refuses to call itself healthy: ${reason}. Edit the Hyperdrive config so it signs in as ops_app with the app's password, then push again or re-run this workflow (${STEP_HYPERDRIVE}).`));
+        return { ok: false, lines };
+      }
+      last = body.db === "down" ? "down" : `HTTP ${res.status}`;
+    } catch (err) {
+      last = err instanceof Error ? err.name : "no answer";
+    }
+    if (i < attempts) await deps.sleep(deps.delayMs ?? 5000);
+  }
+  if (last === "down") {
+    lines.push(
+      error(
+        `The staging Worker answers but cannot reach the database (/health says db down after ${attempts} tries). Check the Hyperdrive config: the Session pooler host and port, user ops_app and its password (${STEP_HYPERDRIVE}); and that the Supabase project is not paused.`,
+      ),
+    );
+  } else {
+    lines.push(error(`The staging address did not answer /health with 200 after ${attempts} tries (last: ${last}). A new workers.dev address can take a minute: re-run the workflow; if it persists, see ${STEP_FIRST_RUN}.`));
+  }
+  return { ok: false, lines };
+}
+
+// ---- main ---------------------------------------------------------------------------------------------------
+
+export interface MainDeps {
+  env: Env;
+  print: (line: string) => void;
+  run?: Runner;
+  fetch?: HealthDeps["fetch"];
+  sleep?: HealthDeps["sleep"];
+}
+
+const OPS_DIR = fileURLToPath(new URL("../", import.meta.url));
+
+/** `npx wrangler …` from ops/ (the repo's own pinned wrangler), with this process's environment. */
+const realRunner: Runner = (args) => {
+  const r = spawnSync("npx", ["--no-install", "wrangler", ...args], { cwd: OPS_DIR, env: process.env, encoding: "utf8" });
+  return { status: r.status ?? 1, output: `${r.stdout ?? ""}${r.stderr ?? ""}` };
+};
+
+const realFetch: HealthDeps["fetch"] = async (url) => {
+  const res = await fetch(url, { redirect: "manual", headers: { "cache-control": "no-cache" }, signal: AbortSignal.timeout(10_000) });
+  return { status: res.status, text: () => res.text() };
+};
+
+export async function main(argv: readonly string[], deps: MainDeps): Promise<number> {
+  const cmd = argv[0];
+  const report = (o: Outcome): number => {
+    for (const l of o.lines) deps.print(l);
+    return o.ok ? 0 : 1;
+  };
+  if (cmd === "preflight") return report(preflight(deps.env));
+  if (cmd === "buckets") return report(ensureBuckets(deps.run ?? realRunner, deps.env));
+  if (cmd === "health") {
+    const file = deps.env["WRANGLER_OUTPUT_FILE_PATH"];
+    let text = "";
+    try {
+      text = present(file) ? readFileSync(file, "utf8") : "";
+    } catch {
+      text = "";
+    }
+    const address = deployedAddress(text);
+    if (address === null) {
+      deps.print(error(`Wrangler's output did not name an address for the staging Worker. The account may have no workers.dev subdomain yet, or workers.dev is switched off for the Worker (${STEP_FIRST_RUN}).`));
+      return 1;
+    }
+    const outcome = await healthGate({ address, fetch: deps.fetch ?? realFetch, sleep: deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))) });
+    const summary = deps.env["GITHUB_STEP_SUMMARY"];
+    if (present(summary)) {
+      appendFileSync(summary, `### Staging\n\nAddress: ${address}\n\n/health: ${outcome.ok ? "200, healthy" : "NOT healthy (see the step's log)"}\n`);
+    }
+    return report(outcome);
+  }
+  deps.print("usage: staging.ts preflight | buckets | health");
+  return 2;
+}
+
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.exitCode = await main(process.argv.slice(2), { env: process.env, print: (l) => console.log(l) });
+}
