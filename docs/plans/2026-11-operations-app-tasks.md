@@ -41,7 +41,7 @@ hand one out.
 | P2-09a | Sheet rows into the new database (fixture loader) | T2 | P2-02 | money | done |
 | P2-09 | Parity harness | T3 | P2-07, P2-09a | | done |
 | P2-09b | Parity fixture: a payroll admin and an inactive person | T2 | P2-09 | | done |
-| P2-10 | Staging deploy | T2 | P2-08b | security | built (Dec 5); the first hosted run and the rehearsal are in progress |
+| P2-10 | Staging deploy | T2 | P2-08b | security | deployed (Dec 5): the staging Worker is live and healthy; the rehearsal itself is next |
 | P3-01 | Port Staff | T1 | P2-09 | | done |
 | P3-02 | ~~Port ProductTypes and ProductMaster~~ | | | | dropped |
 | P3-03 | ~~Product import by CSV upload~~ | | | | dropped |
@@ -424,6 +424,13 @@ database, which keeps a free project from being paused. Production cannot be
 deployed: its database id is a placeholder and no workflow deploys without
 `--env staging`. The owner's guide:
 [The hosted staging deploy](../guides/hosted-deploy.md).
+**First green run (Dec 5).** All 20 migrations applied as `ops_owner` over a
+verified connection (38 tables, no people yet), the two staging buckets
+made, the Worker `storeops-ops-staging` deployed with its four schedules,
+and its `/health` answered healthy as the app's own role. Three earlier runs
+stopped safely before touching anything: the certificate missing, the
+migration secret still naming `postgres`, then a refused password; the
+preflight now names each of those mistakes in words.
 **Open, for the owner:**
 1. **Workers Free allows 10 ms of CPU per request and five schedules per
    account.** A PIN check and the nightly copy may each go over 10 ms; the
