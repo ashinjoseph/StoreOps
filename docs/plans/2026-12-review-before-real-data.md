@@ -1,9 +1,10 @@
 # Review before real data (Dec 5, 2026)
 
-Status: the owner chose what is built first (Dec 5): A1 to A6 and A8 to A10
-are being fixed, then A7; the answers are at the end of this page and in the
-[task ledger](2026-11-operations-app-tasks.md). The findings below are as
-reported. Six independent reviewers each ran the Operations app locally at
+Status: **A1 to A10 and A12 are fixed** (Dec 5, cards R1 to R4; what each
+did, and what was left as found, is in the
+[task ledger](2026-11-operations-app-tasks.md)). A11, A13, section B and
+section C are not started. The findings below are as reported, before the
+fixes. Six independent reviewers each ran the Operations app locally at
 commit `875d25d`, with the same fictional store the hosted staging app
 uses, and reported. None changed the code. This page is their findings
 combined, with duplicates merged and ranked by what must happen before the

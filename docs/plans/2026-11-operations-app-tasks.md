@@ -1772,7 +1772,7 @@ items are marked "before real data", eleven "should", and the consolidation
 work is listed for after the switch.
 
 **The owner's answers (Dec 5).** Fix nine of the thirteen first: A1, A2, A3,
-A4, A5, A6, A8, A9, A10 (cards R1, R2 and R3, in progress). Then:
+A4, A5, A6, A8, A9, A10 (cards R1, R2 and R3). Then:
 
 - The no-login report pages get **a secret link**, the one sent in the
   WhatsApp message (A4).
@@ -1783,8 +1783,61 @@ A4, A5, A6, A8, A9, A10 (cards R1, R2 and R3, in progress). Then:
   that is in progress, remove one, give it to someone else, and correct
   earlier ones when the times were different. Card R4.
 
-Still open: A11, A12 (part of R2), A13, the "should" list, the paid plan,
-and whether the nightly Google Sheet copy is still wanted.
+**Landed (Dec 5), four cards, each built by a sub-agent in its own
+worktree, reviewed, merged in this order and re-checked on the merged tree:**
+
+| Card | Review items | What it does | Records |
+|---|---|---|---|
+| R2 | A2, A3, A4, A12, A8 | Nobody hands cash to themselves; a manager sees only their own pay; the report pages answer only the secret link, made with **Make a new report link** on Settings; a same-figures copy of a receipt on the books cannot be confirmed | ADR-0035; no migration |
+| R1 | A1 | Sign-in limits per name, per address (20 an hour) and overall (200 an hour); a phone that has signed in before cannot be locked out by a stranger; **Let them sign in** on the Staff screen; one answer for every refusal; no typed name in the audit log | ADR-0034; migration 0021 |
+| R3 | A5, A6, A9, A10 | Days shown on the right day and "today" Toronto's; money with thousands separators; an ended session mid-close keeps the figures and signs in again in place; **Close for <name>** for a manager or admin, with a reason (`rpcCloseTillFor`) | ADR-0036; no migration |
+| R4 | A7, and the owner's request | A second till the same day reopens the day; hours leave out any stretch over 30 minutes with no till open; a manager can correct an employee's day (also one in progress), record "started at, still working", give a shift to someone else, and enter a missed shift | ADR-0037; no migration |
+
+Found and fixed at landing: the sign-in form that opens over a sheet (R3)
+did not use the known-phone token (R1); a Schedule test (R4) did not know
+R3's Toronto "today". After the four: ops tests 94 files, 6,813; parity 1,020
+passed with 26 case exemptions and six new rules stated once (the report link,
+pay, a handover to oneself, sign-in, the lotto day, a second open); root
+suites 4,455 assertions in 51 suites under UTC and America/Toronto; the
+merged app was run in a browser at phone width with no page error.
+
+**What the owner does on staging after this:** sign in as the admin, open
+Settings, press **Make a new report link** and keep the two links (until
+then the report pages are closed and messages carry no report link).
+
+**Defaults taken, for the owner to confirm or change:**
+
+- A manager corrects **employees'** days only, never their own or another
+  manager's; a manager is shown **no pay** on the correction sheets.
+- Correcting a till's money figures stays admin only.
+- The split-shift gap is **30 minutes**.
+- The name's lockout is still 5 wrong tries an hour (Settings:
+  `login_max_fails`, `login_lockout_mins`). Now that known phones are never
+  locked out, setting the lockout to a day (1440 minutes) would cut guessing
+  from an unknown phone from 120 tries a day per person to 5; recommended.
+
+**Left as found, for later:**
+
+- A 4-digit PIN can still be guessed by someone patient with many
+  addresses (about two weeks for the first of five at the default hourly
+  lockout; about eleven months with a daily one; 6 digits would end it).
+- `rpcCloseShift`, called directly, still closes another person's till with
+  no reason (the page uses `rpcCloseTillFor`).
+- The approved WhatsApp close templates have a fixed **View sales
+  dashboard** button that points at the old app; changing it needs the
+  template approved again.
+- Commission run totals and per-person commission rules are still shown to a
+  manager (the old app and the contract do the same).
+- Times of day on Recent shifts and the till cards are the phone's zone;
+  only days were fixed.
+- A blank can still read $0.00 in the places R3 listed (Sales card figures,
+  misc, My Pay's unpaid rows, Payroll rows).
+- `tests/suites/sales-insights.js` fails when the process time zone is far
+  east (Pacific/Kiritimati); it did before these cards, and CI runs in UTC.
+
+Still open from the review: A11, A13, the "should" list (B1 to B11), the
+consolidation list, the paid plan, and whether the nightly Google Sheet copy
+is still wanted.
 
 ## Phase 6 — App
 
