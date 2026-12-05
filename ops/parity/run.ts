@@ -17,6 +17,7 @@ import { isSelfHandover, payView, selfHandoverRefused } from "./deliberate";
 import { signInAnswers } from "./sign-in";
 import { lottoDay } from "./lotto-day";
 import { hasHandler } from "./gate";
+import { isSecondOpen } from "./second-open";
 import { Outbound, diffOutbound, redact, type RequestView, type Secret } from "./http";
 import type { Outcome, TransportFinding } from "./old-world";
 import { compareTables, snapshotNew, snapshotOld, undeclaredChanges, type SideSnapshot } from "./writes";
@@ -60,6 +61,8 @@ export interface CaseResult {
   freshPairMs: number | null;
   /** Where a deliberate difference (deliberate.ts) was applied: "PAY_RULE call 1 rpcGetPaymentHistory". */
   deliberate: string[];
+  /** SECOND_OPEN_RULE (second-open.ts) applied: from that step on, no answer and no table was compared. */
+  secondOpen?: boolean;
 }
 
 let shared: Promise<Worlds> | null = null;
@@ -264,8 +267,12 @@ export async function runCase(c: ParityCase, opts: { handlers?: RpcHandlers } = 
       const o = lottoDay(signIn.old, s.rpc);
       const n = lottoDay(signIn.new, s.rpc);
       const sent = diffOutbound(s.outbound.old, s.outbound.new, s.secret);
-      let found = [...diffOutcomes(o, n, exempt), ...sent.diffs];
-      if (selfFrom === -1 && s.selfHandover && s.old.kind === "ok") {
+      // SECOND_OPEN_RULE (second-open.ts): a till the old app refuses to open again the same day.
+      if (isSecondOpen(s.rpc, s.old, s.new)) result.secondOpen = true;
+      let found = result.secondOpen ? [] : [...diffOutcomes(o, n, exempt), ...sent.diffs];
+      if (result.secondOpen) {
+        // (nothing more is compared in this case)
+      } else if (selfFrom === -1 && s.selfHandover && s.old.kind === "ok") {
         selfFrom = i;
         result.deliberate.push(`SELF_HANDOVER_RULE ${where}`);
         const wrong = selfHandoverRefused(s.new);
@@ -297,7 +304,7 @@ export async function runCase(c: ParityCase, opts: { handlers?: RpcHandlers } = 
       for (const t of ["cash_handovers", "cash_handover_items"]) {
         if (ran.before.new.hashes.get(t) !== after.new.hashes.get(t)) result.diffs.push({ where: `table ${t}`, path: "(SELF_HANDOVER_RULE)", old: "(not compared)", new: "changed: the refused handover wrote rows" });
       }
-    } else if (c.writes !== null && c.writes.length > 0) {
+    } else if (c.writes !== null && c.writes.length > 0 && !result.secondOpen) {
       const columnExempt = c.exempt.filter((e): e is ColumnExemption => !isResultExemption(e));
       const tables = await compareTables({
         tables: c.writes,

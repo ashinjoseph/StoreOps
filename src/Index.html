@@ -2845,6 +2845,8 @@
     }
     try {
       const data = await cachedCall('rpcGetWeekSchedule', args, TTL_SEMI, { force });
+      // Operations app, a manager: whose days they may fix depends on each person's role (card R4).
+      if (isOpsApp_() && state.me && state.me.role === 'manager') state.scheduleRoles = await scheduleRoles_();
       renderScheduleTab(data);
     } catch (e) {
       handleRpcError(e, view);
@@ -2912,6 +2914,9 @@
           }
         } else {
           html += '<div class="sched-empty">—</div>';
+        }
+        if (isOpsApp_() && scheduleStillOpen_(cell, d.date, state.me.role, torontoToday_())) {
+          html += '<div class="sched-flag">still open: needs an end time</div>';
         }
         html += '</div>';
       });
@@ -2995,11 +3000,18 @@
         '<div style="font-size:11px;color:#6a6e79">Times like 09:00, 17:30. 24-hour format.</div>';
     }
 
-    // Corrections after the fact: an admin, in the Operations app only (ADR-0023).
-    const offers = scheduleCellOffers_(state.me.role, isOpsApp_(), cell ? cell.status : null, date, torontoToday_());
+    // Corrections after the fact: an admin, or a manager on an employee's day (card R4), in the
+    // Operations app only (ADR-0023).
+    const offers = scheduleCellOffers_(state.me.role, isOpsApp_(), cell ? cell.status : null, date, torontoToday_(), isOpsApp_() ? scheduleTarget_(staffId) : null);
     if (offers.correct || offers.addWorked) {
       bodyHTML += '<button type="button" class="btn-primary" id="correctDayBtn" style="width:100%;margin-top:14px;padding:10px;font-size:13px;background:#6a3fb5">' +
         (offers.correct ? 'Correct this day' : 'Add a day worked') + '</button>';
+    }
+    if (offers.startStill) {
+      bodyHTML += '<button type="button" class="btn-primary" id="startStillBtn" style="width:100%;margin-top:10px;padding:10px;font-size:13px;background:#1a4ca1">Started at…, still working</button>';
+    }
+    if (offers.give) {
+      bodyHTML += '<button type="button" class="btn-primary" id="giveShiftBtn" style="width:100%;margin-top:10px;padding:10px;font-size:13px;background:#4a4e59">Give this shift to…</button>';
     }
 
     let actionsHTML;
@@ -3024,6 +3036,10 @@
 
     const correctBtn = $('correctDayBtn');
     if (correctBtn) correctBtn.onclick = () => { haptic(); openDayCorrection_(staffId, date); };
+    const stillBtn = offers.startStill ? $('startStillBtn') : null;
+    if (stillBtn) stillBtn.onclick = () => { haptic(); openStartedStill_(staffId, staff.name, date, cell); };
+    const giveBtn = offers.give ? $('giveShiftBtn') : null;
+    if (giveBtn) giveBtn.onclick = () => { haptic(); openGiveShift_(staffId, staff.name, date, weekData); };
 
     const saveBtn = $('saveSchedBtn');
     if (saveBtn) saveBtn.onclick = async () => {
@@ -3079,17 +3095,146 @@
     });
   }
 
-  // ── Schedule corrections after the fact (Operations app only, admin) ──
+  // ── Schedule corrections after the fact (Operations app only) ──
   // rpcGetAttendanceDay / rpcCorrectAttendance exist only in the Operations app
-  // (ADR-0023), so nothing here is offered inside Apps Script.
+  // (ADR-0023), so nothing here is offered inside Apps Script. An admin may fix
+  // anyone's day; a manager an employee's only, never their own or a manager's
+  // or an admin's (card R4, ADR-0037). The server checks again.
 
-  // What a tapped cell offers besides the schedule controls. Admin in the
-  // Operations app only; today or a past day (Toronto) only.
-  function scheduleCellOffers_(role, opsApp, status, date, today) {
-    const none = { correct: false, addWorked: false };
-    if (!opsApp || role !== 'admin') return none;
+  // What a tapped cell offers besides the schedule controls; today or a past
+  // day (Toronto) only. `target` is { self, role } for the cell's person.
+  //   correct / addWorked: "Correct this day" on a day with a record, "Add a
+  //   day worked" on an empty one; startStill: "Started at…, still working" on
+  //   today's empty or scheduled cell; give: "Give this shift to…" on a
+  //   scheduled, in-progress or worked day.
+  function scheduleCellOffers_(role, opsApp, status, date, today, target) {
+    const none = { correct: false, addWorked: false, startStill: false, give: false };
+    if (!opsApp || (role !== 'admin' && role !== 'manager')) return none;
+    if (role === 'manager' && !(target && !target.self && target.role === 'employee')) return none;
     if (!date || !today || date > today) return none;
-    return status ? { correct: true, addWorked: false } : { correct: false, addWorked: true };
+    return {
+      correct: !!status,
+      addWorked: !status,
+      startStill: date === today && (!status || status === 'scheduled'),
+      give: status === 'scheduled' || status === 'in_progress' || status === 'worked',
+    };
+  }
+
+  // The cell's person as scheduleCellOffers_ needs them: is it me, and their role
+  // (known to a manager from the staff list; unknown means nothing is offered).
+  function scheduleTarget_(staffId) {
+    const roles = state.scheduleRoles || {};
+    return { self: !!(state.me && staffId === state.me.staffId), role: roles[staffId] || null };
+  }
+
+  // staffId → role, for a manager (the Staff screen's list answers a manager with
+  // names and roles, no pay). A failure leaves it empty: nothing is offered.
+  async function scheduleRoles_() {
+    const out = {};
+    try {
+      const d = await cachedCall('rpcGetStaffAdmin', [state.token], TTL_REF);
+      ((d && d.staff) || []).forEach(s => { out[s.staffId] = s.role; });
+    } catch (e) { /* nothing offered */ }
+    return out;
+  }
+
+  // An earlier day still in progress: shown to a manager or an admin on the grid.
+  function scheduleStillOpen_(cell, date, role, today) {
+    return !!cell && cell.status === 'in_progress' && (role === 'admin' || role === 'manager') && !!today && date < today;
+  }
+
+  // "Started at…, still working": today's day becomes in progress from that
+  // time, with no till (someone covering). It ends with a correction, or when
+  // that person's till closes.
+  function openStartedStill_(staffId, name, date, cell) {
+    const now = torontoWall_(new Date());
+    openSheet({
+      title: 'Started at…, still working', subtitle: name + ' · ' + date,
+      bodyHTML:
+        '<div style="font-size:13px;color:#4a4e59;line-height:1.6;margin-bottom:12px">' + esc(name) + ' is working with no till open. The day counts from this time until someone gives it an end, or until ' + esc(name) + '\'s till closes.</div>' +
+        '<div class="sheet-field"><label>Started at (Toronto time)</label><input type="time" id="stillStart" value="' + esc(now ? now.time : '') + '"></div>' +
+        '<div class="sheet-field"><label>Reason (required)</label><input type="text" id="stillReason" maxlength="300" placeholder="e.g. Covering the floor, no till"></div>',
+      actionsHTML: '<button class="sheet-cancel" onclick="closeSheet()">Cancel</button><button class="sheet-submit" id="stillSave">Save</button>',
+    });
+    const save = $('stillSave');
+    save.onclick = async () => {
+      const reason = $('stillReason').value.trim();
+      if (reason.length < 3) { toast('Give a reason (at least 3 characters)', 'error'); return; }
+      const start = torontoInstant_(date, $('stillStart').value);
+      if (!start) { toast('Give the time they started', 'error'); return; }
+      save.disabled = true;
+      save.textContent = 'Saving…';
+      try {
+        await call('rpcCorrectAttendance', state.token, {
+          staffId, date, status: 'in_progress',
+          scheduledStart: cell && cell.scheduledStart ? cell.scheduledStart : '', scheduledEnd: cell && cell.scheduledEnd ? cell.scheduledEnd : '',
+          actualStart: start, reason,
+        });
+        closeSheet();
+        toast('✓ ' + name + ' is working since ' + $('stillStart').value, 'success');
+        loadScheduleTab();
+      } catch (e) {
+        handleRpcError(e);
+        save.disabled = false;
+        save.textContent = 'Save';
+      }
+    };
+  }
+
+  // Who may take a shift: everyone else on the week whose day is empty,
+  // scheduled or did-not-work; for a manager, employees only and not themself.
+  function giveShiftPeople_(staffId, date, weekData, role, roles, me) {
+    return (weekData.staff || []).filter(s => {
+      if (s.staffId === staffId) return false;
+      if (role === 'manager' && (s.staffId === me || (roles || {})[s.staffId] !== 'employee')) return false;
+      const c = (weekData.cells || []).find(x => x.staffId === s.staffId && x.date === date);
+      return !c || !c.status || c.status === 'scheduled' || c.status === 'cancelled';
+    }).map(s => {
+      const c = (weekData.cells || []).find(x => x.staffId === s.staffId && x.date === date);
+      return { staffId: s.staffId, name: s.name, scheduled: c && c.status === 'scheduled' && c.scheduledStart ? c.scheduledStart + '–' + c.scheduledEnd : '' };
+    });
+  }
+
+  // "Give this shift to…": the day moves to someone else with the same times.
+  function openGiveShift_(staffId, name, date, weekData) {
+    const people = giveShiftPeople_(staffId, date, weekData, state.me.role, state.scheduleRoles, state.me.staffId);
+    const opts = people.map(p => '<option value="' + esc(p.staffId) + '">' + esc(p.name) + '</option>').join('');
+    openSheet({
+      title: 'Give this shift to…', subtitle: name + ' · ' + date,
+      bodyHTML:
+        '<div style="font-size:13px;color:#4a4e59;line-height:1.6;margin-bottom:12px">The shift moves with the same times. ' + esc(name) + '\'s day becomes did not work.</div>' +
+        (people.length
+          ? '<div class="sheet-field"><label>Give it to</label><select id="giveTo"><option value="">Choose…</option>' + opts + '</select></div>' +
+            '<div id="giveNote" style="font-size:12px;color:#92611a;margin-bottom:12px"></div>' +
+            '<div class="sheet-field"><label>Reason (required)</label><input type="text" id="giveReason" maxlength="300" placeholder="e.g. Swapped with ' + esc(name) + '"></div>'
+          : '<div style="font-size:12px;color:#92611a">Nobody you can give it to is free that day.</div>'),
+      actionsHTML: '<button class="sheet-cancel" onclick="closeSheet()">Cancel</button>' + (people.length ? '<button class="sheet-submit" id="giveSave">Give shift</button>' : ''),
+    });
+    if (!people.length) return;
+    $('giveTo').onchange = () => {
+      const p = people.find(x => x.staffId === $('giveTo').value);
+      $('giveNote').innerHTML = p && p.scheduled ? esc(p.name) + '\'s scheduled ' + esc(p.scheduled) + ' is replaced.' : '';
+    };
+    const save = $('giveSave');
+    save.onclick = async () => {
+      const to = $('giveTo').value;
+      const reason = $('giveReason').value.trim();
+      if (!to) { toast('Choose who takes the shift', 'error'); return; }
+      if (reason.length < 3) { toast('Give a reason (at least 3 characters)', 'error'); return; }
+      save.disabled = true;
+      save.textContent = 'Saving…';
+      try {
+        await call('rpcCorrectAttendance', state.token, { staffId, date, giveTo: to, reason });
+        const p = people.find(x => x.staffId === to);
+        closeSheet();
+        toast('✓ Shift given to ' + (p ? p.name : to), 'success');
+        loadScheduleTab();
+      } catch (e) {
+        handleRpcError(e);
+        save.disabled = false;
+        save.textContent = 'Give shift';
+      }
+    };
   }
 
   // Toronto's wall clock for an instant: { date: 'YYYY-MM-DD', time: 'HH:MM', offsetMin }.
@@ -3149,6 +3294,7 @@
   function correctionPrefill_(d) {
     const r = d.record;
     if (r && r.actualStart && r.actualEnd) return { start: torontoLocalValue_(r.actualStart), end: torontoLocalValue_(r.actualEnd) };
+    if (r && r.status === 'in_progress' && r.actualStart) return { start: torontoLocalValue_(r.actualStart), end: '' };
     const starts = (d.tillSessions || []).map(s => s.startTime).filter(Boolean).sort();
     const ends = (d.tillSessions || []).map(s => s.endTime).filter(Boolean).sort();
     if (starts.length && ends.length) return { start: torontoLocalValue_(starts[0]), end: torontoLocalValue_(ends[ends.length - 1]) };
@@ -3173,12 +3319,15 @@
         '<div>Scheduled: ' + (r.scheduledStart ? esc(r.scheduledStart) + '–' + esc(r.scheduledEnd) : 'not scheduled') + '</div>' +
         '<div>Actual: ' + esc(fmtT(r.actualStart)) + ' → ' + esc(fmtT(r.actualEnd)) + '</div>' +
         '<div>Hours: ' + (r.hoursWorked === null ? 'none recorded' : esc(Number(r.hoursWorked).toFixed(2)) + 'h') +
-        ' · Rate: ' + (r.rateAtAttendance === null || r.rateAtAttendance === undefined || r.rateAtAttendance === '' ? 'no rate set' : money(r.rateAtAttendance) + '/h') + '</div>';
+        (d.payHidden ? '' : ' · Rate: ' + (r.rateAtAttendance === null || r.rateAtAttendance === undefined || r.rateAtAttendance === '' ? 'no rate set' : money(r.rateAtAttendance) + '/h')) + '</div>';
     } else {
       html += '<div>Nothing recorded for this day.</div>';
     }
-    html += '<div>Current rate: ' + (d.currentRate === null ? 'no rate set' : money(d.currentRate) + '/h') + '</div>';
-    html += '<div>Paid against this day: <strong>' + money(d.paid) + '</strong></div>';
+    // A manager is shown no rate and no pay (card R4), as on the Staff screen.
+    if (!d.payHidden) {
+      html += '<div>Current rate: ' + (d.currentRate === null ? 'no rate set' : money(d.currentRate) + '/h') + '</div>';
+      html += '<div>Paid against this day: <strong>' + money(d.paid) + '</strong></div>';
+    }
     if (d.tillSessions && d.tillSessions.length) {
       html += '<div style="margin-top:6px">Tills that day:</div>';
       d.tillSessions.forEach(s => {
@@ -3192,12 +3341,18 @@
       return html + '<div id="corrBlocked" style="margin-top:14px;padding:12px;background:#fef3c7;border-radius:9px;font-size:12px;color:#92611a">' + esc(d.blockedBy) + '</div>';
     }
     const pre = correctionPrefill_(d);
-    const status = r && r.status === 'cancelled' ? 'cancelled' : 'worked';
+    // A day in progress (card R4): its start can change while a till is open; it can be
+    // given an end, or made "did not work", only once no till of theirs is open.
+    const going = !!(r && r.status === 'in_progress');
+    const status = d.tillOpen || going ? 'in_progress' : r && r.status === 'cancelled' ? 'cancelled' : 'worked';
+    if (d.tillOpen) html += '<div id="corrTillOpen" style="margin-top:14px;padding:12px;background:#f5f6f8;border-radius:9px;font-size:12px;color:#4a4e59">A till is open: only the start can change now. Close the till to give the day an end.</div>';
     html +=
       '<div class="sheet-field" style="margin-top:14px"><label>What happened</label>' +
         '<select id="corrStatus">' +
+          (going || d.tillOpen ? '<option value="in_progress"' + (status === 'in_progress' ? ' selected' : '') + '>Still working</option>' : '') +
+          (d.tillOpen ? '' :
           '<option value="worked"' + (status === 'worked' ? ' selected' : '') + '>Worked</option>' +
-          '<option value="cancelled"' + (status === 'cancelled' ? ' selected' : '') + '>Did not work (cancelled)</option>' +
+          '<option value="cancelled"' + (status === 'cancelled' ? ' selected' : '') + '>Did not work (cancelled)</option>') +
         '</select></div>' +
       '<div class="sheet-row">' +
         '<div class="sheet-field"><label>Scheduled from</label><input type="time" id="corrSchedStart" value="' + esc(r && r.scheduledStart ? r.scheduledStart : '') + '"></div>' +
@@ -3205,7 +3360,7 @@
       '</div>' +
       '<div id="corrActual">' +
         '<div class="sheet-field"><label>Actual start (Toronto time)</label><input type="datetime-local" id="corrStart" value="' + esc(pre.start) + '"></div>' +
-        '<div class="sheet-field"><label>Actual end (Toronto time)</label><input type="datetime-local" id="corrEnd" value="' + esc(pre.end) + '"></div>' +
+        '<div class="sheet-field" id="corrEndField"><label>Actual end (Toronto time)</label><input type="datetime-local" id="corrEnd" value="' + esc(pre.end) + '"></div>' +
         '<div id="corrHours" style="font-size:12px;color:#4a4e59;margin-bottom:12px"></div>' +
       '</div>' +
       '<div class="sheet-field"><label>Reason (required)</label><input type="text" id="corrReason" maxlength="300" placeholder="e.g. Left at 14:00, Eli covered"></div>';
@@ -3219,6 +3374,7 @@
     if (!a || !b) return 'Enter the actual start and end.';
     const hours = Math.round((Date.parse(b) - Date.parse(a)) / 36000) / 100;
     if (!(hours > 0)) return 'The end must be after the start.';
+    if (d.payHidden) return 'These times make <strong>' + hours.toFixed(2) + 'h</strong>.';
     const r = d.record;
     const rate = r && r.rateAtAttendance ? r.rateAtAttendance : d.currentRate;
     return 'These times make <strong>' + hours.toFixed(2) + 'h</strong>' +
@@ -3249,8 +3405,10 @@
     if (!d.canCorrect) return;
 
     const refresh = () => {
-      const worked = $('corrStatus').value === 'worked';
-      $('corrActual').style.display = worked ? '' : 'none';
+      const chosen = $('corrStatus').value;
+      const worked = chosen === 'worked';
+      $('corrActual').style.display = worked || chosen === 'in_progress' ? '' : 'none';
+      $('corrEndField').style.display = worked ? '' : 'none';
       $('corrHours').innerHTML = worked ? correctionHoursText_(d, $('corrStart').value, $('corrEnd').value) : '';
     };
     ['corrStatus', 'corrStart', 'corrEnd'].forEach(id => { $(id).onchange = refresh; $(id).oninput = refresh; });
@@ -3264,7 +3422,7 @@
       const input = {
         staffId: d.staffId, date: d.date, status,
         scheduledStart: $('corrSchedStart').value, scheduledEnd: $('corrSchedEnd').value,
-        actualStart: status === 'worked' ? instantFromLocal_($('corrStart').value) : null,
+        actualStart: status === 'worked' || status === 'in_progress' ? instantFromLocal_($('corrStart').value) : null,
         actualEnd: status === 'worked' ? instantFromLocal_($('corrEnd').value) : null,
         reason,
       };
@@ -3275,9 +3433,10 @@
         openSheet({
           title: '✓ ' + d.name + ' corrected', subtitle: dateLabel,
           bodyHTML: '<div id="corrResult" style="font-size:14px;color:#1a1a1a;line-height:1.6">' +
+            (res.payHidden ? 'Saved.' :
             'This changes what ' + esc(d.name) + ' is owed for the day from <strong>' + esc(owedText_(res.owedBefore, d.record)) +
-            '</strong> to <strong>' + esc(owedText_(res.owedAfter, res.record)) + '</strong>.' +
-            '<div style="font-size:12px;color:#6a6e79;margin-top:8px">Now: ' + esc(res.record.status) +
+            '</strong> to <strong>' + esc(owedText_(res.owedAfter, res.record)) + '</strong>.') +
+            '<div style="font-size:12px;color:#6a6e79;margin-top:8px">Now: ' + esc(res.record.status.replace('_', ' ')) +
             (res.record.hoursWorked === null ? '' : ', ' + esc(Number(res.record.hoursWorked).toFixed(2)) + 'h') + '.</div></div>',
           actionsHTML: '<button class="sheet-submit" onclick="closeSheet()">Done</button>',
         });
@@ -3531,7 +3690,7 @@
     };
   }
 
-  // ── Entering a shift that was never put in (Operations app only, admin) ──
+  // ── Entering a shift that was never put in (Operations app only, admin or manager) ──
   // The two missed-shift calls exist only in the Operations app (ADR-0023),
   // so nothing here is offered inside Apps Script. The server runs every rule
   // and works every figure out with the close's own arithmetic; this sheet
@@ -3540,13 +3699,14 @@
 
   // What the Sales day offers: "Enter a shift that was not put in", to an
   // admin in the Operations app, for a day before today (or no day chosen).
+  // A manager too (card R4): for an employee's shift only, which the person list and the server keep to.
   function missedShiftOffers_(role, opsApp, day, today) {
-    return { enter: !!opsApp && role === 'admin' && !!today && (!day || day < today) };
+    return { enter: !!opsApp && (role === 'admin' || role === 'manager') && !!today && (!day || day < today) };
   }
 
   function missedShiftControl_(day) {
     const role = state.me && state.me.role;
-    if (role !== 'admin' || !isOpsApp_()) return '';
+    if ((role !== 'admin' && role !== 'manager') || !isOpsApp_()) return '';
     if (!missedShiftOffers_(role, true, day, torontoToday_()).enter) return '';
     return '<button type="button" class="history-toggle" data-enter-shift="' + esc(day || '') + '">Enter a shift that was not put in</button>';
   }
@@ -3656,6 +3816,7 @@
   function missedShiftHoursText_(p) {
     const a = p.attendance || {};
     if (p.attendanceChange === 'left') return esc(p.hoursLeft ? p.hoursLeft.message : 'The day\'s hours were left as they were.');
+    if (p.payHidden) return (p.attendanceChange === 'created' ? 'The day is added as worked: ' : 'The scheduled day becomes worked: ') + esc(String(a.hoursWorked)) + ' hours.';
     const owed = a.owed === null || a.owed === undefined ? 'no rate set, so nothing is owed for it yet' : money(a.owed) + ' owed';
     return (p.attendanceChange === 'created' ? 'The day is added as worked: ' : 'The scheduled day becomes worked: ') +
       esc(String(a.hoursWorked)) + ' hours (' + owed + ').';
@@ -3696,6 +3857,11 @@
     return html + '</div>';
   }
 
+  // The people a manager may enter a shift for: employees, never themself.
+  function missedShiftPeopleFor_(people, roles, me) {
+    return (people || []).filter(p => p.staffId !== me && (roles || {})[p.staffId] === 'employee');
+  }
+
   // The day before `today` ('YYYY-MM-DD').
   function missedShiftDayBefore_(today) {
     const t = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1, Number(today.slice(8, 10)) - 1));
@@ -3711,6 +3877,8 @@
     let people;
     try {
       people = await cachedCall('rpcGetStaffDirectory', [state.token], TTL_REF);
+      // A manager is offered only the people they may enter a shift for: employees, not themself (card R4).
+      if (state.me && state.me.role === 'manager') people = missedShiftPeopleFor_(people, await scheduleRoles_(), state.me.staffId);
     } catch (e) {
       handleRpcError(e, $('sheetBody'));
       return;

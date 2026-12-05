@@ -4,10 +4,13 @@
 //  An admin in the Operations app can enter a shift that was worked but never
 //  opened or closed in the app (card P4-12b; ADR-0023). These assertions run
 //  the page's own functions, lifted from both copies of the page:
-//   - the control is offered to an admin in the Operations app only, for a
-//     day before today (or for a range with no sales, with no day chosen);
-//   - inside Apps Script, and for every other role, the Sales day renders
-//     exactly what it did;
+//   - the control is offered to an admin or a manager (card R4) in the
+//     Operations app only, for a day before today (or for a range with no
+//     sales, with no day chosen); a manager's person list holds only the
+//     employees, never themself, and a manager is shown no rate or owed;
+//   - inside Apps Script the Sales day renders byte for byte what a frozen
+//     copy of the control rendered before card R4, for every role, and in the
+//     Operations app it does for a payroll admin and an employee;
 //   - the sheet asks for that till's close figures, in the close's words and
 //     order, in that day's card shape (redrawn when the server names the
 //     other shape);
@@ -18,19 +21,22 @@
 const vm = require('vm');
 const H = require('./_lib/harness');
 const DOM = require('./_lib/dom');
-const t = H.suite('Missed shifts — Operations app, admin only, a past day');
+const fs = require('fs');
+const path = require('path');
+const t = H.suite('Missed shifts — Operations app, admin and manager, a past day');
+const FROZEN = fs.readFileSync(path.join(__dirname, '_lib', 'schedule-sales-before-r4.txt'), 'utf8');
 
 const NEEDED = ['esc', 'money', 'signedMoney_', 'moneyInput', 'compactMoney', 'dayParts', 'isOpsApp_', 'tillRowOffers_', 'tillRowControl_', 'tillFigure_',
   'torontoWall_', 'torontoToday_', 'torontoInstant_', 'instantFromLocal_',
   'missedShiftOffers_', 'missedShiftControl_', 'missedShiftShape_', 'missedShiftShapeFrom_', 'missedShiftFiguresHTML_', 'missedShiftHTML_',
   'missedShiftValues_', 'missedShiftInput_', 'missedClock_', 'missedShiftHoursText_', 'missedShiftSummaryHTML_', 'missedShiftResultHTML_',
-  'missedShiftDayBefore_', 'openMissedShift_', 'renderSalesBody', 'salesTillWanted_', 'salesTillHostHTML_', 'salesTillDayHostHTML_', 'loadSalesTill_'];
+  'missedShiftDayBefore_', 'missedShiftPeopleFor_', 'scheduleRoles_', 'openMissedShift_', 'renderSalesBody', 'salesTillWanted_', 'salesTillHostHTML_', 'salesTillDayHostHTML_', 'loadSalesTill_'];
 const MINE = NEEDED.filter(n => /^missed|^openMissedShift_$/.test(n));
 
 const pending = [];
 H.uiScripts().forEach(([label, js]) => {
   t.section('Against ' + label);
-  const lifted = NEEDED.map(n => (n === 'openMissedShift_' || n === 'loadSalesTill_' ? 'async ' : '') + H.fnSource(js, n)).join('\n\n');
+  const lifted = NEEDED.map(n => (n === 'openMissedShift_' || n === 'loadSalesTill_' || n === 'scheduleRoles_' ? 'async ' : '') + H.fnSource(js, n)).join('\n\n');
 
   function world(opts) {
     let dom = DOM.fromHTML('');
@@ -57,7 +63,7 @@ H.uiScripts().forEach(([label, js]) => {
       Intl, Date, Math, Number, String, JSON, isNaN, Promise, parseFloat, Object,
       TTL_REF: 1,
       window: opts.ops ? { STOREOPS_APP: 'ops' } : {},
-      state: { token: 'tok', me: opts.role ? { role: opts.role } : null, salesData: opts.sales || null, salesExpandedDays: {}, cardSplit: opts.cardSplit || { cstore: false, vape: true }, lotto: { enabled: true, expected: 500 } },
+      state: { token: 'tok', me: opts.role ? { role: opts.role, staffId: opts.me || 'S_ME' } : null, salesData: opts.sales || null, salesExpandedDays: {}, cardSplit: opts.cardSplit || { cstore: false, vape: true }, lotto: { enabled: true, expected: 500 } },
       $: id => (id === 'salesResults' ? results : dom.$(id)),
       dom: () => dom,
       openSheet: spec => {
@@ -95,6 +101,7 @@ H.uiScripts().forEach(([label, js]) => {
     };
     vm.createContext(w);
     vm.runInContext(lifted, w);
+    if (opts.frozen) vm.runInContext(FROZEN, w); // the frozen functions replace the current ones, by name
     if (opts.stubSheet) vm.runInContext('openMissedShift_ = function (d) { opened.push(d); };', w);
     return w;
   }
@@ -114,7 +121,7 @@ H.uiScripts().forEach(([label, js]) => {
       [['2026-09-12', 'past'], ['2026-09-20', 'today'], ['2026-09-21', 'future'], ['', 'none']].forEach(([day, kind]) => {
         if (offers(role, ops, day, '2026-09-20').enter) got.push([role, ops, kind]);
       })));
-    t.eq('only an admin in the Operations app, only for a day before today (or no day chosen)', got, [['admin', true, 'past'], ['admin', true, 'none']]);
+    t.eq('only an admin or a manager in the Operations app, only for a day before today (or no day chosen)', got, [['admin', true, 'past'], ['admin', true, 'none'], ['manager', true, 'past'], ['manager', true, 'none']]);
   }
 
   // ── The Sales screen: unchanged outside the Operations app ──
@@ -129,22 +136,27 @@ H.uiScripts().forEach(([label, js]) => {
   {
     const BTN = /<button type="button" class="history-toggle" data-correct-till="[^"]*">Correct this till<\/button>/g;
     const MISSED = /<button type="button" class="history-toggle" data-enter-shift="([^"]*)">Enter a shift that was not put in<\/button>/g;
-    const render = (role, ops, sales) => {
-      const w = world({ role, ops, sales, stubSheet: true });
+    const render = (role, ops, sales, frozen) => {
+      const w = world({ role, ops, sales, stubSheet: true, frozen });
       fn(w, 'renderSalesBody')();
       return w;
     };
     [['a past day', salesFor('2026-09-12')], ['a range with no sales', empty]].forEach(([what, sales]) => {
       const script = render('admin', false, sales).results.innerHTML;
       let same = true;
+      let frozenSame = true;
       ['admin', 'manager', 'payroll_admin', 'employee'].forEach(role => {
         if (render(role, false, sales).results.innerHTML !== script) same = false;
-        if (role !== 'admin' && render(role, true, sales).results.innerHTML !== script) same = false;
+        if (render(role, false, sales).results.innerHTML !== render(role, false, sales, true).results.innerHTML) frozenSame = false;
+        if ((role === 'payroll_admin' || role === 'employee') && render(role, true, sales).results.innerHTML !== script) same = false;
       });
-      t.ok('inside Apps Script, and for every role but admin, the Sales day renders byte for byte the same (' + what + ')', same && script.indexOf('Enter a shift') === -1);
-      const admin = render('admin', true, sales).results.innerHTML;
-      t.eq('an admin in the Operations app sees that screen plus one control (' + what + ')',
-        [admin.replace(BTN, '').replace(MISSED, '') === script, (admin.match(MISSED) || []).length], [true, 1]);
+      t.ok('inside Apps Script for every role, and for a payroll admin or an employee anywhere, the Sales day renders byte for byte the same (' + what + ')', same && script.indexOf('Enter a shift') === -1);
+      t.ok('inside Apps Script the Sales day is byte for byte the frozen copy (before card R4), for every role (' + what + ')', frozenSame);
+      ['admin', 'manager'].forEach(role => {
+        const shown = render(role, true, sales).results.innerHTML;
+        t.eq('an ' + role + ' in the Operations app sees that screen plus one control (' + what + ')',
+          [shown.replace(BTN, '').replace(MISSED, '') === script, (shown.match(MISSED) || []).length], [true, 1]);
+      });
     });
     const past = render('admin', true, salesFor('2026-09-12'));
     t.ok('on a past day the control carries that day', past.results.innerHTML.indexOf('data-enter-shift="2026-09-12"') !== -1);
@@ -304,10 +316,32 @@ H.uiScripts().forEach(([label, js]) => {
     t.ok('a blank expected cash is words; a person not authorised for the till is asked about', sum.indexOf('Expected cash:</span> <strong>not worked out') !== -1 && sum.indexOf('Dara Vance is not authorised for the vape till now. Are you sure?') !== -1);
   }
 
+
+  // ── Card R4: a manager ───────────────────────────────────
+  {
+    const STAFF_ADMIN = { viewerRole: 'manager', staff: [{ staffId: 'S_004', role: 'employee' }, { staffId: 'S_003', role: 'employee' }, { staffId: 'S_ME', role: 'manager' }, { staffId: 'S_009', role: 'admin' }] };
+    const ALL = PEOPLE.concat([{ staffId: 'S_ME', name: 'Daniel Okafor', active: true }, { staffId: 'S_009', name: 'Priya Nair', active: true }]);
+    const w = world({ role: 'manager', ops: true, me: 'S_ME', sales: {}, answer: (m) => (m === 'rpcGetStaffDirectory' ? ALL : m === 'rpcGetStaffAdmin' ? STAFF_ADMIN : answerOf({ payHidden: true, attendance: { hoursWorked: 8, rateAtAttendance: null, owed: null } })) });
+    pending.push(fn(w, 'openMissedShift_')('2026-09-12').then(() => {
+      t.eq('a manager: the staff list, then the roles', w.calls.map(c => c[0]), ['rpcGetStaffDirectory', 'rpcGetStaffAdmin']);
+      const body = w.sheets[w.sheets.length - 1].bodyHTML;
+      t.ok('a manager is offered the employees only, never themself, another manager or an admin',
+        body.indexOf('value="S_004"') !== -1 && body.indexOf('value="S_003"') !== -1 && body.indexOf('value="S_ME"') === -1 && body.indexOf('value="S_009"') === -1);
+    }));
+    const aw = world({ role: 'admin', ops: true, sales: {}, answer: (m) => (m === 'rpcGetStaffDirectory' ? ALL : {}) });
+    pending.push(fn(aw, 'openMissedShift_')('2026-09-12').then(() => {
+      const body = aw.sheets[aw.sheets.length - 1].bodyHTML;
+      t.ok('an admin is offered everyone, without asking for the roles', aw.calls.map(c => c[0]).join() === 'rpcGetStaffDirectory' && ['S_004', 'S_003', 'S_ME', 'S_009'].every(id => body.indexOf('value="' + id + '"') !== -1));
+    }));
+    const text = fn(world({ role: 'manager', ops: true }), 'missedShiftHoursText_');
+    t.eq('a manager is told the hours, never a rate or an amount', text(answerOf({ payHidden: true, attendance: { hoursWorked: 8, rateAtAttendance: null, owed: null } })), 'The day is added as worked: 8 hours.');
+    t.eq('missedShiftPeopleFor_: employees only, never oneself', fn(world({ role: 'manager', ops: true }), 'missedShiftPeopleFor_')(ALL, { S_004: 'employee', S_003: 'employee', S_ME: 'employee', S_009: 'admin' }, 'S_ME').map(p => p.staffId), ['S_004', 'S_003']);
+  }
+
   t.section('The page wires it');
   t.ok('the Sales day asks missedShiftControl_, which checks the session role and isOpsApp_()',
     /missedShiftControl_\(sel\.dateStr\)/.test(H.fnSource(js, 'renderSalesBody')) && /missedShiftControl_\(''\)/.test(H.fnSource(js, 'renderSalesBody')) &&
-    /role !== 'admin' \|\| !isOpsApp_\(\)/.test(H.fnSource(js, 'missedShiftControl_')));
+    /\(role !== 'admin' && role !== 'manager'\) \|\| !isOpsApp_\(\)/.test(H.fnSource(js, 'missedShiftControl_')));
   t.ok('only its own function names the two calls', ['rpcPreviewMissedShift', 'rpcEnterMissedShift'].every(m => js.split(m).length - 1 === H.fnSource(js, 'openMissedShift_').split(m).length - 1 && js.indexOf(m) !== -1));
   t.ok('no var in its functions (it would hoist over a module helper)', MINE.every(n => !/\bvar\b/.test(H.fnSource(js, n))));
   t.ok('no scriptlet opener anywhere in its functions', MINE.every(n => H.fnSource(js, n).indexOf('<' + '?') === -1));

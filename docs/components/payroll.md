@@ -93,6 +93,15 @@ its amount, and its status moves `pending → paid`.
     rate with *also apply to unpaid days from* the first such day.
   - Inside Apps Script every pay screen is exactly as it was: the old app never
     sends a blank rate or the added fields.
+- **A day that gains hours after it was paid** (Operations app, card R4,
+  [ADR-0037](../adr/0037-a-day-can-reopen-and-a-manager-can-correct-it.md)):
+  when a person opens a second till on a day already paid in part or in full,
+  the day reopens. While it is in progress it is owed nothing (only worked days
+  are owed, so never a negative). When it completes, it is owed its new value
+  less what was paid against it: the paid part is never owed again and never
+  lost. Worked example: Maya, $20/h, cstore 9:00–13:00 (4 h, $80); $50 paid;
+  vape 16:00–20:00 (the day is 8 h, $160): owed $110, and paying $110 settles
+  it. A reopened day keeps its rate snapshot.
 - **Bonuses are never paid with shifts.** They are separate flows, so a shift
   payment can't quietly settle a commission.
 - **Pay is seen by an admin or a payroll admin only** (Operations app, card
@@ -140,6 +149,9 @@ undo) is on the [backlog](../guides/docs-process.md#known-gaps).
 
 ## History
 
+- **Dec 2026 (card R4):** a paid day can gain hours when a second till opens
+  the same day; payroll owes only the value beyond what was paid (no change to
+  how payments are recorded).
 - **Dec 2026 (card R2, review A3):** in the Operations app a manager no longer
   sees everyone's pay on History, nor another person's rate in a schedule
   answer: one rule, `viewerCanSeePay`, for every call that answers pay.

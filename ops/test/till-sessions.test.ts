@@ -203,13 +203,12 @@ describe("open", () => {
     expect(await count("audit_log")).toBe(0);
   });
 
-  it("refuses a second open of the same till, and a second shift of the same person on the same till the same day", async () => {
+  it("refuses a second open of the same till; a second shift of the same person on the same till the same day opens under the next id (card R4)", async () => {
     await open({ staffId: "S_003", company: "vape", openingCount: 60, actorId: "S_003" });
     await expect(open({ staffId: "S_005", company: "vape", openingCount: 60, actorId: "S_005" })).rejects.toThrow("vape already has an open shift (VAP-20260912-S_003 by S_003)");
     await close({ sessionId: "VAP-20260912-S_003", actorId: "S_003", physicalCount: 60 });
-    await expect(open({ staffId: "S_003", company: "vape", openingCount: 60, actorId: "S_003" }, CLOSE_AT)).rejects.toThrow(
-      "Cleo Marsh already has a vape shift today (VAP-20260912-S_003, closed). One shift per person per till per day — an admin can edit that session instead.",
-    );
+    const again = await open({ staffId: "S_003", company: "vape", openingCount: 60, actorId: "S_003" }, CLOSE_AT);
+    expect(again?.sessionId).toBe("VAP-20260912-S_003-2");
   });
 
   it("promotes a scheduled day, keeps a day in progress, refuses a worked or cancelled one", async () => {
@@ -222,10 +221,11 @@ describe("open", () => {
     expect((await attRow("A_20260912_S_003")).actual_start).toEqual(OPEN_AT); // unchanged by the second till
   });
 
-  it("refuses a cancelled day, and writes nothing", async () => {
+  it("opens on a cancelled day: the day is in progress from the open (card R4; the old code refused)", async () => {
     await owner.query("insert into ops.attendance (attendance_id, staff_id, date, status) values ('A_20260912_S_005','S_005','2026-09-12','cancelled')");
-    await expect(open({ staffId: "S_005", company: "vape", openingCount: 60, actorId: "S_005" })).rejects.toThrow("Attendance for S_005 on 2026-09-12 is cancelled. Uncancel before opening.");
-    expect(await count("till_sessions")).toBe(0);
+    await open({ staffId: "S_005", company: "vape", openingCount: 60, actorId: "S_005" });
+    expect(await count("till_sessions")).toBe(1);
+    expect(await attRow("A_20260912_S_005")).toMatchObject({ status: "in_progress", actual_start: OPEN_AT, actual_end: null });
   });
 
   it("the open is bound to the caller: a cashier cannot name someone else, an admin can (and is the actor), a manager cannot", async () => {

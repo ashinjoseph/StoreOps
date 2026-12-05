@@ -5,6 +5,7 @@ import { LOTTO_DAY_RULE, lottoDayApplied } from "./lotto-day";
 import type { GateResult } from "./gate";
 import { OUTBOUND_RULE, SECRETS_RULE } from "./http";
 import { SIGNED_OUT_RULE, type CaseResult } from "./run";
+import { SECOND_OPEN_RULE } from "./second-open";
 import { EXPIRED_SESSIONS_RULE, NEW_ONLY_COLUMNS, VOIDED_PAYMENTS_RULE } from "./writes";
 import { SHEET_ROW_RULE } from "./old-world";
 import { SIGN_IN_RULE, signInTally } from "./sign-in";
@@ -83,6 +84,8 @@ export function formatSummary(results: readonly CaseResult[]): string {
   lines.push(
     `sign-in, by rule (ops/parity/sign-in.ts SIGN_IN_RULE): ${SIGN_IN_RULE}; used in this run for ${signInTally.answers} answers, ${signInTally.auditRows} audit rows, ${signInTally.failureRows} failure rows`,
   );
+  const second = results.filter((r) => r.secondOpen).map((r) => `  ${r.title}`);
+  lines.push(`a deliberate difference, by rule (ops/parity/second-open.ts SECOND_OPEN_RULE), applied in ${second.length} case(s): ${SECOND_OPEN_RULE}`, ...second);
   lines.push("normalised, by rule (ops/parity/compare.ts): session tokens; ids generated during a case (prefix and stamp kept, random part numbered)");
   lines.push(`outbound HTTP, by rule (ops/parity/http.ts): ${OUTBOUND_RULE.replace(/^outbound HTTP: /, "")}`);
   lines.push(`secrets, by rule (ops/parity/http.ts): ${SECRETS_RULE.replace(/^secrets are /, "")}`);

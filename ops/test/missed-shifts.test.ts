@@ -390,9 +390,9 @@ describe("who may call: the real router with the merged contract", () => {
   const tokenOf = async (staffId: string) => (await createSession(db, staffId, Config.fromRows([]), NOW)).token;
   const input = (extra: Record<string, unknown> = {}) => ({ ...entryOf("S_004", "vape", DAY, VAPE_F), ...extra });
 
-  it("the contract lists both as admin only, needing a session", () => {
-    expect(contract.get("rpcPreviewMissedShift")).toMatchObject({ params: ["token", "input"], roles: ["admin"], needs_session: true, migrate: true });
-    expect(contract.get("rpcEnterMissedShift")).toMatchObject({ params: ["token", "input"], roles: ["admin"], needs_session: true, migrate: true });
+  it("the contract lists both as admin and manager (card R4), needing a session", () => {
+    expect(contract.get("rpcPreviewMissedShift")).toMatchObject({ params: ["token", "input"], roles: ["admin", "manager"], needs_session: true, migrate: true });
+    expect(contract.get("rpcEnterMissedShift")).toMatchObject({ params: ["token", "input"], roles: ["admin", "manager"], needs_session: true, migrate: true });
   });
 
   it("both answer an admin", async () => {
@@ -406,12 +406,12 @@ describe("who may call: the real router with the merged contract", () => {
     expect(await sessRow(sid("vape", DAY, "S_004"))).toMatchObject({ status: "closed" });
   });
 
-  it("both refuse a manager, a payroll admin and an employee, and change nothing", async () => {
+  it("both refuse a payroll admin and an employee, and change nothing (a manager: ops/test/manager-corrections.test.ts)", async () => {
     const before = await snapshot(ALL_TABLES.filter((t) => t !== "sessions"));
-    for (const [sid2, role] of [["S_002", "manager"], ["S_006", "payroll_admin"], ["S_004", "employee"]]) {
+    for (const [sid2, role] of [["S_006", "payroll_admin"], ["S_004", "employee"]]) {
       const t = await tokenOf(sid2 as string);
-      expect((await call("rpcPreviewMissedShift", [t, input()])).error?.message).toBe(`FORBIDDEN: requires admin, got ${role}`);
-      expect((await call("rpcEnterMissedShift", [t, input()])).error?.message).toBe(`FORBIDDEN: requires admin, got ${role}`);
+      expect((await call("rpcPreviewMissedShift", [t, input()])).error?.message).toBe(`FORBIDDEN: requires admin or manager, got ${role}`);
+      expect((await call("rpcEnterMissedShift", [t, input()])).error?.message).toBe(`FORBIDDEN: requires admin or manager, got ${role}`);
     }
     expect(await snapshot(ALL_TABLES.filter((t) => t !== "sessions"))).toBe(before);
   });
@@ -425,8 +425,8 @@ describe("who may call: the real router with the merged contract", () => {
   });
 
   it("a role or actorId planted in the input changes nothing: the audit row and the day name the session's admin", async () => {
-    const manager = await tokenOf("S_002");
-    expect((await call("rpcEnterMissedShift", [manager, input({ role: "admin", actorId: "S_001" })])).error?.message).toBe("FORBIDDEN: requires admin, got manager");
+    const payroll = await tokenOf("S_006");
+    expect((await call("rpcEnterMissedShift", [payroll, input({ role: "admin", actorId: "S_001" })])).error?.message).toBe("FORBIDDEN: requires admin or manager, got payroll_admin");
     const admin = await tokenOf("S_001");
     expect((await call("rpcEnterMissedShift", [admin, input({ role: "employee", actorId: "S_006", sessionId: "VAP-X", status: "open" })])).ok).toBe(true);
     const a = await audits();
@@ -437,9 +437,9 @@ describe("who may call: the real router with the merged contract", () => {
   });
 
   it("the handlers check the role themselves too (a defence if the contract file were wrong)", async () => {
-    for (const who of [session("S_002", "manager"), session("S_006", "payroll_admin"), session("S_004", "employee")]) {
-      await expect(rpc(rpcEnterMissedShift, who, [input()])).rejects.toThrow(`FORBIDDEN: requires admin, got ${who.role}`);
-      await expect(rpc(rpcPreviewMissedShift, who, [input()])).rejects.toThrow(`FORBIDDEN: requires admin, got ${who.role}`);
+    for (const who of [session("S_006", "payroll_admin"), session("S_004", "employee")]) {
+      await expect(rpc(rpcEnterMissedShift, who, [input()])).rejects.toThrow(`FORBIDDEN: requires admin or manager, got ${who.role}`);
+      await expect(rpc(rpcPreviewMissedShift, who, [input()])).rejects.toThrow(`FORBIDDEN: requires admin or manager, got ${who.role}`);
     }
     await expect(rpc(rpcEnterMissedShift, null, [input()])).rejects.toThrow("NOT_LOGGED_IN");
     await expect(rpc(rpcPreviewMissedShift, null, [input()])).rejects.toThrow("NOT_LOGGED_IN");

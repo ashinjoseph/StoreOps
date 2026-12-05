@@ -42,13 +42,18 @@ stateDiagram-v2
         open --> closed: close sheet submitted
         closed --> [*]
     }
-    in_progress --> worked: LAST open till closes<br/>hours = first open → last close<br/>rate snapshotted
+    in_progress --> worked: LAST open till closes<br/>hours = recorded start → last close,<br/>less gaps over 30 min (Operations app)<br/>rate snapshotted
+    worked --> in_progress: a till opens again the same day<br/>(Operations app: the day reopens)
     worked --> [*]
 ```
 
 1. `rpcOpenShift` → `TillSessions.open` creates `CST-` or `VAP-<date>-<staff>`
    and creates or promotes today's `attendance` row. The ID is deterministic,
-   so a double tap can't open two sessions.
+   and a till already open refuses a second open, so a double tap can't open
+   two sessions. In the Operations app the same person may open the same till
+   again later the same day: the next session is `CST-<date>-<staff>-2`, then
+   `-3`; and a day already worked (or marked did not work) **reopens**
+   ([a second till the same day](#a-second-till-the-same-day)).
 2. `rpcCloseShift` → `TillSessions.close` computes:
 
    ```
@@ -66,6 +71,39 @@ stateDiagram-v2
 
 The variance bands come from `variance_ok_threshold` and
 `variance_minor_threshold` in config.
+
+## A second till the same day
+
+Operations app only (card R4, [ADR-0037](../adr/0037-a-day-can-reopen-and-a-manager-can-correct-it.md));
+the Apps Script app refuses these opens, and the parity run declares the
+difference once (`SECOND_OPEN_RULE`).
+
+- **One person can work both tills in a day, and the same till twice.** Maya
+  closes cstore at 13:00 and opens vape at 16:00: the till opens. My Shift
+  already offers the open button on a closed till after the first close.
+- **The day reopens.** A worked day goes back to in progress: the recorded
+  start is kept, the end and hours are cleared, the pay basis is cleared (the
+  day is reviewed again), and one audit row `attendance.reopen` keeps the day
+  before and after. A day marked *did not work* becomes in progress from the
+  open, with an audit row that says it had been cancelled. **Opening is never
+  refused** because of the day, its pay or an earlier correction.
+- **The hours** at the last close run from the recorded start (the first open,
+  or a start a manager corrected) to the last close, **less every stretch over
+  30 minutes with no till open**: cstore 9:00–13:00 then vape 16:00–20:00 is 8
+  hours, not 11. Moving between tills (30 minutes or less) counts as worked.
+  With one session, or sessions that overlap or touch, the hours are exactly
+  what they always were.
+- **Pay already made stays made.** A part-paid or paid day that reopens is owed
+  only what the completed day is worth beyond what was paid; while it is in
+  progress it is not owed at all. A raise between the two closes does not
+  re-price the day.
+- **A day whose hours were set by hand** (a correction) keeps those hours when
+  it reopens; the next close adds the tills opened since, and the day's notes
+  say so. See [schedule and attendance](schedule-and-attendance.md#a-day-that-reopens).
+
+Sales, reconcile, commissions, cash held and the no-login report count each
+session once, whoever and whenever: two sessions of one person in a day are two
+rows, two reconcile windows, two shifts of cash held.
 
 ## Corrections after the close
 
@@ -168,8 +206,12 @@ session). The Operations app has no Sheet, so it has two calls of its own
 nothing; `rpcEnterMissedShift` writes the shift. Neither exists in the Apps
 Script app.
 
-**Who:** an admin only (the contract, the router and the handler each check).
-Managers, payroll admins and employees see the Sales screen exactly as before.
+**Who:** an admin, or a manager for an employee's shift only, never their own
+or a manager's or an admin's (card R4; the contract, the router and the handler
+each check, and the server reads the person's current role). A manager's
+person list holds only the employees; a manager is shown the hours, never a
+rate or an amount owed. Payroll admins and employees see the Sales screen
+exactly as before.
 
 **Where:** on the Sales screen, the selected day shows **Enter a shift that was
 not put in** under its tills when the day is before today, and a range with no
@@ -318,8 +360,13 @@ button enabled. Apps Script keeps its old `call`.
   last top-up counts as part of the starting balance, or a topped-up pot is
   understated by exactly the top-up.
 - **Hours are wall-clock**, from the first open to the last close. Running two
-  tills doesn't double the hours.
-- **One shift per person per till per day.**
+  tills doesn't double the hours. In the Operations app a stretch over 30
+  minutes with no till open is taken off (a split shift).
+- **One open session per till.** In the Apps Script app also one shift per
+  person per till per day; in the Operations app the same till can be opened
+  again after it closes (`-2`, `-3`), and the day reopens.
+- **Opening a till is never refused because of the person's day or pay**
+  (Operations app).
 - **The card shape comes from config at write time**, and each row records
   which shape it used, so history before and after a till change stays readable.
 - **A correction is a close done again, not a patch** (Operations app): the
@@ -349,14 +396,20 @@ button enabled. Apps Script keeps its old `call`.
 | `ops/test/till-corrections.test.ts` | corrections: a corrected till stores exactly what a close with the same figures stores (each till, each card shape, with and without a pot movement); the worked example through cash handling, the sales dashboard and the public report; admin only through the real router; every rule with an accepting and a refusing case; the audit row; nothing else moves; what goes stale; two corrections at once, and a correction racing a handover |
 | `ui-till-corrections` | "Correct this till" only for an admin in the Operations app, on a closed till; the Apps Script Sales screen unchanged; the close's inputs in the row's card shape; a blank shown in words |
 | `ops/test/missed-shifts.test.ts` | missed shifts: an entered shift stores exactly what the real open and close store (each till, each card shape, with and without a pot movement); the Sales dashboard, the public report, cash held and pay owed follow it; admin only through the real router; every rule accepting and refusing; the four attendance cases; the lotto chain; the preview writes nothing and answers what the entry does; the audit row; nothing else moves; two entries at once, an entry racing an open, an entry racing a payment |
-| `ui-missed-shifts` | "Enter a shift that was not put in" only for an admin in the Operations app, on a day before today; the Apps Script Sales screen unchanged; the close's inputs per till and card shape; the server's preview and refusals; a blank in words |
+| `ui-missed-shifts` | "Enter a shift that was not put in" for an admin or a manager in the Operations app, on a day before today; a manager offered employees only and shown no pay; the Apps Script Sales screen byte for byte a frozen copy for every role; the close's inputs per till and card shape; the server's preview and refusals; a blank in words |
 | `ops/test/close-for.test.ts` | closing someone else's till through the real router: with a reason the till and cash stay the cashier's, their day completes, the manager is the actor and the reason is on the audit row; without one (none, blank, 2 or 301 characters, a line break) nothing is closed; an employee and a payroll admin may not; a manager's own till is refused here; `rpcCloseShift` is as it was |
 | `ui-close-for` | "Close for <name>" only for an admin or manager in the Operations app; an employee reads "In use by <name>"; Apps Script's card byte-identical to a frozen copy; the sheet's line, the required reason, `rpcCloseTillFor`; an ordinary close unchanged |
 | `ui-errors` | a failed call is plain words; an expired session mid-close keeps every figure, the same person signing back in finishes the close, a different person is told and the figures discarded; Apps Script's `call` unchanged |
 | `ui-dates` | a day is shown on the right day in four process time zones; "today" is Toronto's; Recent shifts, the lotto log and the close sheet's hint byte-identical to a frozen copy inside Apps Script |
+| `ops/test/second-till.test.ts` | a second till the same day (card R4): the hours table (old span against the new rule: no gap, 30 and 31 minutes, three sessions, overlap, a corrected start, both clock changes, across midnight, 500 random days); through the real router the split shift, the same till twice (`-2`, `-3`), two people one after the other, a cancelled day, the refusals that stay; a corrected day reopened; pay end to end through `rpcPayShifts` and the owed summaries (part paid, paid, a raise between, no rate); two opens at once; a correction racing a close; sales, reconcile, commissions, cash held and the no-login report for one person with two tills and a long gap |
+| `ops/test/manager-corrections.test.ts` | a manager fixes an employee's shifts (card R4): who may act on whose day for all four calls, through the real router, by every role; no pay shown to a manager; a day in progress; "started at, still working"; "give this shift"; the audit rows; races with a payment |
 
 ## History
 
+- **R4 (Operations app):** one person can open a second till the same day,
+  or the same till again; the day reopens and the last close takes off any
+  stretch over 30 minutes with no till open. A manager can enter a missed shift
+  for an employee ([ADR-0037](../adr/0037-a-day-can-reopen-and-a-manager-can-correct-it.md)).
 - **R3 (Operations app, review items A5, A6, A9):** a till closed on Saturday
   reads Saturday on every phone (Recent shifts, the lotto log, the close
   sheet's hint); a manager or admin can close a till someone left open, with a

@@ -36,7 +36,7 @@ import { diffHours, formatDate, parseDate, TZ, wallClock } from "../lib/dates";
 import { attendanceId, tillSessionId } from "../lib/ids";
 import { roundMoney } from "../lib/money";
 import * as attendance from "./attendance";
-import { dayValue, daysBetween, NOTES_CAP, readInstant, realDay } from "./attendance-corrections";
+import { dayValue, daysBetween, NOTES_CAP, readInstant, realDay, whoseDayRefusal } from "./attendance-corrections";
 import * as tc from "./till-corrections";
 import * as tillSessions from "./till-sessions";
 
@@ -131,6 +131,7 @@ interface Person {
   active: boolean;
   hourly_rate: number | null;
   companies_authorized: string | null;
+  role: string | null;
 }
 
 interface AttRow {
@@ -202,7 +203,7 @@ export function entryNotes(existing: string | null, reason: string): string {
 // ── Reads ──────────────────────────────────────────────────
 
 async function readPerson(db: Db, staffId: string): Promise<Person | null> {
-  return db.maybeOne<Person>("select staff_id, name, active, hourly_rate, companies_authorized from ops.staff where staff_id = $1", [staffId]);
+  return db.maybeOne<Person>("select staff_id, name, active, hourly_rate, companies_authorized, role from ops.staff where staff_id = $1", [staffId]);
 }
 
 async function readAttendance(db: Db, id: string): Promise<AttRow | null> {
@@ -318,15 +319,18 @@ function overlapRefusal(company: string, s: Placed): string {
 
 // ── The work, shared by the preview and the entry ──────────
 
-async function work(db: Db, input: MissedShiftInput, actorId: string, config: Config, now: Date, write: Tx | null): Promise<MissedShiftResult> {
+async function work(db: Db, input: MissedShiftInput, actorId: string, config: Config, now: Date, write: Tx | null, actorRole: string): Promise<MissedShiftResult> {
   if (!actorId) throw new Error("actorId required");
 
-  // 1. The person (active or not), locked first.
+  // 1. The person (active or not), locked first. Card R4: a manager may enter an employee's shift
+  //    only, never their own (the person's current role, read under the lock).
   const staffId = input.staffId;
   const named = typeof staffId === "string" && staffId !== "";
   if (write && named) await lockRow(write, "staff", staffId as string);
   const person = named ? await readPerson(db, staffId as string) : null;
   if (!person) throw new Error("Staff not found: " + String(staffId));
+  const refusal = whoseDayRefusal({ staffId: actorId, role: actorRole }, person);
+  if (refusal) throw new Error(refusal);
 
   // 2. The till; the person need not be authorised for it today, but the answer says so.
   const company = input.company;
@@ -622,11 +626,11 @@ async function work(db: Db, input: MissedShiftInput, actorId: string, config: Co
 // ── The two calls ──────────────────────────────────────────
 
 /** Every rule and all the arithmetic of an entry, writing nothing: what rpcEnterMissedShift would answer. (rpcPreviewMissedShift) */
-export async function preview(db: Db, input: MissedShiftInput, actorId: string, config: Config, now: Date): Promise<MissedShiftResult> {
-  return work(db, input, actorId, config, now, null);
+export async function preview(db: Db, input: MissedShiftInput, actorId: string, config: Config, now: Date, actorRole = "admin"): Promise<MissedShiftResult> {
+  return work(db, input, actorId, config, now, null, actorRole);
 }
 
 /** Enter a shift that was never put in the app: the session, its sales row and the day, together. (rpcEnterMissedShift) */
-export async function enter(db: Tx, input: MissedShiftInput, actorId: string, config: Config, now: Date): Promise<MissedShiftResult> {
-  return work(db, input, actorId, config, now, db);
+export async function enter(db: Tx, input: MissedShiftInput, actorId: string, config: Config, now: Date, actorRole = "admin"): Promise<MissedShiftResult> {
+  return work(db, input, actorId, config, now, db, actorRole);
 }

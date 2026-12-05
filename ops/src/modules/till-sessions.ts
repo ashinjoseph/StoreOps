@@ -311,13 +311,15 @@ export async function open(db: Tx, input: OpenInput, deps: TillDeps): Promise<Ti
 
   const now = deps.now;
   const today = todayMidnight(now);
-  const sessionId = tillSessionId(today, staffId, company);
-  const sameDay = await getById(db, sessionId);
-  if (sameDay) {
-    throw new Error(
-      person.name + " already has a " + company + " shift today (" + sessionId + ", " + sameDay.status + "). One shift per person per till " + "per day — an admin can edit that session instead.",
-    );
-  }
+  // Deliberate difference (card R4, ADR-0037): the old code refused a second shift of the same person
+  // on the same till the same day ("One shift per person per till per day"). Here it opens, under the
+  // next free id: CST-<yyyyMMdd>-<staff>, then CST-<yyyyMMdd>-<staff>-2, -3, ... (the first is still open
+  // only if the till is, and that was refused above).
+  const baseId = tillSessionId(today, staffId, company);
+  const taken = await db.query<{ session_id: string }>("select session_id from ops.till_sessions where session_id = $1 or session_id like $2", [baseId, baseId + "-%"]);
+  const used = new Set(taken.map((r) => r.session_id));
+  let sessionId = baseId;
+  for (let n = 2; used.has(sessionId); n++) sessionId = baseId + "-" + n;
 
   const expectedFloat = getExpectedFloat(deps.config, company);
   if (Math.abs(openingCount - expectedFloat) > 0.01 && !input.openingNote) {

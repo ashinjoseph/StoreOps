@@ -9,8 +9,15 @@
 //     process is put in Auckland on purpose), across both clock changes;
 //   - the correction controls are offered to an admin in the Operations app
 //     only, for today or a past day only;
-//   - inside Apps Script (and for a manager) the cell sheet is exactly what
-//     it was, and its old buttons still make the same calls;
+//   - inside Apps Script the Schedule screen (the grid and the cell sheet)
+//     renders byte for byte what a frozen copy of it rendered before card R4,
+//     for every role, and its old buttons still make the same calls;
+//   - card R4: a manager in the Operations app is offered the same controls
+//     as an admin on an employee's cell, and none on their own row or a
+//     manager's or an admin's; "Started at…, still working" on today's empty
+//     or scheduled cell; "Give this shift to…"; an earlier day still in
+//     progress reads "still open: needs an end time"; a day in progress with
+//     a till open can change only its start; a manager sees no pay;
 //   - the correction sheet sends Toronto instants and shows the server's
 //     "owed for the day: before → after".
 // ============================================================
@@ -18,29 +25,54 @@ process.env.TZ = 'Pacific/Auckland';
 const vm = require('vm');
 const H = require('./_lib/harness');
 const DOM = require('./_lib/dom');
-const t = H.suite('Schedule corrections — Operations app, admin only, Toronto time');
+const fs = require('fs');
+const path = require('path');
+const t = H.suite('Schedule corrections — Operations app, admin and manager, Toronto time');
+const FROZEN = fs.readFileSync(path.join(__dirname, '_lib', 'schedule-sales-before-r4.txt'), 'utf8');
 
 t.ok('this process is not in Toronto (so a browser-zone instant would be caught)', new Date(2026, 0, 15).getTimezoneOffset() !== 300 && new Date(2026, 6, 15).getTimezoneOffset() !== 240);
 
 const NEEDED = ['esc', 'money', 'isOpsApp_', 'scheduleCellOffers_', 'torontoWall_', 'torontoToday_', 'torontoInstant_',
   'torontoLocalValue_', 'instantFromLocal_', 'correctionPrefill_', 'owedText_', 'dayCorrectionHTML_', 'correctionHoursText_',
-  'openDayCorrection_', 'editScheduleCell'];
+  'openDayCorrection_', 'editScheduleCell', 'scheduleTarget_', 'scheduleRoles_', 'scheduleStillOpen_', 'openStartedStill_',
+  'giveShiftPeople_', 'openGiveShift_', 'renderScheduleTab', 'loadScheduleTab', 'mondayOf', 'isoDate', 'addDays', 'todayMidnight', 'dayDate_'];
+// Since card R3 the Schedule screen's "today" and "this week" are Toronto's in the Operations app (todayMidnight);
+// the frozen copy (before R3 and R4) reads the device's day. So the frozen Operations-app world is given a clock
+// whose "now" is noon on Toronto's day: the comparison then holds at every hour and in every process time zone.
+const TORONTO_TODAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+class TorontoDayDate extends Date {
+  constructor(...a) {
+    if (a.length === 0) super(Number(TORONTO_TODAY.slice(0, 4)), Number(TORONTO_TODAY.slice(5, 7)) - 1, Number(TORONTO_TODAY.slice(8, 10)), 12);
+    else super(...a);
+  }
+}
+const ASYNC = ['openDayCorrection_', 'scheduleRoles_', 'loadScheduleTab'];
 
 const pending = [];
 H.uiScripts().forEach(([label, js]) => {
   t.section('Against ' + label);
-  const lifted = NEEDED.map(n => (n === 'openDayCorrection_' ? 'async ' : '') + H.fnSource(js, n)).join('\n\n');
+  const lifted = NEEDED.map(n => (ASYNC.includes(n) ? 'async ' : '') + H.fnSource(js, n)).join('\n\n');
 
   function world(opts) {
     let dom = DOM.fromHTML('');
+    let viewHTML = '';
+    const view = {
+      get innerHTML() { return viewHTML; },
+      set innerHTML(h) { viewHTML = h; dom = DOM.fromHTML(h); },
+      querySelectorAll: () => [],
+    };
     const w = {
       sheets: [], calls: [], opened: [], toasts: [], reloads: 0,
       console: { log() {}, error() {}, warn() {} },
-      Intl, Date, Math, Number, String, JSON, isNaN, Promise,
+      Intl, Date: opts.ops && opts.frozen ? TorontoDayDate : Date, Math, Number, String, JSON, isNaN, Promise,
       window: opts.ops ? { STOREOPS_APP: 'ops' } : {},
       navigator: {},
-      state: { token: 'tok', me: { role: opts.role } },
-      $: id => dom.$(id),
+      state: { token: 'tok', me: { role: opts.role, staffId: opts.me || 'S_ME' }, scheduleRoles: opts.roles },
+      TTL_SEMI: 1, TTL_REF: 2,
+      cacheFresh: () => true,
+      cachedCall: (method, args) => { w.calls.push([method].concat(args)); return Promise.resolve(opts.answer ? opts.answer(method, args) : {}); },
+      $: id => (id === 'view-schedule' ? view : dom.$(id)),
+      view: () => viewHTML,
       dom: () => dom,
       openSheet: spec => { w.sheets.push(spec); dom = DOM.fromHTML(String(spec.bodyHTML) + String(spec.actionsHTML || '')); },
       closeSheet: () => {},
@@ -53,7 +85,9 @@ H.uiScripts().forEach(([label, js]) => {
     };
     vm.createContext(w);
     vm.runInContext(lifted, w);
-    if (opts.stubCorrection) vm.runInContext('openDayCorrection_ = function (s, d) { opened.push([s, d]); };', w);
+    if (opts.frozen) vm.runInContext(FROZEN, w); // the frozen functions replace the current ones, by name
+    if (!opts.realLoad) vm.runInContext("loadScheduleTab = function () { reloads++; };", w); // the sheets reload the week: counted, not run
+    if (opts.stubCorrection) vm.runInContext('openDayCorrection_ = function (s, d) { opened.push([s, d]); }; openStartedStill_ = function (s, n, d) { opened.push(["still", s, d]); }; openGiveShift_ = function (s, n, d) { opened.push(["give", s, d]); };', w);
     return w;
   }
   const fn = (w, name) => vm.runInContext(name, w);
@@ -120,6 +154,7 @@ H.uiScripts().forEach(([label, js]) => {
       return { w, html: w.sheets[0].bodyHTML + '|' + w.sheets[0].actionsHTML };
     };
     const BTN = /<button type="button" class="btn-primary" id="correctDayBtn"[^>]*>(Correct this day|Add a day worked)<\/button>/;
+    const R4BTNS = /<button type="button" class="btn-primary" id="(startStillBtn|giveShiftBtn)"[^>]*>[^<]*<\/button>/g;
     let same = true, onlyButton = true, labels = [];
     ['S1', 'S2', 'S3'].forEach(s => [PAST, today, FUTURE].forEach(d => {
       const scriptAdmin = sheetOf('admin', false, s, d).html;
@@ -127,12 +162,12 @@ H.uiScripts().forEach(([label, js]) => {
       const opsManager = sheetOf('manager', true, s, d).html;
       const opsAdmin = sheetOf('admin', true, s, d).html;
       if (!(scriptAdmin === scriptManager && scriptManager === opsManager && scriptAdmin.indexOf('correctDayBtn') === -1)) same = false;
-      if (opsAdmin.replace(BTN, '') !== scriptAdmin) onlyButton = false;
+      if (opsAdmin.replace(BTN, '').replace(R4BTNS, '') !== scriptAdmin) onlyButton = false;
       const m = BTN.exec(opsAdmin);
       labels.push([s, d === PAST ? 'past' : d === today ? 'today' : 'future', m ? m[1] : null]);
     }));
     t.ok('inside Apps Script the sheet is the same for an admin and a manager, with no correction control', same);
-    t.ok('in the Operations app an admin\'s sheet is the Apps Script sheet plus one button, nothing else', onlyButton);
+    t.ok('in the Operations app an admin\'s sheet is the Apps Script sheet plus the correction buttons, nothing else', onlyButton);
     t.eq('the button: correct a day with a row, add a day worked on an empty cell, never on a future day', labels, [
       ['S1', 'past', 'Correct this day'], ['S1', 'today', 'Correct this day'], ['S1', 'future', null],
       ['S2', 'past', 'Correct this day'], ['S2', 'today', 'Correct this day'], ['S2', 'future', null],
@@ -248,9 +283,208 @@ H.uiScripts().forEach(([label, js]) => {
     }));
   }
 
+  // ── Card R4: who is offered what, on whose cell ──────────
+  {
+    const offers = fn(world({ role: 'admin', ops: true }), 'scheduleCellOffers_');
+    const today = '2026-06-10';
+    const TARGETS = {
+      employee: { self: false, role: 'employee' }, own: { self: true, role: 'manager' }, manager: { self: false, role: 'manager' },
+      admin: { self: false, role: 'admin' }, payroll: { self: false, role: 'payroll_admin' }, unknown: { self: false, role: null }, none: null,
+    };
+    const CELLS = [['2026-06-08', 'worked'], ['2026-06-08', 'in_progress'], ['2026-06-08', 'cancelled'], ['2026-06-08', null], [today, 'scheduled'], [today, null], [today, 'in_progress'], [today, 'worked'], ['2026-06-11', 'scheduled'], ['2026-06-11', null]];
+    const WANT = ['correct+give', 'correct+give', 'correct', 'addWorked', 'correct+startStill+give', 'addWorked+startStill', 'correct+give', 'correct+give', '-', '-'];
+    const name = o => ['correct', 'addWorked', 'startStill', 'give'].filter(k => o[k]).join('+') || '-';
+    const row = (role, ops, target) => CELLS.map(([d, st]) => name(offers(role, ops, st, d, today, target)));
+    t.eq('an admin, on anyone\'s cell (their own and a manager\'s included): correct, add, started-still on today, give', Object.keys(TARGETS).map(k => row('admin', true, TARGETS[k])), Object.keys(TARGETS).map(() => WANT));
+    t.eq('a manager on an employee\'s cell: the same as an admin', row('manager', true, TARGETS.employee), WANT);
+    t.eq('a manager on their own row, a manager\'s, an admin\'s, a payroll admin\'s, or a person whose role is unknown: nothing',
+      ['own', 'manager', 'admin', 'payroll', 'unknown', 'none'].map(k => row('manager', true, TARGETS[k]).join(',')), ['own', 'manager', 'admin', 'payroll', 'unknown', 'none'].map(() => CELLS.map(() => '-').join(',')));
+    t.ok('an employee and a payroll admin: nothing, on any cell; inside Apps Script nobody is offered anything',
+      ['employee', 'payroll_admin'].every(r => Object.keys(TARGETS).every(k => row(r, true, TARGETS[k]).every(x => x === '-'))) &&
+      ['admin', 'manager', 'employee', 'payroll_admin'].every(r => Object.keys(TARGETS).every(k => row(r, false, TARGETS[k]).every(x => x === '-'))));
+    const still = fn(world({ role: 'admin', ops: true }), 'scheduleStillOpen_');
+    t.eq('"still open: needs an end time": an earlier day in progress, for a manager or an admin',
+      [still({ status: 'in_progress' }, '2026-06-08', 'admin', today), still({ status: 'in_progress' }, '2026-06-08', 'manager', today), still({ status: 'in_progress' }, '2026-06-08', 'employee', today),
+        still({ status: 'in_progress' }, today, 'admin', today), still({ status: 'worked' }, '2026-06-08', 'admin', today), still(null, '2026-06-08', 'admin', today)],
+      [true, true, false, false, false, false]);
+  }
+
+  // ── Card R4: the grid and the cell sheet, Apps Script byte for byte as before; the Operations app ──
+  {
+    const today = fn(world({ role: 'admin', ops: true }), 'torontoToday_')();
+    const PAST = '2020-01-06';
+    const dayBefore = (() => { const x = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1, Number(today.slice(8, 10)) - 1)); return x.toISOString().slice(0, 10); })();
+    const HOSTILE = '<img src=x onerror="alert(1)">';
+    const STAFF = [['S1', 'Maya Chen', 'employee'], ['S2', 'Sam Patel', 'employee'], ['S3', HOSTILE, 'employee'], ['S_ME', 'Daniel Okafor', 'manager'], ['SM', 'Hal Brook', 'manager'], ['SA', 'Priya Nair', 'admin']];
+    const roles = {};
+    STAFF.forEach(([id, , r]) => { roles[id] = r; });
+    const cell = (staffId, date, status, o) => Object.assign({ staffId, date, attendanceId: status ? 'A_' + staffId + date : null, status, scheduledStart: '', scheduledEnd: '', hoursWorked: 0, scheduledHours: 0, actualHours: 0, hoursBasis: '' }, o || {});
+    const cells = [];
+    [dayBefore, today].forEach(d => STAFF.forEach(([id], i) => {
+      const kinds = [
+        ['worked', { scheduledStart: '09:00', scheduledEnd: '17:00', hoursWorked: 8.5, scheduledHours: 8, actualHours: 8.5 }],
+        ['scheduled', { scheduledStart: '10:00', scheduledEnd: '14:00', scheduledHours: 4 }],
+        [null, {}],
+        ['in_progress', {}],
+        ['cancelled', { scheduledStart: '09:00', scheduledEnd: '13:00', scheduledHours: 4 }],
+        ['in_progress', { scheduledStart: '08:00', scheduledEnd: '16:00', scheduledHours: 8 }],
+      ];
+      const [st, o] = kinds[(i + (d === today ? 1 : 0)) % kinds.length];
+      cells.push(cell(id, d, st, o));
+    }));
+    const days = [];
+    for (let i = 0; i < 7; i++) {
+      const x = new Date(Date.UTC(Number(dayBefore.slice(0, 4)), Number(dayBefore.slice(5, 7)) - 1, Number(dayBefore.slice(8, 10)) + i - 1));
+      days.push({ date: x.toISOString().slice(0, 10), dayName: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][i] });
+    }
+    const week = { weekStart: days[0].date, weekEnd: days[6].date, days, staff: STAFF.map(([staffId, name]) => ({ staffId, name })), cells };
+    const ROLES = ['admin', 'manager', 'payroll_admin', 'employee'];
+    const grid = o => { const w = world(o); fn(w, 'renderScheduleTab')(week); return w.view(); };
+    const sheet = (o, staffId, date) => { const w = world(Object.assign({ stubCorrection: true }, o)); fn(w, 'editScheduleCell')(staffId, date, week); const s = w.sheets[0]; return JSON.stringify([s.title, s.subtitle, s.bodyHTML, s.actionsHTML]); };
+
+    let n = 0, same = 0;
+    ROLES.forEach(role => {
+      const A = { role, ops: false, me: 'S_ME', roles }, F = { role, ops: false, me: 'S_ME', roles, frozen: true };
+      n++; if (grid(A) === grid(F) && grid(A).length > 100) same++;
+      STAFF.forEach(([id]) => [dayBefore, today, PAST].forEach(d => { n++; if (sheet(A, id, d) === sheet(F, id, d)) same++; }));
+    });
+    t.ok('Apps Script: the Schedule grid and every cell sheet render byte for byte as the frozen copy (before card R4), for every role (' + same + ' of ' + n + ')', n === 4 * (1 + 18) && same === n);
+    t.ok('Apps Script: never "still open", "Started at" or "Give this shift"', ROLES.every(role => {
+      const w = [grid({ role, ops: false, roles })].concat(STAFF.map(([id]) => sheet({ role, ops: false, roles }, id, today))).join('');
+      return w.indexOf('still open') === -1 && w.indexOf('startStillBtn') === -1 && w.indexOf('giveShiftBtn') === -1;
+    }));
+
+    const adminGrid = grid({ role: 'admin', ops: true, roles });
+    const flags = (adminGrid.match(/still open: needs an end time/g) || []).length;
+    const earlierInProgress = cells.filter(c => c.date === dayBefore && c.status === 'in_progress').length;
+    t.ok('Operations app: an earlier day in progress reads "still open: needs an end time" for an admin and a manager (' + flags + ')',
+      earlierInProgress === 2 && flags === 2 && (grid({ role: 'manager', ops: true, roles }).match(/still open: needs an end time/g) || []).length === 2);
+    t.ok('Operations app: an employee\'s and a payroll admin\'s grid is the frozen one', ['employee', 'payroll_admin'].every(role => grid({ role, ops: true, roles }) === grid({ role, ops: true, roles, frozen: true })));
+    t.ok('Operations app: names are escaped on the grid', adminGrid.indexOf('<img') === -1);
+
+    // A manager's sheet: an admin's on an employee's cell; the Apps Script one on their own row, a manager's or an admin's.
+    let asAdmin = true, asScript = true;
+    STAFF.forEach(([id, , role]) => [dayBefore, today].forEach(d => {
+      const m = sheet({ role: 'manager', ops: true, me: 'S_ME', roles }, id, d);
+      if (role === 'employee') { if (m !== sheet({ role: 'admin', ops: true, me: 'SA', roles }, id, d)) asAdmin = false; }
+      else if (m !== sheet({ role: 'manager', ops: false, me: 'S_ME', roles }, id, d)) asScript = false;
+    }));
+    t.ok('Operations app: a manager on an employee\'s cell is offered exactly what an admin is', asAdmin);
+    t.ok('Operations app: a manager on their own row, another manager\'s or an admin\'s is offered nothing (the Apps Script sheet)', asScript);
+    t.ok('Operations app: a manager who could not load the roles is offered nothing', STAFF.every(([id]) => sheet({ role: 'manager', ops: true, me: 'S_ME', roles: undefined }, id, today) === sheet({ role: 'manager', ops: false, me: 'S_ME' }, id, today)));
+    const labelsOf = (o, id, d) => (sheet(o, id, d).match(/id=\\"(correctDayBtn|startStillBtn|giveShiftBtn)\\"[^>]*>([^<]*)</g) || []).map(x => x.replace(/^.*>/, '').replace(/<$/, ''));
+    t.eq('Operations app: today\'s scheduled cell offers all three, an earlier worked day two, today\'s empty cell two',
+      [labelsOf({ role: 'manager', ops: true, me: 'S_ME', roles }, 'S1', today), labelsOf({ role: 'manager', ops: true, me: 'S_ME', roles }, 'S1', dayBefore), labelsOf({ role: 'admin', ops: true, roles }, 'S2', today)],
+      [['Correct this day', 'Started at…, still working', 'Give this shift to…'], ['Correct this day', 'Give this shift to…'], ['Add a day worked', 'Started at…, still working']]);
+
+    const w = world({ role: 'manager', ops: true, me: 'S_ME', roles, stubCorrection: true });
+    fn(w, 'editScheduleCell')('S1', today, week);
+    w.dom().fire(w.dom().get('startStillBtn'), 'click');
+    w.dom().fire(w.dom().get('giveShiftBtn'), 'click');
+    t.eq('the two new buttons open their sheets for that person and day', w.opened, [['still', 'S1', today], ['give', 'S1', today]]);
+
+    // loadScheduleTab: the roles are asked for only in the Operations app, only by a manager.
+    const loads = ROLES.map(role => [true, false].map(ops => {
+      const lw = world({ role, ops, me: 'S_ME', realLoad: true, answer: m => (m === 'rpcGetWeekSchedule' ? week : { viewerRole: 'manager', staff: STAFF.map(([staffId, name, r]) => ({ staffId, name, role: r })) }) });
+      return fn(lw, 'loadScheduleTab')().then(() => [role, ops, lw.calls.map(c => c[0]).join(','), JSON.stringify(vm.runInContext('state.scheduleRoles', lw) || null)]);
+    }));
+    pending.push(Promise.all([].concat(...loads)).then(got => {
+      const want = [];
+      ROLES.forEach(role => [true, false].forEach(ops => want.push([role, ops, ops && role === 'manager' ? 'rpcGetWeekSchedule,rpcGetStaffAdmin' : 'rpcGetWeekSchedule', ops && role === 'manager' ? JSON.stringify(roles) : 'null'])));
+      t.eq('loadScheduleTab asks for the roles only for a manager in the Operations app', got, want);
+    }));
+
+    // Who a shift can be given to.
+    const people = fn(world({ role: 'admin', ops: true }), 'giveShiftPeople_');
+    const gw = { staff: STAFF.map(([staffId, name]) => ({ staffId, name })), cells: [cell('S1', today, 'scheduled', { scheduledStart: '16:00', scheduledEnd: '22:00' }), cell('S2', today, 'scheduled', { scheduledStart: '09:00', scheduledEnd: '13:00' }), cell('S3', today, 'worked'), cell('SM', today, 'cancelled')] };
+    t.eq('give: a manager may give an employee\'s shift to another employee who is free (a scheduled one\'s times named)',
+      JSON.parse(JSON.stringify(people('S1', today, gw, 'manager', roles, 'S_ME'))), [{ staffId: 'S2', name: 'Sam Patel', scheduled: '09:00–13:00' }]);
+    t.eq('give: an admin may give it to anyone free, a manager or an admin included',
+      people('S1', today, gw, 'admin', roles, 'SA').map(p => p.staffId), ['S2', 'S_ME', 'SM', 'SA']);
+  }
+
+  // ── Card R4: the two new sheets ──────────────────────────
+  {
+    const DAY = '2026-06-10';
+    const sw = world({ role: 'manager', ops: true, me: 'S_ME' });
+    fn(sw, 'openStartedStill_')('S_005', 'Sam <Patel>', DAY, { scheduledStart: '09:00', scheduledEnd: '17:00' });
+    const s1 = sw.sheets[0];
+    t.ok('"Started at…": a time and a reason; the name escaped', s1.bodyHTML.indexOf('id="stillStart"') !== -1 && s1.bodyHTML.indexOf('id="stillReason"') !== -1 && s1.bodyHTML.indexOf('<Patel>') === -1);
+    sw.dom().get('stillStart').value = '08:15';
+    sw.dom().get('stillReason').value = 'ab';
+    sw.dom().fire(sw.dom().get('stillSave'), 'click');
+    sw.dom().get('stillReason').value = '  Covering the floor ';
+    sw.dom().fire(sw.dom().get('stillSave'), 'click');
+    pending.push(new Promise(r => setImmediate(r)).then(() => {
+      t.eq('"Started at…" sends an in-progress day from that Toronto time, keeping the schedule; a short reason sends nothing', sw.calls, [['rpcCorrectAttendance', 'tok', {
+        staffId: 'S_005', date: DAY, status: 'in_progress', scheduledStart: '09:00', scheduledEnd: '17:00', actualStart: '2026-06-10T08:15:00-04:00', reason: 'Covering the floor' }]]);
+      t.eq('and reloads the week', sw.reloads, 1);
+    }));
+
+    const roles = { S_005: 'employee', S_003: 'employee', S_004: 'employee', S_ME: 'manager' };
+    const week = { staff: [{ staffId: 'S_005', name: 'Sam Patel' }, { staffId: 'S_003', name: 'Maya Chen' }, { staffId: 'S_004', name: 'Jordan Reyes' }, { staffId: 'S_ME', name: 'Daniel Okafor' }],
+      cells: [{ staffId: 'S_005', date: DAY, status: 'scheduled', scheduledStart: '16:00', scheduledEnd: '22:00' }, { staffId: 'S_003', date: DAY, status: 'scheduled', scheduledStart: '09:00', scheduledEnd: '13:00' }] };
+    const gw = world({ role: 'manager', ops: true, me: 'S_ME', roles });
+    fn(gw, 'openGiveShift_')('S_005', 'Sam Patel', DAY, week);
+    const g1 = gw.sheets[0];
+    t.ok('"Give this shift to…": only the employees who are free, never the manager themself', g1.bodyHTML.indexOf('value="S_003"') !== -1 && g1.bodyHTML.indexOf('value="S_004"') !== -1 && g1.bodyHTML.indexOf('value="S_ME"') === -1 && g1.bodyHTML.indexOf('value="S_005"') === -1);
+    gw.dom().get('giveTo').value = 'S_003';
+    gw.dom().fire(gw.dom().get('giveTo'), 'change');
+    t.eq('choosing someone scheduled says their times are replaced', gw.dom().get('giveNote').innerHTML, 'Maya Chen\'s scheduled 09:00–13:00 is replaced.');
+    gw.dom().get('giveReason').value = 'Swapped shifts';
+    gw.dom().fire(gw.dom().get('giveSave'), 'click');
+    pending.push(new Promise(r => setImmediate(r)).then(() => {
+      t.eq('Give sends the day, the person and the reason in one call', gw.calls, [['rpcCorrectAttendance', 'tok', { staffId: 'S_005', date: DAY, giveTo: 'S_003', reason: 'Swapped shifts' }]]);
+      t.ok('then says who took it', gw.toasts.some(x => x[0] === '✓ Shift given to Maya Chen'));
+    }));
+
+    // A day in progress with its till open, as a manager sees it: the start only, no pay.
+    const going = {
+      staffId: 'S_004', name: 'Jordan Reyes', active: true, date: DAY,
+      record: { attendanceId: 'A_20260610_S_004', status: 'in_progress', scheduledStart: null, scheduledEnd: null, actualStart: '2026-06-10T13:30:00.000Z', actualEnd: null, hoursWorked: 0, rateAtAttendance: null, hoursBasis: null, notes: null },
+      currentRate: null, paid: null, payHidden: true, tillOpen: true,
+      tillSessions: [{ sessionId: 'VAP-20260610-S_004', company: 'vape', status: 'open', startTime: '2026-06-10T13:30:00.000Z', endTime: null }],
+      canCorrect: true, blockedBy: null,
+    };
+    const cw = world({ role: 'manager', ops: true, answer: m => (m === 'rpcGetAttendanceDay' ? going : { record: Object.assign({}, going.record, { actualStart: '2026-06-10T12:45:00.000Z' }), created: false, owedBefore: null, owedAfter: null, payHidden: true }) });
+    pending.push(fn(cw, 'openDayCorrection_')('S_004', DAY).then(() => {
+      const s = cw.sheets[cw.sheets.length - 1];
+      t.ok('a till open: says only the start can change, and offers "Still working" only', s.bodyHTML.indexOf('id="corrTillOpen"') !== -1 && s.bodyHTML.indexOf('<option value="in_progress" selected>Still working</option>') !== -1 && s.bodyHTML.indexOf('value="worked"') === -1 && s.bodyHTML.indexOf('value="cancelled"') === -1);
+      t.ok('a manager sees no rate and no amount paid', s.bodyHTML.indexOf('Rate:') === -1 && s.bodyHTML.indexOf('Current rate') === -1 && s.bodyHTML.indexOf('Paid against') === -1);
+      const d = cw.dom();
+      t.eq('the start is prefilled in Toronto time, the end left empty', [d.get('corrStart').value, d.get('corrEnd').value], ['2026-06-10T09:30', '']);
+      d.get('corrStatus').value = 'in_progress';
+      d.fire(d.get('corrStatus'), 'change');
+      t.eq('the end is hidden', d.get('corrEndField').style.display, 'none');
+      d.type('corrStart', '2026-06-10T08:45');
+      d.get('corrReason').value = 'Started before the till';
+      d.fire(d.get('corrSave'), 'click');
+      return new Promise(r => setImmediate(r));
+    }).then(() => {
+      t.eq('Save sends the new start and no end', cw.calls[1], ['rpcCorrectAttendance', 'tok', {
+        staffId: 'S_004', date: DAY, status: 'in_progress', scheduledStart: '', scheduledEnd: '', actualStart: '2026-06-10T08:45:00-04:00', actualEnd: null, reason: 'Started before the till' }]);
+      const done = cw.sheets[cw.sheets.length - 1];
+      t.ok('the result says Saved, with no owed figures', done.bodyHTML.indexOf('Saved.') !== -1 && done.bodyHTML.indexOf('owed') === -1);
+    }));
+
+    // An in-progress day with no till (an admin): Still working, Worked or Did not work; the hours shown with pay.
+    const free = Object.assign({}, going, { tillOpen: false, payHidden: false, currentRate: 18, tillSessions: [] });
+    const fw = world({ role: 'admin', ops: true, answer: m => (m === 'rpcGetAttendanceDay' ? free : { record: free.record, created: false, owedBefore: 0, owedAfter: 135 }) });
+    pending.push(fn(fw, 'openDayCorrection_')('S_004', DAY).then(() => {
+      const s = fw.sheets[fw.sheets.length - 1];
+      t.ok('no till open: "Still working" (chosen), "Worked" and "Did not work" are offered', /<option value="in_progress" selected>Still working<\/option><option value="worked">Worked<\/option><option value="cancelled">Did not work \(cancelled\)<\/option>/.test(s.bodyHTML) && s.bodyHTML.indexOf('corrTillOpen') === -1);
+      const d = fw.dom();
+      d.get('corrStatus').value = 'worked';
+      d.fire(d.get('corrStatus'), 'change');
+      d.type('corrEnd', '2026-06-10T17:00');
+      t.ok('choosing Worked shows the end and the hours with pay', d.get('corrEndField').style.display === '' && /7\.50h<\/strong> × \$18\.00\/h = \$135\.00/.test(d.get('corrHours').innerHTML));
+    }));
+  }
+
   t.section('The page wires it');
-  t.ok('editScheduleCell asks scheduleCellOffers_ with the session role and isOpsApp_()',
-    /scheduleCellOffers_\(state\.me\.role, isOpsApp_\(\), cell \? cell\.status : null, date, torontoToday_\(\)\)/.test(H.fnSource(js, 'editScheduleCell')));
+  t.ok('editScheduleCell asks scheduleCellOffers_ with the session role, isOpsApp_() and (only in the Operations app) whose cell it is',
+    /scheduleCellOffers_\(state\.me\.role, isOpsApp_\(\), cell \? cell\.status : null, date, torontoToday_\(\), isOpsApp_\(\) \? scheduleTarget_\(staffId\) : null\)/.test(H.fnSource(js, 'editScheduleCell')));
+  t.ok('the roles are fetched only in the Operations app, only for a manager', /if \(isOpsApp_\(\) && state\.me && state\.me\.role === 'manager'\) state\.scheduleRoles = await scheduleRoles_\(\);/.test(H.fnSource(js, 'loadScheduleTab')));
   t.ok('the Schedule screen still lets only admins and managers tap a cell', /const canEdit = role === 'admin' \|\| role === 'manager';/.test(H.fnSource(js, 'renderScheduleTab')));
   t.ok('the screen is in this copy of the page', js.indexOf('function loadScheduleTab(') !== -1 && js.indexOf('function openDayCorrection_(') !== -1);
 });

@@ -50,7 +50,8 @@ H.uiScripts().forEach(([label, js]) => {
     const own = OWN.map(n => H.fnSource(js, n)).join('\n');
     const count = (s, n) => s.split(n).length - 1;
     t.eq('the five calls are named only inside the screen\'s own functions',
-      ['rpcGetStaffAdmin', 'rpcCreateStaff', 'rpcUpdateStaff', 'rpcPreviewRateChange', 'rpcSetStaffPin'].map(n => count(js, n) > 0 && count(js, n) === count(own, n)), [true, true, true, true, true]);
+      // Card R4: the Schedule and the missed-shift sheet also read the list (scheduleRoles_: each person's role, for a manager).
+      ['rpcGetStaffAdmin', 'rpcCreateStaff', 'rpcUpdateStaff', 'rpcPreviewRateChange', 'rpcSetStaffPin'].map(n => count(js, n) > 0 && count(js, n) === count(n === 'rpcGetStaffAdmin' ? own + H.fnSource(js, 'scheduleRoles_') : own, n)), [true, true, true, true, true]);
     t.ok('no var in the screen (it would hoist over a module helper)', !/\bvar\b/.test(own));
     t.ok('no localStorage or sessionStorage in the screen', !/localStorage|sessionStorage/.test(own));
   }

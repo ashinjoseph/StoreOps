@@ -20,7 +20,7 @@ const FROZEN = fs.readFileSync(path.join(__dirname, '_lib', 'pay-screens-before-
 const FROZEN_NAMES = ['renderMyPayTab', 'renderPayrollTab', 'renderPayShiftsForm', 'editScheduleCell'];
 
 const NEEDED = ['esc', 'money', 'fmtDate', 'isOpsApp_', 'moreBack', 'torontoWall_', 'torontoToday_', 'scheduleCellOffers_',
-  'noRateSet_', 'payRateText_', 'noRateDaysOf_', 'dayCount_', 'noRateHours_', 'payrollNoRateHTML_',
+  'scheduleTarget_', 'noRateSet_', 'payRateText_', 'noRateDaysOf_', 'dayCount_', 'noRateHours_', 'payrollNoRateHTML_',
   'renderMyPayTab', 'renderPayrollTab', 'renderPayShiftsForm', 'editScheduleCell'];
 
 const ROLES = ['admin', 'manager', 'payroll_admin', 'employee'];
@@ -130,7 +130,8 @@ H.uiScripts().forEach(([label, js]) => {
     const O = { ops: true, role: 'admin' }, F = { ops: true, role: 'admin', frozen: true };
     // For people with a rate (or a real 0) the answers are unchanged, and so is the screen.
     t.ok('Operations app: for answers with no blank rate, My Pay and Payroll are as before', Object.keys(MYPAY).every(k => myPay(O, MYPAY[k]) === myPay(F, MYPAY[k])) && Object.keys(OVERVIEW).every(k => payroll(O, OVERVIEW[k]) === payroll(F, OVERVIEW[k])));
-    t.ok('Operations app: the Schedule cell sheet is as before', ROLES.every(role => CELLS.every(([s, d]) => cell({ ops: true, role }, s, d) === cell({ ops: true, role, frozen: true }, s, d))));
+    // An admin (and a manager on an employee's cell) is now offered more controls there (card R4): ui-schedule-corrections holds those.
+    t.ok('Operations app: the Schedule cell sheet is as before for everyone not offered the card R4 controls', ['manager', 'payroll_admin', 'employee'].every(role => CELLS.every(([s, d]) => cell({ ops: true, role }, s, d) === cell({ ops: true, role, frozen: true }, s, d))));
 
     const zero = myPay(O, MYPAY['the admin at a real 0']);
     t.ok('Operations app, My Pay: a real 0 reads $0.00/hr', zero.indexOf('$0.00/hr') !== -1 && zero.indexOf('no rate set') === -1);

@@ -27,8 +27,7 @@
 // history, whose created_at is not always in sheet order (the docs fixture's third shift of a
 // day starts before the second); nothing here depends on that order.
 //
-// Not ported (no RPC being moved calls them): openOrPromote_ and complete_ (the till open and
-// close write them; the Shifts card ports them with TillSessions), getAll_ (nothing needs every
+// Not ported (no RPC being moved calls them): getAll_ (nothing needs every
 // row), getUnpaidForStaff_ (Payments' allocation walk; the Payroll card), the per-execution
 // cache and _rowIndex (a Sheet read cost and a Sheet row number).
 import type { Db } from "../db/client";
@@ -495,7 +494,11 @@ export async function weekSchedule(db: Db, weekStartStr: unknown, now: Date) {
 /**
  * Get or create the day for (date, staff) when a till opens: no row → a new one in progress from
  * `now` (hours and rate written as 0, not blank, as before); scheduled → promoted to in progress
- * from `now`; in progress → returned unchanged; worked or cancelled → refused. (Attendance.openOrPromote)
+ * from `now`; in progress → returned unchanged. (Attendance.openOrPromote)
+ *
+ * Deliberate difference (card R4, ADR-0037): the old code refused a worked or a cancelled day. Here a
+ * worked day REOPENS and a cancelled day becomes in progress from `now` (reopen, below): opening a till
+ * is never refused because of the day, its pay or an earlier correction.
  */
 export async function openOrPromote(db: Tx, staffId: string, dateObj: Date, actorId: string, now: Date): Promise<AttendanceRecord> {
   if (!staffId) throw new Error("staffId required");
@@ -511,12 +514,7 @@ export async function openOrPromote(db: Tx, staffId: string, dateObj: Date, acto
   const existing = await getById(db, id);
 
   if (existing) {
-    if (existing.status === "worked") {
-      throw new Error("Attendance for " + staffId + " on " + formatDate(dateObj) + " is already completed (status=worked). Cannot reopen.");
-    }
-    if (existing.status === "cancelled") {
-      throw new Error("Attendance for " + staffId + " on " + formatDate(dateObj) + " is cancelled. Uncancel before opening.");
-    }
+    if (existing.status === "worked" || existing.status === "cancelled") return reopen(db, existing, actorId, now);
     if (existing.status === "in_progress") return existing;
     // scheduled → promote
     await db.query("update ops.attendance set status = 'in_progress', actual_start = $2, modified_by = $3, modified_at = $4 where attendance_id = $1", [id, now, actorId, now]);
@@ -543,11 +541,192 @@ export async function openOrPromote(db: Tx, staffId: string, dateObj: Date, acto
   return mustGet(db, id);
 }
 
+// ── A day that reopens (card R4, ADR-0037) ─────────────────
+
+/**
+ * A split shift: a stretch LONGER than this in which the person had no till open is not worked time.
+ * 30 minutes, because moving from one till to the other (count one drawer, walk over, count the other)
+ * takes minutes, and a lunch or a trip home takes longer: the owner's split shift, 9:00 to 13:00 on
+ * cstore and 16:00 to 20:00 on vape, is 8 hours, not 11. A gap of 30 minutes or less counts as worked.
+ * This is the one place the figure is set.
+ */
+export const SPLIT_GAP_MS = 30 * 60_000;
+
+/** Notes are capped at this many characters, keeping the newest text (as attendance-corrections.ts capNotes does). */
+const NOTES_CAP = 2000;
+function appendNote(existing: string, text: string): string {
+  const note = (existing ? existing + " | " : "") + text;
+  return note.length <= NOTES_CAP ? note : "…" + note.slice(note.length - (NOTES_CAP - 1));
+}
+
+/** "HH:MM" on Toronto's clock. */
+function clock(d: Date): string {
+  const w = wallClock(d);
+  return String(w.hour).padStart(2, "0") + ":" + String(w.minute).padStart(2, "0");
+}
+
+export interface Stretch {
+  start: Date | null;
+  end: Date | null;
+}
+
+/**
+ * Milliseconds of the stretches longer than SPLIT_GAP_MS in which no till was open: the stretches (each
+ * clipped to start no earlier than `from`) are merged where they overlap or touch, and each space
+ * between two of them longer than SPLIT_GAP_MS is counted. The time from `from` to the first stretch is
+ * never a gap (a start a manager moved earlier than the first till is worked time).
+ */
+export function splitGapMs(from: Date, stretches: readonly Stretch[]): number {
+  const list = stretches
+    .filter((s): s is { start: Date; end: Date } => s.start instanceof Date && s.end instanceof Date)
+    .map((s) => ({ a: Math.max(s.start.getTime(), from.getTime()), b: s.end.getTime() }))
+    .filter((s) => s.b >= s.a)
+    .sort((x, y) => x.a - y.a);
+  let gaps = 0;
+  let end: number | null = null;
+  for (const s of list) {
+    if (end !== null && s.a - end > SPLIT_GAP_MS) gaps += s.a - end;
+    end = end === null ? s.b : Math.max(end, s.b);
+  }
+  return gaps;
+}
+
+/**
+ * A day's hours: from `dayStart` to `dayEnd`, less the split-shift gaps (splitGapMs), rounded as
+ * before. With no gap over 30 minutes it is exactly the old `roundMoney(diffHours(dayStart, dayEnd))`.
+ */
+export function dayHours(dayStart: Date, dayEnd: Date, stretches: readonly Stretch[]): number {
+  const gaps = splitGapMs(dayStart, stretches);
+  return roundMoney(diffHours(dayStart, new Date(dayEnd.getTime() - gaps)));
+}
+
+/** What a reopen keeps of a day whose hours were set by hand: the start they ran from, those hours, up to that end, and when it reopened (ISO). */
+export interface Kept {
+  start: string;
+  hours: number;
+  until: string;
+  since: string;
+}
+
+type SessionTimes = { status: string | null; start_time: Date | null; end_time: Date | null };
+
+/** The day's closed (or validated) sessions. */
+async function closedSessions(db: Db, id: string): Promise<SessionTimes[]> {
+  const rows = await db.query<SessionTimes>("select status, start_time, end_time from ops.till_sessions where attendance_id = $1", [id]);
+  return rows.filter((s) => {
+    const st = trimmed(s.status) || "open";
+    return st === "closed" || st === "validated";
+  });
+}
+
+/**
+ * A worked or a cancelled day whose person opens a till: back in progress, with one audit row
+ * `attendance.reopen` (before and after). Never refused.
+ *   - worked: the recorded start is kept; the end and the hours are cleared the way an in-progress day
+ *     holds them (end blank, hours 0); the pay basis is cleared, so the day is reviewed again. When the
+ *     day's hours were set by hand (they are not what its tills make from its start: a correction or a
+ *     time edit), the reopen KEEPS them (`kept`, in the audit row and in the notes) and the next close
+ *     adds the tills opened since (complete). Anything paid against the day stays paid against it:
+ *     payroll owes only what the completed day is worth beyond that.
+ *   - cancelled ("did not work"): in progress from `now`; the audit row says it had been cancelled.
+ */
+async function reopen(db: Tx, existing: AttendanceRecord, actorId: string, now: Date): Promise<AttendanceRecord> {
+  const id = existing.attendanceId;
+  const before = {
+    status: existing.status,
+    actualStart: existing.actualStart,
+    actualEnd: existing.actualEnd,
+    hoursWorked: existing.hoursWorked,
+    hoursBasis: existing.hoursBasis,
+    notes: existing.notes,
+  };
+  const paid = await paidAmount(db, id);
+
+  if (existing.status === "cancelled") {
+    const notes = appendNote(existing.notes, "Opened a till at " + clock(now) + " after the day was marked did not work.");
+    await db.query(
+      "update ops.attendance set status = 'in_progress', actual_start = $2, actual_end = null, hours_worked = 0, hours_basis = null, notes = $3, modified_by = $4, modified_at = $5 where attendance_id = $1",
+      [id, now, notes, actorId, now],
+    );
+    await audit.write(
+      db,
+      {
+        actorId,
+        action: "attendance.reopen",
+        targetType: "attendance",
+        targetId: id,
+        before,
+        after: { status: "in_progress", actualStart: now, actualEnd: null, hoursWorked: 0, hoursBasis: null, notes, kept: null, paid },
+        details: "A till was opened on a day marked did not work: it had been cancelled.",
+      },
+      { now },
+    );
+    return mustGet(db, id);
+  }
+
+  // Were the hours set by hand? Not when a pay basis was chosen (that is cleared and reviewed again),
+  // nor when they and the end are exactly what the day's tills make from its recorded start.
+  let kept: Kept | null = null;
+  if (!existing.hoursBasis && existing.actualStart instanceof Date && existing.actualEnd instanceof Date) {
+    const sessions = await closedSessions(db, id);
+    const ends = sessions.map((s) => s.end_time).filter((d): d is Date => d instanceof Date);
+    const lastEnd = ends.length ? new Date(Math.max(...ends.map((d) => d.getTime()))) : null;
+    const byTills =
+      lastEnd !== null &&
+      lastEnd.getTime() === existing.actualEnd.getTime() &&
+      Math.abs(dayHours(existing.actualStart, lastEnd, sessions.map((s) => ({ start: s.start_time, end: s.end_time }))) - existing.hoursWorked) < 0.005;
+    if (!byTills) kept = { start: existing.actualStart.toISOString(), hours: existing.hoursWorked, until: existing.actualEnd.toISOString(), since: now.toISOString() };
+  }
+
+  const notes = kept
+    ? appendNote(existing.notes, "Reopened at " + clock(now) + ": the " + kept.hours.toFixed(2) + "h set by hand up to " + clock(existing.actualEnd as Date) + " are kept, and the tills opened since are added at the close.")
+    : existing.notes;
+  await db.query(
+    "update ops.attendance set status = 'in_progress', actual_end = null, hours_worked = 0, hours_basis = null, notes = $2, modified_by = $3, modified_at = $4 where attendance_id = $1",
+    [id, cell(notes), actorId, now],
+  );
+  await audit.write(
+    db,
+    {
+      actorId,
+      action: "attendance.reopen",
+      targetType: "attendance",
+      targetId: id,
+      before,
+      after: { status: "in_progress", actualStart: existing.actualStart, actualEnd: null, hoursWorked: 0, hoursBasis: null, notes, kept, paid },
+      details: "A till was opened again on a worked day.",
+    },
+    { now },
+  );
+  return mustGet(db, id);
+}
+
+/** The latest reopen of a day, as its audit row recorded it (its `kept`), or null when the day never reopened. */
+async function lastReopen(db: Db, id: string): Promise<{ kept: Kept | null } | null> {
+  const row = await db.maybeOne<{ after: string | null }>(
+    `select "after" from ops.audit_log where action = 'attendance.reopen' and target_type = 'attendance' and target_id = $1 order by seq desc limit 1`,
+    [id],
+  );
+  if (!row) return null;
+  try {
+    const after = JSON.parse(row.after || "{}") as { kept?: Kept | null };
+    return { kept: after.kept ?? null };
+  } catch {
+    return { kept: null };
+  }
+}
+
 /**
  * Complete a day when its last till session closes: hours from the day's actual start (else the
- * earliest session start) to the latest session end, rounded; the person's rate snapshotted (NULL
- * when it is blank, never 0: ADR-0031); status worked. A worked or cancelled day is returned
- * unchanged. (Attendance.complete)
+ * earliest session start) to the latest session end, less any stretch over 30 minutes with no till
+ * open (SPLIT_GAP_MS; card R4: with no such gap it is exactly the old span), rounded; the person's
+ * rate snapshotted (NULL when it is blank, never 0: ADR-0031); status worked. A worked or cancelled day
+ * is returned unchanged. (Attendance.complete)
+ *
+ * A day that reopened (card R4): a snapshot holding a real rate is kept (a raise between the two closes
+ * does not re-price the first part; the Staff screen's re-rate decides that). When the reopen kept hours
+ * set by hand, and the start has not been changed since, the hours are those kept hours plus the tills
+ * opened since the reopen, counted from the kept end with the same gap rule; the notes say so.
  */
 export async function complete(db: Tx, id: string, now: Date, actorId: string): Promise<AttendanceRecord> {
   if (typeof id === "string") await lockRow(db, "attendance", id);
@@ -570,17 +749,42 @@ export async function complete(db: Tx, id: string, now: Date, actorId: string): 
   if (allStarts.length === 0 || allEnds.length === 0) throw new Error("Cannot compute hours: missing till_session start/end times");
 
   const dayStart = existing.actualStart || new Date(Math.min(...allStarts.map((d) => d.getTime())));
-  const dayEnd = new Date(Math.max(...allEnds.map((d) => d.getTime())));
-  const hours = roundMoney(diffHours(dayStart, dayEnd));
+  let dayEnd = new Date(Math.max(...allEnds.map((d) => d.getTime())));
+  const stretches = sessions.map((s) => ({ start: s.start_time, end: s.end_time }));
+  let hours = dayHours(dayStart, dayEnd, stretches);
+
+  // A reopened day: kept hours set by hand, or counted again when the start has changed since.
+  const reopened = await lastReopen(db, id);
+  const kept = reopened ? reopened.kept : null;
+  let notes = existing.notes;
+  if (kept && existing.actualStart && kept.start === existing.actualStart.toISOString()) {
+    const until = new Date(kept.until);
+    const since = new Date(kept.since).getTime();
+    const later = stretches.filter((s) => s.start instanceof Date && s.start.getTime() >= since);
+    if (dayEnd.getTime() < until.getTime()) dayEnd = until;
+    const added = dayHours(until, dayEnd, [{ start: until, end: until }, ...later]);
+    hours = roundMoney(kept.hours + added);
+    notes = appendNote(notes, "Closed at " + clock(dayEnd) + ": " + kept.hours.toFixed(2) + "h kept + " + added.toFixed(2) + "h from the tills opened since = " + hours.toFixed(2) + "h.");
+  } else if (kept) {
+    notes = appendNote(notes, "Closed at " + clock(dayEnd) + ": the start was changed after the day reopened, so all its tills were counted again from the new start: " + hours.toFixed(2) + "h.");
+  }
 
   // The rate as stored: a blank is NULL here, where the old code copied 0 (`Number(x) || 0`).
   const rates = await staff.hourlyRatesOf(db, [existing.staffId]);
-  const rate = rates.has(existing.staffId) ? (rates.get(existing.staffId) as number | null) : 0;
+  let rate = rates.has(existing.staffId) ? (rates.get(existing.staffId) as number | null) : 0;
+  if (reopened && existing.rateAtAttendance !== null && existing.rateAtAttendance > 0) rate = existing.rateAtAttendance;
 
-  await db.query(
-    "update ops.attendance set actual_end = $2, hours_worked = $3, rate_at_attendance = $4, status = 'worked', modified_by = $5, modified_at = $6 where attendance_id = $1",
-    [id, dayEnd, hours, rate, actorId, now],
-  );
+  if (notes === existing.notes) {
+    await db.query(
+      "update ops.attendance set actual_end = $2, hours_worked = $3, rate_at_attendance = $4, status = 'worked', modified_by = $5, modified_at = $6 where attendance_id = $1",
+      [id, dayEnd, hours, rate, actorId, now],
+    );
+  } else {
+    await db.query(
+      "update ops.attendance set actual_end = $2, hours_worked = $3, rate_at_attendance = $4, status = 'worked', modified_by = $5, modified_at = $6, notes = $7 where attendance_id = $1",
+      [id, dayEnd, hours, rate, actorId, now, cell(notes)],
+    );
+  }
   await audit.write(
     db,
     {

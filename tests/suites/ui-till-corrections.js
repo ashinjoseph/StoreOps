@@ -103,9 +103,11 @@ H.uiScripts().forEach(([label, js]) => {
     let same = true;
     ['admin', 'manager', 'payroll_admin', 'employee'].forEach(role => {
       if (render(role, false).results.innerHTML !== script) same = false;
-      if (role !== 'admin' && render(role, true).results.innerHTML !== script) same = false;
+      // Card R4: a manager in the Operations app also has the missed-shift control (ui-missed-shifts holds it), and nothing else.
+      if (role === 'manager' && render(role, true).results.innerHTML.replace(/<button type="button" class="history-toggle" data-enter-shift="[^"]*">Enter a shift that was not put in<\/button>/g, '') !== script) same = false;
+      if (role !== 'admin' && role !== 'manager' && render(role, true).results.innerHTML !== script) same = false;
     });
-    t.ok('inside Apps Script, and for every role but admin, the Sales day renders exactly the same, with no correction control', same && script.indexOf('Correct this till') === -1);
+    t.ok('inside Apps Script, and for every role but admin (and a manager, but for the missed-shift control), the Sales day renders exactly the same, with no correction control', same && script.indexOf('Correct this till') === -1);
     const admin = render('admin', true);
     // P4-12b adds one more control to an admin's Sales day (ui-missed-shifts holds it down).
     const MISSED = /<button type="button" class="history-toggle" data-enter-shift="[^"]*">Enter a shift that was not put in<\/button>/g;

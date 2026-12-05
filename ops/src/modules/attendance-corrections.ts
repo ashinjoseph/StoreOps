@@ -27,6 +27,19 @@
 // and day wait for each other, so the row is created once and the second updates it.
 //
 // Never touched: till sessions, sales, payments, payment items, bonuses. Nothing is deleted.
+//
+// Card R4 (ADR-0037), the owner: "manager should be able to create or edit shift that is in progress,
+// like remove a shift, replace it, or even edit previous ones":
+//   - WHO: an admin, anyone's day; a manager, an employee's day only, never their own and never another
+//     manager's, a payroll admin's or an admin's (checked here from the actor's role and the person's
+//     CURRENT role, read under the staff row lock). A manager is shown no rate, no amount paid and
+//     nothing owed (payHidden), as on the Staff screen.
+//   - a day IN PROGRESS can be corrected: its start (and scheduled times) changed while its till stays
+//     open (status in_progress); given an end (worked) or made "did not work" only when no till of that
+//     person is open that day.
+//   - "Started at HH:MM, still working": today's empty or scheduled day becomes in progress from that
+//     time with no till (status in_progress).
+//   - "Give this shift to…" (give): person A's day moved to person B in one step.
 import type { Db } from "../db/client";
 import { lockRow, type Tx } from "../db/tx";
 import * as audit from "../lib/audit";
@@ -85,10 +98,33 @@ export interface AttendanceDay {
   date: string;
   record: CorrectionRecord | null;
   currentRate: number | null;
-  paid: number;
+  /** null for a manager (left out: payHidden). */
+  paid: number | null;
   tillSessions: DaySession[];
   canCorrect: boolean;
   blockedBy: string | null;
+  /** A till of this person is open that day: only the start (and the scheduled times) can change. */
+  tillOpen: boolean;
+  /** The caller is a manager: the rates, the amount paid and the owed figures are left out (null). */
+  payHidden: boolean;
+}
+
+/** Who is correcting: the session's person and role (never from the input). */
+export interface Actor {
+  staffId: string;
+  role: string;
+}
+
+/** Server-side callers that are not a person's request (and the old tests) act as an admin. */
+const SYSTEM: Actor = { staffId: "", role: "admin" };
+
+export const MANAGER_REFUSAL = "A manager cannot correct their own day or another manager's: ask an admin.";
+
+/** Why this actor may not correct this person's day, or null. An admin may; a manager an employee's only, never their own. */
+export function whoseDayRefusal(actor: Actor, person: { staff_id: string; role: string | null }): string | null {
+  if (actor.role === "admin") return null;
+  if (actor.role === "manager" && person.staff_id !== actor.staffId && (person.role || "").trim() === "employee") return null;
+  return MANAGER_REFUSAL;
 }
 
 export interface CorrectionInput {
@@ -100,6 +136,8 @@ export interface CorrectionInput {
   actualStart?: unknown;
   actualEnd?: unknown;
   reason?: unknown;
+  /** "Give this shift to…": the person who takes the day over (give). */
+  giveTo?: unknown;
 }
 
 export interface CorrectionResult {
@@ -107,6 +145,18 @@ export interface CorrectionResult {
   created: boolean;
   owedBefore: number | null;
   owedAfter: number | null;
+  /** The caller is a manager: the rate and the owed figures are null (left out, not "no rate"). */
+  payHidden?: boolean;
+}
+
+export interface GiveResult {
+  /** A's day, now cancelled ("Given to <B>"). */
+  given: CorrectionResult;
+  /** B's day, created or updated ("Taken over from <A>"). */
+  taken: CorrectionResult;
+  /** B had a scheduled day whose times were replaced by A's: those times, else null. */
+  replacedSchedule: { scheduledStart: string | null; scheduledEnd: string | null } | null;
+  payHidden?: boolean;
 }
 
 interface Row {
@@ -133,6 +183,7 @@ interface Person {
   name: string;
   active: boolean;
   hourly_rate: number | null;
+  role: string | null;
 }
 
 const COLUMNS =
@@ -180,7 +231,7 @@ export function dayValue(r: Pick<CorrectionRecord, "hoursWorked" | "rateAtAttend
 // ── Reads ──────────────────────────────────────────────────
 
 async function readPerson(db: Db, staffId: string): Promise<Person | null> {
-  return db.maybeOne<Person>("select staff_id, name, active, hourly_rate from ops.staff where staff_id = $1", [staffId]);
+  return db.maybeOne<Person>("select staff_id, name, active, hourly_rate, role from ops.staff where staff_id = $1", [staffId]);
 }
 
 async function readRow(db: Db, id: string): Promise<Row | null> {
@@ -233,7 +284,8 @@ function dateRefusal(day: string, now: Date): string | null {
   return null;
 }
 
-const paidRefusal = (paid: number): string => "Cannot correct: $" + paid.toFixed(2) + " has been paid against this day. Undo the payment first.";
+const paidRefusal = (paid: number, payHidden = false): string =>
+  payHidden ? "Cannot correct: this day has been paid, in part or in full. Ask an admin." : "Cannot correct: $" + paid.toFixed(2) + " has been paid against this day. Undo the payment first.";
 const tillRefusal = (name: string): string => "Close " + name + "'s till first.";
 
 function checkReason(value: unknown): string {
@@ -298,54 +350,79 @@ function checkActual(day: string, startValue: unknown, endValue: unknown, now: D
   return { start, end, hours: roundMoney(diffHours(start, end)) };
 }
 
+/** The start of a day still in progress: a real instant with its zone, not in the future, on that Toronto day or within 6 hours of it. */
+function checkStart(day: string, startValue: unknown, now: Date): Date {
+  if (isBlank(startValue)) throw new Error("Give the time they started.");
+  const start = readInstant(startValue, "The actual start");
+  const from = midnightOf(day).getTime() - EDGE_MS;
+  const until = midnightOf(nextDay(day)).getTime() + EDGE_MS;
+  if (start.getTime() < from || start.getTime() >= until) throw new Error(`The actual start must be on ${day} (Toronto time), or within 6 hours of it.`);
+  if (start.getTime() > now.getTime()) throw new Error("The start cannot be in the future.");
+  return start;
+}
+
 /** Appends "Corrected: <reason>" (after " | " when there are notes), keeping at most NOTES_CAP characters: the newest text, behind "…". */
 export function capNotes(existing: string | null, reason: string): string {
   const note = (existing ? existing + " | " : "") + "Corrected: " + reason;
   return note.length <= NOTES_CAP ? note : "…" + note.slice(note.length - (NOTES_CAP - 1));
 }
 
-// ── The two calls ──────────────────────────────────────────
+// ── The calls ──────────────────────────────────────────────
+
+/** A record as a manager is shown it: no rate (null here means "left out", and payHidden says so). */
+const withoutPay = (r: CorrectionRecord): CorrectionRecord => ({ ...r, rateAtAttendance: null });
 
 /** What the correction sheet shows before anything is changed. (rpcGetAttendanceDay) */
-export async function getDay(db: Db, staffId: unknown, date: unknown, now: Date): Promise<AttendanceDay> {
+export async function getDay(db: Db, staffId: unknown, date: unknown, now: Date, actor: Actor = SYSTEM): Promise<AttendanceDay> {
   const person = typeof staffId === "string" && staffId !== "" ? await readPerson(db, staffId) : null;
   if (!person) throw new Error("Staff not found: " + String(staffId));
+  const refusal = whoseDayRefusal(actor, person);
+  if (refusal) throw new Error(refusal);
   const day = realDay(date);
   if (!day) throw new Error("date is not a readable date");
   const id = attendanceId(midnightOf(day), person.staff_id);
+  const payHidden = actor.role !== "admin";
 
   const row = await readRow(db, id);
   const sessions = await readSessions(db, id, person.staff_id, day);
   const paid = await attendance.paidAmount(db, id);
   const record = row ? toRecord(row) : null;
+  const tillOpen = sessions.some((s) => s.status === "open");
 
+  // A day in progress can be corrected (its start while a till is open; its end once none is): card R4.
   let blockedBy = dateRefusal(day, now);
-  if (!blockedBy && paid > 0) blockedBy = paidRefusal(paid);
-  if (!blockedBy && (record?.status === "in_progress" || sessions.some((s) => s.status === "open"))) blockedBy = tillRefusal(person.name);
+  if (!blockedBy && paid > 0) blockedBy = paidRefusal(paid, payHidden);
 
   return {
     staffId: person.staff_id,
     name: person.name,
     active: person.active === true,
     date: day,
-    record,
-    currentRate: person.hourly_rate,
-    paid,
+    record: record && payHidden ? withoutPay(record) : record,
+    currentRate: payHidden ? null : person.hourly_rate,
+    paid: payHidden ? null : paid,
     tillSessions: sessions,
     canCorrect: blockedBy === null,
     blockedBy,
+    tillOpen,
+    payHidden,
   };
 }
 
 /** Set one person's day to what really happened. (rpcCorrectAttendance) */
-export async function correct(db: Tx, input: CorrectionInput, actorId: string, now: Date): Promise<CorrectionResult> {
+export async function correct(db: Tx, input: CorrectionInput, actorId: string, now: Date, actorRole = "admin"): Promise<CorrectionResult> {
   if (!actorId) throw new Error("actorId required");
+  const actor: Actor = { staffId: actorId, role: actorRole };
+  const payHidden = actorRole !== "admin";
 
-  // 1. The person, locked first: every correction and payment of this person waits here.
+  // 1. The person, locked first: every correction and payment of this person waits here. Whose day it
+  //    is decides whether a manager may (their CURRENT role, read under the lock).
   const staffId = input.staffId;
   const exists = typeof staffId === "string" && staffId !== "" && (await lockRow(db, "staff", staffId));
   const person = exists ? await readPerson(db, staffId as string) : null;
   if (!person) throw new Error("Staff not found: " + String(staffId));
+  const refusal = whoseDayRefusal(actor, person);
+  if (refusal) throw new Error(refusal);
 
   // 2. The day: real, today or earlier in Toronto, not too long ago.
   const day = realDay(input.date);
@@ -361,20 +438,26 @@ export async function correct(db: Tx, input: CorrectionInput, actorId: string, n
   await lockRow(db, "attendance", id);
   const before = await readRow(db, id);
   const paid = await attendance.paidAmount(db, id);
-  if (paid > 0) throw new Error(paidRefusal(paid));
+  if (paid > 0) throw new Error(paidRefusal(paid, payHidden));
 
-  // 5. No till still open that day.
-  const sessions = await readSessions(db, id, person.staff_id, day);
-  if ((before && before.status === "in_progress") || sessions.some((s) => s.status === "open")) throw new Error(tillRefusal(person.name));
-
-  // 6. What it becomes.
+  // 5. What it becomes. With a till of theirs open that day, only the start can change (it stays in
+  //    progress); an end, or "did not work", waits for the till to close.
   const status = input.status;
-  if (status !== "worked" && status !== "cancelled") throw new Error("status must be worked or cancelled.");
+  if (status !== "worked" && status !== "cancelled" && status !== "in_progress") throw new Error("status must be worked, cancelled or in_progress.");
+  const sessions = await readSessions(db, id, person.staff_id, day);
+  const tillOpen = sessions.some((s) => s.status === "open");
+  if (tillOpen && status !== "in_progress") throw new Error(tillRefusal(person.name));
+  const was = before ? (before.status || "").trim() || "scheduled" : null;
+  if (status === "in_progress" && was !== "in_progress") {
+    // "Started at HH:MM, still working": today only, on an empty or a scheduled day.
+    if (day !== formatDate(now)) throw new Error("Only today's day can be started as still working: give it an end time instead.");
+    if (was !== null && was !== "scheduled") throw new Error("This day is " + (was === "worked" ? "already worked" : "marked did not work") + ": correct its times instead.");
+  }
 
-  // 7. What was planned.
+  // 6. What was planned.
   const scheduled = checkScheduled(input.scheduledStart, input.scheduledEnd);
 
-  // 8 and 9. What happened.
+  // 7 and 8. What happened.
   let actualStart: Date | null = null;
   let actualEnd: Date | null = null;
   let hours: number | null = null;
@@ -386,30 +469,21 @@ export async function correct(db: Tx, input: CorrectionInput, actorId: string, n
     hours = actual.hours;
     // A snapshot is kept; a blank or a 0 (the old code's "no rate yet") takes the current rate, NULL when that is blank.
     if (!(rate !== null && rate > 0)) rate = person.hourly_rate === null ? null : Number(person.hourly_rate);
+  } else if (status === "in_progress") {
+    // In progress: the start only; no end, and hours 0 as an in-progress day holds them (the till's
+    // close, or a correction with an end, completes it).
+    actualStart = checkStart(day, input.actualStart, now);
+    hours = 0;
   } else if (sessions.length > 0) {
     throw new Error(person.name + " opened a till that day: it was worked. Correct the times instead.");
   }
 
-  // 10 and 11. Write it.
+  // 9 and 10. Write it.
   const notes = capNotes(before ? before.notes : null, reason);
-  if (before) {
-    await db.query(
-      `update ops.attendance set status = $2, scheduled_start = $3, scheduled_end = $4, actual_start = $5, actual_end = $6,
-         hours_worked = $7, rate_at_attendance = $8, hours_basis = null, notes = $9, modified_by = $10, modified_at = $11
-       where attendance_id = $1`,
-      [id, status, scheduled.start, scheduled.end, actualStart, actualEnd, hours, rate, notes, actorId, now],
-    );
-  } else {
-    await db.query(
-      `insert into ops.attendance (attendance_id, staff_id, date, scheduled_start, scheduled_end, actual_start, actual_end,
-         hours_worked, rate_at_attendance, status, notes, created_by, created_at, modified_by, modified_at, hours_basis)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, null, null, null)`,
-      [id, person.staff_id, day, scheduled.start, scheduled.end, actualStart, actualEnd, hours, rate, status, notes, actorId, now],
-    );
-  }
+  await writeDay(db, id, person.staff_id, day, before, { status, scheduled, actualStart, actualEnd, hours, rate, notes }, actorId, now);
   const after = (await readRow(db, id)) as Row;
 
-  // 12. One audit row with the whole record before and after.
+  // 11. One audit row with the whole record before and after.
   await audit.write(
     db,
     { actorId, action: "attendance.correct", targetType: "attendance", targetId: id, before: before ? toFull(before) : null, after: toFull(after), details: reason },
@@ -417,5 +491,149 @@ export async function correct(db: Tx, input: CorrectionInput, actorId: string, n
   );
 
   const record = toRecord(after);
+  if (payHidden) return { record: withoutPay(record), created: before === null, owedBefore: null, owedAfter: null, payHidden: true };
   return { record, created: before === null, owedBefore: before ? dayValue(toRecord(before)) : null, owedAfter: dayValue(record) };
+}
+
+interface DayValues {
+  status: string;
+  scheduled: { start: string | null; end: string | null };
+  actualStart: Date | null;
+  actualEnd: Date | null;
+  hours: number | null;
+  rate: number | null;
+  notes: string;
+}
+
+/** Update the day (marked modified) or create it (`A_<yyyyMMdd>_<staff>`), with the pay basis cleared. */
+async function writeDay(db: Tx, id: string, staffId: string, day: string, before: Row | null, v: DayValues, actorId: string, now: Date): Promise<void> {
+  if (before) {
+    await db.query(
+      `update ops.attendance set status = $2, scheduled_start = $3, scheduled_end = $4, actual_start = $5, actual_end = $6,
+         hours_worked = $7, rate_at_attendance = $8, hours_basis = null, notes = $9, modified_by = $10, modified_at = $11
+       where attendance_id = $1`,
+      [id, v.status, v.scheduled.start, v.scheduled.end, v.actualStart, v.actualEnd, v.hours, v.rate, v.notes, actorId, now],
+    );
+  } else {
+    await db.query(
+      `insert into ops.attendance (attendance_id, staff_id, date, scheduled_start, scheduled_end, actual_start, actual_end,
+         hours_worked, rate_at_attendance, status, notes, created_by, created_at, modified_by, modified_at, hours_basis)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, null, null, null)`,
+      [id, staffId, day, v.scheduled.start, v.scheduled.end, v.actualStart, v.actualEnd, v.hours, v.rate, v.status, v.notes, actorId, now],
+    );
+  }
+}
+
+/** Appends `text` to the notes (after " | "), capped as capNotes caps them. */
+function appendNotes(existing: string | null, text: string): string {
+  const note = (existing ? existing + " | " : "") + text;
+  return note.length <= NOTES_CAP ? note : "…" + note.slice(note.length - (NOTES_CAP - 1));
+}
+
+/**
+ * "Give this shift to…" (the owner's "replace"): person A's day moves to person B, with the same
+ * scheduled and actual times, in one step (rpcCorrectAttendance with `giveTo`). Allowed when A's day is
+ * scheduled, in progress or worked, A had no till that day (the till's cash and sales are in A's name)
+ * and nothing is paid against it; and B has no day, or a scheduled one (its times are replaced) or a
+ * cancelled one, no till that day and nothing paid. The whose-day rule applies to both. A's day
+ * becomes cancelled ("Given to <B>"), its actual times and hours cleared, its schedule kept; B's is
+ * created or updated ("Taken over from <A>"), with B's own rate as a correction takes it (never A's;
+ * blank stays blank), the hours of a worked day the span of its times, the pay basis cleared. Two
+ * audit rows, `attendance.give` and `attendance.take`, each naming the other day.
+ */
+export async function give(db: Tx, input: CorrectionInput, actorId: string, now: Date, actorRole = "admin"): Promise<GiveResult> {
+  if (!actorId) throw new Error("actorId required");
+  const actor: Actor = { staffId: actorId, role: actorRole };
+  const payHidden = actorRole !== "admin";
+  const aId = input.staffId;
+  const bId = input.giveTo;
+  if (typeof aId !== "string" || aId === "") throw new Error("Staff not found: " + String(aId));
+  if (typeof bId !== "string" || bId === "") throw new Error("Choose who takes the shift.");
+  if (aId === bId) throw new Error("Choose someone else to take the shift.");
+
+  // Both staff rows, in id order (a payment of either waits; two gives cannot deadlock).
+  const [first, second] = aId < bId ? [aId, bId] : [bId, aId];
+  const firstExists = await lockRow(db, "staff", first);
+  const secondExists = await lockRow(db, "staff", second);
+  const a = firstExists || secondExists ? await readPerson(db, aId) : null;
+  if (!a) throw new Error("Staff not found: " + aId);
+  const b = await readPerson(db, bId);
+  if (!b) throw new Error("Staff not found: " + bId);
+  for (const p of [a, b]) {
+    const refusal = whoseDayRefusal(actor, p);
+    if (refusal) throw new Error(refusal);
+  }
+
+  const day = realDay(input.date);
+  if (!day) throw new Error("date is not a readable date");
+  const byDate = dateRefusal(day, now);
+  if (byDate) throw new Error(byDate);
+  const reason = checkReason(input.reason);
+
+  const idA = attendanceId(midnightOf(day), a.staff_id);
+  const idB = attendanceId(midnightOf(day), b.staff_id);
+  for (const id of idA < idB ? [idA, idB] : [idB, idA]) await lockRow(db, "attendance", id);
+  const beforeA = await readRow(db, idA);
+  const beforeB = await readRow(db, idB);
+
+  // A: a day to give, no till, nothing paid.
+  const statusA = beforeA ? (beforeA.status || "").trim() || "scheduled" : null;
+  if (!beforeA || statusA === "cancelled") throw new Error(a.name + " has no shift that day to give.");
+  if ((await readSessions(db, idA, a.staff_id, day)).length > 0) {
+    throw new Error(
+      a.name + " opened a till that day, so its cash and sales are in " + a.name + "'s name and the shift cannot be given away. Close that till if it is open, then correct the two days: " + a.name + "'s, and " + b.name + "'s.",
+    );
+  }
+  const paidA = await attendance.paidAmount(db, idA);
+  if (paidA > 0) throw new Error(paidRefusal(paidA, payHidden));
+
+  // B: nothing that day, or only a scheduled or cancelled day; no till; nothing paid.
+  const statusB = beforeB ? (beforeB.status || "").trim() || "scheduled" : null;
+  if (statusB === "in_progress" || statusB === "worked") throw new Error(b.name + " already " + (statusB === "worked" ? "worked" : "is working") + " that day: correct the two days instead.");
+  if ((await readSessions(db, idB, b.staff_id, day)).length > 0) throw new Error(b.name + " opened a till that day: correct the two days instead.");
+  const paidB = await attendance.paidAmount(db, idB);
+  if (paidB > 0) throw new Error(paidRefusal(paidB, payHidden));
+
+  // B's day: A's times; B's own rate (a snapshot over 0 is kept, else the current rate; blank stays blank).
+  const status = statusA as string;
+  const actualStart = status === "scheduled" ? null : beforeA.actual_start;
+  const actualEnd = status === "worked" ? beforeA.actual_end : null;
+  const hours = status === "worked" && actualStart && actualEnd ? roundMoney(diffHours(actualStart, actualEnd)) : 0;
+  let rate: number | null = beforeB ? beforeB.rate_at_attendance : null;
+  if (!(rate !== null && rate > 0)) rate = b.hourly_rate === null ? null : Number(b.hourly_rate);
+  const scheduled = { start: blankToNull(beforeA.scheduled_start), end: blankToNull(beforeA.scheduled_end) };
+  const replacedSchedule = statusB === "scheduled" ? { scheduledStart: blankToNull(beforeB!.scheduled_start), scheduledEnd: blankToNull(beforeB!.scheduled_end) } : null;
+
+  await writeDay(
+    db,
+    idA,
+    a.staff_id,
+    day,
+    beforeA,
+    { status: "cancelled", scheduled, actualStart: null, actualEnd: null, hours: null, rate: beforeA.rate_at_attendance, notes: appendNotes(beforeA.notes, "Given to " + b.name + ": " + reason) },
+    actorId,
+    now,
+  );
+  await writeDay(db, idB, b.staff_id, day, beforeB, { status, scheduled, actualStart, actualEnd, hours, rate, notes: appendNotes(beforeB ? beforeB.notes : null, "Taken over from " + a.name + ": " + reason) }, actorId, now);
+  const afterA = (await readRow(db, idA)) as Row;
+  const afterB = (await readRow(db, idB)) as Row;
+
+  await audit.write(
+    db,
+    { actorId, action: "attendance.give", targetType: "attendance", targetId: idA, before: toFull(beforeA), after: { ...toFull(afterA), givenTo: idB }, details: reason },
+    { now },
+  );
+  await audit.write(
+    db,
+    { actorId, action: "attendance.take", targetType: "attendance", targetId: idB, before: beforeB ? toFull(beforeB) : null, after: { ...toFull(afterB), takenFrom: idA }, details: reason },
+    { now },
+  );
+
+  const recA = toRecord(afterA);
+  const recB = toRecord(afterB);
+  const result = (before: Row | null, rec: CorrectionRecord): CorrectionResult =>
+    payHidden
+      ? { record: withoutPay(rec), created: before === null, owedBefore: null, owedAfter: null, payHidden: true }
+      : { record: rec, created: before === null, owedBefore: before ? dayValue(toRecord(before)) : null, owedAfter: dayValue(rec) };
+  return { given: result(beforeA, recA), taken: result(beforeB, recB), replacedSchedule, ...(payHidden ? { payHidden: true } : {}) };
 }

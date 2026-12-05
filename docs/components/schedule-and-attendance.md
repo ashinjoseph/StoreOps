@@ -15,8 +15,11 @@ day. Everyone can see it. Managers and admins tap a cell to:
 - when the scheduled and actual hours differ, **choose which one counts**,
   scheduled or actual;
 - (admin only) **correct the clock times** of a worked day;
-- (admin, Operations app only) **correct a day after the fact** or **add a
-  day worked**: see [Corrections after the fact](#corrections-after-the-fact).
+- (Operations app only: an admin on anyone's day, a manager on an employee's)
+  **correct a day** (after the fact, or while it is in progress), **add a day
+  worked**, record that someone **started at HH:MM and is still working** with
+  no till, or **give the shift to someone else**: see
+  [Corrections after the fact](#corrections-after-the-fact).
 
 Worked days show **WORKED** with the hours that will be paid.
 
@@ -28,7 +31,9 @@ stateDiagram-v2
     [*] --> in_progress: first till opens (unscheduled day)
     scheduled --> in_progress: first till opens (same row, promoted)
     scheduled --> cancelled: manager cancels
-    in_progress --> worked: last till closes
+    in_progress --> worked: last till closes<br/>(or, with no till open, a correction gives it an end)
+    worked --> in_progress: a till opens again the same day<br/>(Operations app: the day reopens)
+    cancelled --> in_progress: a till opens on a day marked did not work<br/>(Operations app)
     worked --> worked: manager picks scheduled or actual hours<br/>(only while unpaid)
     worked --> [*]: paid through payment_items
     cancelled --> [*]
@@ -37,9 +42,13 @@ stateDiagram-v2
 - The attendance ID is **deterministic**: `A_<yyyyMMdd>_<staff>`. A scheduled
   day and the till opening that day land on the **same row**, so a scheduled
   shift can never be paid twice.
-- **Hours are wall-clock**, from the first till opening to the last till
-  closing. A cashier who runs cstore and vape from 09:00 to 17:00 worked 8
-  hours, not 16.
+- **Hours are wall-clock**, from the first till opening (or a start a manager
+  corrected) to the last till closing. A cashier who runs cstore and vape from
+  09:00 to 17:00 worked 8 hours, not 16. In the Operations app any stretch
+  **longer than 30 minutes** in which the person had no till open is taken off
+  (a split shift); 30 minutes or less, such as moving from one till to the
+  other, counts as worked. With no such stretch the hours are exactly the old
+  span ([ADR-0037](../adr/0037-a-day-can-reopen-and-a-manager-can-correct-it.md)).
 - The **rate is snapshotted** (`rate_at_attendance`) when the day completes.
   A raise next month doesn't re-price this month. In the Operations app a
   person whose hourly rate is blank gets a **blank** snapshot, not 0 (the Apps
@@ -58,34 +67,65 @@ it has a call of its own for this ([ADR-0023](../adr/0023-the-operations-app-has
 not exist in the Apps Script app, and the page offers it only when
 `isOpsApp_()` is true.
 
-**Who:** an admin only. The contract (`ops/contracts/rpc-ops.json`) says so,
-the router enforces it, and the handler checks again. Managers, payroll admins
-and employees see the Schedule screen exactly as before.
+**Who:** an admin, on anyone's day; a manager, on an **employee's** day only,
+never their own and never another manager's, a payroll admin's or an admin's
+(it is their pay, or a peer's): *"A manager cannot correct their own day or
+another manager's: ask an admin."* (card R4,
+[ADR-0037](../adr/0037-a-day-can-reopen-and-a-manager-can-correct-it.md)). The
+contract (`ops/contracts/rpc-ops.json`) lists both roles, the router enforces
+it, the handler checks again, and the module checks whose day it is from the
+session and the person's **current** role, read under the staff row lock. A
+manager is shown the hours but no rate, no amount paid and nothing owed (as on
+the Staff screen). Payroll admins and employees see the Schedule screen exactly
+as before; so does everyone inside Apps Script.
 
 **Where:** on the Schedule screen, tapping a cell for **today or a past day**
-(Toronto) shows **Correct this day** next to what the cell already offers; an
-empty cell shows **Add a day worked**. The sheet shows what is recorded, the
-till sessions that day (company, start, end), what has been paid, and the hours
-the entered times make. After saving it says what the person is owed for that
-day, before and after.
+(Toronto) shows, next to what the cell already offers:
 
-A correction sets the day to exactly what the admin entered (it is not a
-patch). The rules, checked in this order:
+- **Correct this day** on a day with a record, **Add a day worked** on an empty
+  one;
+- **Started at…, still working** on **today's** empty or scheduled cell: the
+  day is in progress from that time with no till (someone covering who has no
+  till). It ends when a manager or admin corrects it with an end time, or when
+  that person's till closes, if they open one later (the close counts from the
+  recorded start);
+- **Give this shift to…** on a scheduled, in-progress or worked day
+  ([below](#give-this-shift-to)).
+
+A manager sees them on an employee's cell only, never on their own row or a
+manager's or an admin's (the page asks the staff list for each person's role;
+the server refuses anyway). An earlier day still **in progress** reads *still
+open: needs an end time* on the grid for a manager or an admin.
+
+The correction sheet shows what is recorded, the till sessions that day
+(company, start, end), what has been paid (not to a manager), and the hours the
+entered times make. A day **in progress** offers *Still working* (change the
+start), *Worked* (give it an end) and *Did not work*; with a till open it offers
+only *Still working* and says *"A till is open: only the start can change now.
+Close the till to give the day an end."* After saving it says what the person
+is owed for that day, before and after (a manager: *Saved.*).
+
+A correction sets the day to exactly what was entered (it is not a patch). The
+rules, checked in this order:
 
 1. The person exists, active or not (someone who has left can still be
-   corrected).
+   corrected), and the caller may act on their day (an admin; a manager on an
+   employee's day that is not their own).
 2. The day is a real `YYYY-MM-DD`, today or earlier in Toronto, and not more
    than 370 days back. A future day is the schedule's job.
 3. A reason of 3 to 300 characters, no control characters. It is the only
    record of why pay changed.
 4. Refused while anything is paid against the day (voided payments do not
-   count): undo the payment first.
-5. Refused while the day is in progress or the person has an open till that
-   day: close the till first.
-6. The day becomes **worked** or **cancelled** (did not work), nothing else.
-7. Scheduled times are blank (not scheduled, stored as blank) or `HH:MM`,
+   count): undo the payment first. A manager is told it is paid, not how much.
+5. The day becomes **worked**, **cancelled** (did not work) or **in
+   progress**. While a till of that person is open that day, only *in
+   progress* is accepted (its start can change; the till stays open): an end,
+   or *did not work*, is refused with *"Close <name>'s till first."*. A day that
+   is not already in progress can be made in progress only **today**, and only
+   from an empty or scheduled day (*Started at…, still working*).
+6. Scheduled times are blank (not scheduled, stored as blank) or `HH:MM`,
    both or neither, the end after the start.
-8. A worked day needs its actual start and end (instants with their zone; the
+7. A worked day needs its actual start and end (instants with their zone; the
    page sends Toronto time with Toronto's offset for that date). The end is
    after the start, at most 24 hours later and not in the future; the start is
    on that Toronto day or within 6 hours of it (a shift that began just before
@@ -93,6 +133,10 @@ patch). The rules, checked in this order:
    cleared so the day is reviewed again. The rate snapshot is kept; a day with
    no snapshot (blank, or the 0 a scheduled row is written with) takes the
    person's current rate, and stays **blank** when that is blank (never 0).
+8. A day in progress needs its start only: an instant with its zone, not in
+   the future, on that Toronto day or within 6 hours of it. Its end stays
+   blank and its hours 0, as an in-progress day holds them; its rate snapshot
+   is left as it is (the close takes it).
 9. A day can be cancelled only when the person opened no till that day; its
    actual times and hours are cleared (it is paid nothing); the scheduled times
    stay as entered, so the record shows what was planned.
@@ -100,7 +144,10 @@ patch). The rules, checked in this order:
     updated and marked modified. The person's staff row is locked first, the
     same lock a payment takes, so a correction and a payment of one person
     cannot overlap: either the payment sees the corrected hours, or the
-    correction sees the payment and is refused.
+    correction sees the payment and is refused. A till close locks the day, so
+    a correction of the start and a close of the same day wait for each other:
+    either the close completes the day from the corrected start, or the
+    correction finds the day worked.
 11. The reason is appended to the notes as `Corrected: <reason>`; notes are
     capped at 2,000 characters, keeping the newest text.
 12. One audit row, `attendance.correct`, with the whole record before (blank
@@ -108,6 +155,60 @@ patch). The rules, checked in this order:
 13. Till sessions, sales, payments and bonuses are never touched. Recorded
     hours may then differ from the tills' span: that is the point (a till
     opened late, a person who worked without one).
+
+### Give this shift to…
+
+The owner's "replace": person A's day moves to person B in one step, in one
+transaction, with the same scheduled and actual times (`rpcCorrectAttendance`
+with `giveTo`). The rules:
+
+- A's day is **scheduled, in progress or worked**; A had **no till session**
+  that day (the till's cash and sales are in A's name: *"Close that till if it
+  is open, then correct the two days"*); **nothing is paid** against it.
+- B has **no day** that day, or a **scheduled** one (its times are replaced by
+  A's; the sheet says so) or a **cancelled** one; B had no till that day and
+  nothing is paid against B's day. B is not A.
+- The manager's whose-day rule applies to **both** people. A reason is
+  required.
+- A's day becomes **cancelled**, its actual times and hours cleared, its
+  schedule kept, the note *Given to <B>: <reason>*. B's day is created or
+  updated with A's status and times (a worked day's hours are the span of its
+  times; the pay basis cleared), the note *Taken over from <A>: <reason>*, and
+  **B's own rate**, as a correction takes it: B's snapshot when it holds a real
+  rate, else B's current rate, blank when that is blank; never A's.
+- Two audit rows, `attendance.give` (A, with `givenTo`) and
+  `attendance.take` (B, with `takenFrom`), each with the whole record before
+  and after and the reason. Both staff rows and both days are locked, in id
+  order, first.
+
+## A day that reopens
+
+Operations app only (card R4). When a person opens a till on a day already
+**worked**, the day reopens: in progress again, the recorded start kept, the
+end and hours cleared, the pay basis cleared (reviewed again), one audit row
+`attendance.reopen` with before and after (and what was paid against it). On a
+day marked **did not work** the day is in progress from the open, and the audit
+row says it had been cancelled. Opening is never refused because of the day,
+its pay or an earlier correction ([shifts and close](shifts-and-close.md#a-second-till-the-same-day)).
+
+At the last close the hours run from the recorded start to the last close, less
+every stretch over 30 minutes with no till open. Two refinements:
+
+- **Hours set by hand are kept.** When the reopened day's recorded hours or end
+  are not what its tills make from its start (a correction or a time edit; a
+  chosen pay basis is not kept, it is reviewed again), the reopen keeps them:
+  the next close counts **the kept hours plus the tills opened since the
+  reopen**, from the kept end, with the same 30-minute rule. Both the reopen
+  and the close write a line in the day's notes, so a person can see why the
+  hours are what they are. If the start is changed after the reopen, the close
+  counts all the day's tills again from the new start, and says so.
+- **The rate snapshot is kept** when it holds a real rate, so a raise between
+  the two closes does not re-price the first part (the Staff screen's re-rate
+  decides that).
+
+Pay is never lost and never paid twice: a reopened day is not owed while it is
+in progress, and once completed is owed its new value less what was paid
+([payroll](payroll.md)).
 
 A shift that was never put in the app is entered from the Sales screen ([entering a shift after the fact](shifts-and-close.md#entering-a-shift-after-the-fact)): it creates or completes the person's day as a close would, and never changes the hours of a day already worked.
 
@@ -125,6 +226,24 @@ covered": the day is cancelled and paid nothing, the schedule still shows
 10:00 to 18:00. Then Eli's empty Tuesday, **Add a day worked**, 10:00 to 18:00:
 the day is created as worked, 8 h at $18/h, owed $144.00.
 
+**Worked example 3 — a split shift.** Maya ($20/h) opens cstore at 9:00 and
+closes it at 13:00: her day is worked, 4 h, $80. She opens vape at 16:00: the
+till opens and her day is in progress again from 9:00. She closes vape at
+20:00: 9:00 to 20:00 is 11 hours, less the 3 hours (13:00 to 16:00) with no
+till open: **8 h, $160**. Had she opened vape at 13:30, the 30 minutes would
+count: 9:00 to 20:00, 11 h. If $50 had been paid for the morning before she
+came back, she is owed $110.
+
+**Worked example 4 — give this shift.** Sam is scheduled 16:00 to 22:00 on
+Friday and swaps with Maya, who has nothing that day. Daniel (a manager) taps
+Sam's Friday, **Give this shift to…**, chooses Maya, reason *Swapped shifts*.
+Sam's Friday reads *cancelled*, schedule 16:00–22:00, note *Given to Maya Chen:
+Swapped shifts*; Maya's Friday is scheduled 16:00–22:00, note *Taken over from
+Sam Patel: Swapped shifts*. Had Maya been scheduled 09:00–13:00, the sheet would
+have said *"Maya Chen's scheduled 09:00–13:00 is replaced."* Had Sam opened a
+till that Friday, it would be refused: the till's cash and sales are in Sam's
+name.
+
 ## Data
 
 | Tab | Reads | Writes |
@@ -140,8 +259,12 @@ the day is created as worked, 8 h at $18/h, owed $144.00.
 - **Every change is audited** with before and after (`attendance.adjust_hours`,
   time edits).
 - **Cancelled days are ignored by payroll.**
-- **A correction never touches a paid day, an open till, or any money record**,
-  and a blank rate stays blank.
+- **A correction never touches a paid day or any money record**, never gives
+  an end to a day whose till is open, and a blank rate stays blank.
+- **A manager never corrects their own day, or a manager's, a payroll admin's
+  or an admin's** (Operations app), and never sees pay on these sheets.
+- **Opening a till is never refused because of the day** (Operations app): a
+  worked day reopens; what was paid stays paid.
 - **A blank rate is never snapshotted as 0** (Operations app): the till close
   stores it blank, and the Schedule calls answer `rateAtAttendance: null` for
   such a day. Everything else the close writes is as before. The Schedule cell
@@ -154,14 +277,17 @@ the day is created as worked, 8 h at $18/h, owed $144.00.
 | Server | `src/Attendance.gs`: `openOrPromote_`, `schedule_`, `complete_`, `cancel_`, `adjustHours_`, `editActualTimes_` |
 | RPC | `src/WebApp.gs`: `rpcGetWeekSchedule`, `rpcScheduleShift`, `rpcCancelScheduledShift`, `rpcAdjustAttendanceHours`, `rpcEditAttendanceTimes` |
 | UI | `src/Index.html`: `renderScheduleTab`, `editScheduleCell` |
-| Corrections (Operations app) | `ops/src/modules/attendance-corrections.ts` (`getDay`, `correct`), `ops/src/rpc/handlers/attendance-corrections.ts`; page: `scheduleCellOffers_`, `torontoInstant_`, `openDayCorrection_` |
+| Corrections (Operations app) | `ops/src/modules/attendance-corrections.ts` (`getDay`, `correct`, `give`, `whoseDayRefusal`), `ops/src/rpc/handlers/attendance-corrections.ts`; page: `scheduleCellOffers_`, `scheduleTarget_`, `scheduleRoles_`, `scheduleStillOpen_`, `torontoInstant_`, `openDayCorrection_`, `openStartedStill_`, `openGiveShift_` |
+| A day that reopens (Operations app) | `ops/src/modules/attendance.ts`: `openOrPromote` (calls `reopen`), `complete`, `dayHours`, `splitGapMs`, `SPLIT_GAP_MS`; `ops/src/modules/till-sessions.ts` `open` (the `-2` id) |
 
 ## Tests
 
 | Suite | Holds |
 |---|---|
-| `ops/test/attendance-corrections.test.ts` | corrections: the two owner cases end to end with payroll; admin only through the real router; every rule with an accepting and a refusing case; the audit row; nothing else moves; two corrections at once, and a correction racing a payment |
-| `ui-schedule-corrections` | the correction controls only for an admin in the Operations app, today or earlier; Toronto instants across both clock changes; the Apps Script cell sheet and its old calls unchanged |
+| `ops/test/attendance-corrections.test.ts` | corrections: the two owner cases end to end with payroll; through the real router; every rule with an accepting and a refusing case; the audit row; nothing else moves; two corrections at once, and a correction racing a payment |
+| `ops/test/manager-corrections.test.ts` | card R4: who may act on whose day (all four calls, every role, the current role), no pay shown to a manager, a day in progress (its start with the till open, its end once closed), "started at, still working", "give this shift" (each rule accepting and refusing, the two audit rows), races with a payment and between two gives |
+| `ops/test/second-till.test.ts` | card R4: the hours table (the old span against the new rule), a second till and the same till again through the real router, a cancelled day, a corrected day reopened, pay end to end, two opens at once, a correction racing a close, and every report for a day with two tills |
+| `ui-schedule-corrections` | the correction controls for an admin, and for a manager on an employee's cell only, in the Operations app, today or earlier; "started at", "give this shift", "still open"; Toronto instants across both clock changes; the Apps Script grid and cell sheet byte for byte a frozen copy for every role, and its old calls unchanged |
 | `ops/test/attendance.test.ts` | the Operations app's port of the schedule calls |
 | `ops/test/no-rate.test.ts` | the till close stores a blank rate blank, a real 0 as 0 and a rate as itself, every other column as before; the Schedule answers for people with a rate pinned against the pre-change code (card P4-11b) |
 | `ui-no-rate` | the Schedule cell sheet byte-identical to a frozen copy in both apps, for every role |
@@ -172,6 +298,13 @@ state machine and the paid-day guard is on the
 [backlog](../guides/docs-process.md#known-gaps).
 
 ## History
+
+- **Dec 2026 (card R4, Operations app):** a worked or cancelled day reopens when
+  a till opens again; the last close takes off any stretch over 30 minutes with
+  no till open; hours set by hand are kept across a reopen. A manager can
+  correct an employee's day, including one in progress, start a shift *still
+  working*, and give a shift to someone else
+  ([ADR-0037](../adr/0037-a-day-can-reopen-and-a-manager-can-correct-it.md)).
 
 - **Nov 2026 (the owner, Nov 28):** one set of words for a missing pay rate.
   The day-correction sheet and the missed-shift preview said *none recorded*,

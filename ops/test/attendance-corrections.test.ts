@@ -169,9 +169,9 @@ describe("who may call: the real router with the merged contract", () => {
   }
   const tokenOf = async (staffId: string) => (await createSession(db, staffId, Config.fromRows([]), NOW)).token;
 
-  it("the contract lists both as admin only, needing a session", () => {
-    expect(contract.get("rpcGetAttendanceDay")).toMatchObject({ params: ["token", "staffId", "date"], roles: ["admin"], needs_session: true, migrate: true });
-    expect(contract.get("rpcCorrectAttendance")).toMatchObject({ params: ["token", "input"], roles: ["admin"], needs_session: true, migrate: true });
+  it("the contract lists both as admin and manager (card R4), needing a session", () => {
+    expect(contract.get("rpcGetAttendanceDay")).toMatchObject({ params: ["token", "staffId", "date"], roles: ["admin", "manager"], needs_session: true, migrate: true });
+    expect(contract.get("rpcCorrectAttendance")).toMatchObject({ params: ["token", "input"], roles: ["admin", "manager"], needs_session: true, migrate: true });
   });
 
   it("both answer an admin", async () => {
@@ -182,11 +182,11 @@ describe("who may call: the real router with the merged contract", () => {
     expect(out.result).toMatchObject({ owedBefore: 160, owedAfter: 100 });
   });
 
-  it("both refuse a manager, a payroll admin and an employee, and change nothing", async () => {
-    for (const [id, role] of [["S_002", "manager"], ["S_006", "payroll_admin"], ["S_003", "employee"]]) {
+  it("both refuse a payroll admin and an employee, and change nothing (a manager: ops/test/manager-corrections.test.ts)", async () => {
+    for (const [id, role] of [["S_006", "payroll_admin"], ["S_003", "employee"]]) {
       const t = await tokenOf(id as string);
-      expect((await call("rpcGetAttendanceDay", [t, "S_003", DAY])).error?.message).toBe(`FORBIDDEN: requires admin, got ${role}`);
-      expect((await call("rpcCorrectAttendance", [t, cleo()])).error?.message).toBe(`FORBIDDEN: requires admin, got ${role}`);
+      expect((await call("rpcGetAttendanceDay", [t, "S_003", DAY])).error?.message).toBe(`FORBIDDEN: requires admin or manager, got ${role}`);
+      expect((await call("rpcCorrectAttendance", [t, cleo()])).error?.message).toBe(`FORBIDDEN: requires admin or manager, got ${role}`);
     }
     expect((await row("A_20260608_S_003")).hours_worked).toBe(8);
     expect(await audits()).toEqual([]);
@@ -200,8 +200,8 @@ describe("who may call: the real router with the merged contract", () => {
   });
 
   it("a role or actorId planted in the input changes nothing: the audit row names the session's person", async () => {
-    const manager = await tokenOf("S_002");
-    expect((await call("rpcCorrectAttendance", [manager, cleo({ role: "admin", actorId: "S_001" })])).error?.message).toBe("FORBIDDEN: requires admin, got manager");
+    const payroll = await tokenOf("S_006");
+    expect((await call("rpcCorrectAttendance", [payroll, cleo({ role: "admin", actorId: "S_001" })])).error?.message).toBe("FORBIDDEN: requires admin or manager, got payroll_admin");
     const admin = await tokenOf("S_001");
     expect((await call("rpcCorrectAttendance", [admin, cleo({ role: "employee", actorId: "S_006" })])).ok).toBe(true);
     const a = await audits();
@@ -211,9 +211,9 @@ describe("who may call: the real router with the merged contract", () => {
   });
 
   it("the handlers check the role themselves too (a defence if the contract file were wrong)", async () => {
-    for (const who of [session("S_002", "manager"), session("S_006", "payroll_admin"), session("S_003", "employee")]) {
-      await expect(rpc(rpcCorrectAttendance, who, [cleo()])).rejects.toThrow(`FORBIDDEN: requires admin, got ${who.role}`);
-      await expect(rpc(rpcGetAttendanceDay, who, ["S_003", DAY])).rejects.toThrow(`FORBIDDEN: requires admin, got ${who.role}`);
+    for (const who of [session("S_006", "payroll_admin"), session("S_003", "employee")]) {
+      await expect(rpc(rpcCorrectAttendance, who, [cleo()])).rejects.toThrow(`FORBIDDEN: requires admin or manager, got ${who.role}`);
+      await expect(rpc(rpcGetAttendanceDay, who, ["S_003", DAY])).rejects.toThrow(`FORBIDDEN: requires admin or manager, got ${who.role}`);
     }
     await expect(rpc(rpcCorrectAttendance, null, [cleo()])).rejects.toThrow("NOT_LOGGED_IN");
     await expect(rpc(rpcGetAttendanceDay, null, ["S_003", DAY])).rejects.toThrow("NOT_LOGGED_IN");
@@ -246,6 +246,8 @@ describe("rpcGetAttendanceDay", () => {
       tillSessions: [{ sessionId: "CST-20260608-S_003", company: "cstore", status: "closed", startTime: "2026-06-08T13:00:00.000Z", endTime: "2026-06-08T21:00:00.000Z" }],
       canCorrect: true,
       blockedBy: null,
+      tillOpen: false,
+      payHidden: false,
     });
   });
 
@@ -263,9 +265,9 @@ describe("rpcGetAttendanceDay", () => {
     expect(await day("S_003", DAY)).toMatchObject({ paid: 60.5, canCorrect: false, blockedBy: "Cannot correct: $60.50 has been paid against this day. Undo the payment first." });
   });
 
-  it("an open till that day: canCorrect false", async () => {
+  it("an open till that day: correctable (its start only: card R4), and tillOpen says so", async () => {
     await owner.query("update ops.till_sessions set status = 'open', end_time = null where session_id = 'CST-20260608-S_003'");
-    expect(await day("S_003", DAY)).toMatchObject({ canCorrect: false, blockedBy: "Close Cleo Marsh's till first." });
+    expect(await day("S_003", DAY)).toMatchObject({ canCorrect: true, blockedBy: null, tillOpen: true });
   });
 
   it("a future day: canCorrect false; an unknown person and an unreadable date are refused", async () => {
@@ -317,18 +319,17 @@ describe("the rules, in order", () => {
     await expect(fix(cleo())).resolves.toMatchObject({ owedAfter: 100 });
   });
 
-  it("5. refused while the day is in progress or the person has an open till that day", async () => {
+  it("5. an end or 'did not work' is refused while the person has an open till that day; a day in progress with none open can be ended (card R4)", async () => {
     await owner.query("update ops.till_sessions set status = 'open', end_time = null where session_id = 'CST-20260608-S_003'");
     await expect(fix(cleo())).rejects.toThrow("Close Cleo Marsh's till first.");
+    await expect(fix(cleo({ status: "cancelled" }))).rejects.toThrow("Close Cleo Marsh's till first.");
     await owner.query("update ops.till_sessions set status = 'closed', end_time = $1 where session_id = 'CST-20260608-S_003'", [at("17:00")]);
     await owner.query("update ops.attendance set status = 'in_progress' where attendance_id = 'A_20260608_S_003'");
-    await expect(fix(cleo())).rejects.toThrow("Close Cleo Marsh's till first.");
-    await owner.query("update ops.attendance set status = 'worked' where attendance_id = 'A_20260608_S_003'");
-    await expect(fix(cleo())).resolves.toMatchObject({ created: false });
+    await expect(fix(cleo())).resolves.toMatchObject({ created: false, record: { status: "worked" } });
   });
 
-  it("6. status is worked or cancelled, nothing else", async () => {
-    for (const bad of ["scheduled", "in_progress", "Worked", "", undefined]) await expect(fix(cleo({ status: bad }))).rejects.toThrow("status must be worked or cancelled.");
+  it("6. status is worked, cancelled or in_progress, nothing else", async () => {
+    for (const bad of ["scheduled", "Worked", "", undefined]) await expect(fix(cleo({ status: bad }))).rejects.toThrow("status must be worked, cancelled or in_progress.");
   });
 
   it("7. scheduled times: blank or HH:MM, both or neither, end after start; blank is stored as NULL", async () => {

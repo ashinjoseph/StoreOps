@@ -2199,3 +2199,43 @@ New: `ops/test/close-for.test.ts`, `ops/test/sales-blank-cash.test.ts`,
 `ops/parity/lotto-day.test.ts`, `tests/suites/ui-dates.js`, `ui-money-format.js`,
 `ui-errors.js`, `ui-close-for.js`. Each was seen failing against deliberate
 mutations of the code it covers.
+
+### One person can work both tills in a day, and a manager can fix shifts (card R4; the owner, Dec 5)
+
+Operations app only; the Apps Script app is unchanged, and every screen inside
+it renders as before ([ADR-0037](docs/adr/0037-a-day-can-reopen-and-a-manager-can-correct-it.md)).
+
+- **A second till the same day opens** (the review's item A7). Maya closes
+  cstore at 13:00 and opens vape at 16:00; she can also open cstore again
+  (`CST-<date>-<staff>-2`). Her day reopens: back in progress, the start kept,
+  one audit row `attendance.reopen`. A day marked *did not work* opens too, in
+  progress from the open. Opening a till is never refused because of the day,
+  its pay or a correction.
+- **A split shift is paid for the hours worked:** the last close counts from
+  the start to the last close, less every stretch over 30 minutes with no till
+  open. Cstore 9:00–13:00 and vape 16:00–20:00 is 8 hours, not 11. With no such
+  gap the hours are exactly what they were.
+- **Pay is never lost or paid twice:** a day paid in part or in full that gains
+  hours is owed only the difference; a day whose hours were corrected by hand
+  keeps them when it reopens, and its notes say what the close added.
+- **A manager can fix an employee's shifts** on the Schedule screen: correct a
+  day (also one in progress: its start while the till is open, its end once
+  the till is closed), add a day worked, **Started at…, still working** for
+  someone covering with no till, and **Give this shift to…** someone else in
+  one step. Never their own day, a manager's or an admin's: *"A manager cannot
+  correct their own day or another manager's: ask an admin."* A manager sees
+  hours, not pay. An earlier day still in progress reads *still open: needs an
+  end time*. A manager can also enter a missed shift for an employee on the
+  Sales screen. Till money corrections stay admin only.
+- The parity run declares the difference once: `SECOND_OPEN_RULE`
+  (`ops/parity/second-open.ts`), applied in 3 of the 1,020 cases.
+
+New: `ops/test/second-till.test.ts`, `ops/test/manager-corrections.test.ts`;
+extended: `tests/suites/ui-schedule-corrections.js`,
+`tests/suites/ui-missed-shifts.js` (Apps Script byte for byte against a frozen
+copy, `tests/suites/_lib/schedule-sales-before-r4.txt`). Changed to the new
+behaviour: the role and open-refusal assertions in
+`ops/test/attendance-corrections.test.ts`, `ops/test/missed-shifts.test.ts`,
+`ops/test/till-sessions.test.ts` and `tests/suites/ui-no-rate.js`. Written
+first and seen failing on the previous code, and against twelve deliberate
+mutations.
