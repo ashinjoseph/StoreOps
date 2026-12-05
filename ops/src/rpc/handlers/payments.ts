@@ -9,11 +9,19 @@ import * as payments from "../../modules/payments";
 import type { OwedSummary, PaymentDeps, PaymentRecord } from "../../modules/payments";
 import * as staff from "../../modules/staff";
 import type { Session } from "../../auth/types";
+import { viewerCanSeePay } from "../../auth/roles";
 import type { RpcContext, RpcHandler } from "../types";
 
 function who(ctx: RpcContext): Session {
   if (ctx.session === null) throw new Error("NOT_LOGGED_IN");
   return ctx.session;
+}
+
+/** Everyone's pay: an admin or payroll admin (viewerCanSeePay). The contract says so too; checked here in case it is ever wrong. */
+function payViewer(ctx: RpcContext): Session {
+  const session = who(ctx);
+  if (!viewerCanSeePay(session)) throw new Error(`FORBIDDEN: requires admin or payroll_admin, got ${session.role}`);
+  return session;
 }
 
 /**
@@ -39,7 +47,7 @@ function noRateFields(o: Partial<OwedSummary>): { noRateDayCount?: number; noRat
 
 /** Admin or payroll admin: every active person and what they are owed. Five queries for everyone. */
 export const rpcGetPayrollOverview: RpcHandler = async (ctx) => {
-  who(ctx);
+  payViewer(ctx);
   const people = await staff.getActive(ctx.db);
   const ids = people.map((s) => s.staffId);
   const owed = await payments.getOwedSummaries(ctx.db, ids);
@@ -65,7 +73,7 @@ export const rpcGetPayrollOverview: RpcHandler = async (ctx) => {
 
 /** Admin or payroll admin: what one person is owed. */
 export const rpcGetOwedSummary: RpcHandler = async (ctx, staffId) => {
-  who(ctx);
+  payViewer(ctx);
   const result = await payments.getOwedSummary(ctx.db, staffId);
   return {
     staffId: result.staffId || staffId,
@@ -170,9 +178,10 @@ export const rpcUndoPayment: RpcHandler = async (ctx, paymentId, reason) => {
 };
 
 /**
- * Anyone signed in. An employee sees only their own payments (by the session, whatever is passed);
- * a manager, payroll admin or admin sees everyone's. `limit` is `Number(limit) || 25`, then
- * JavaScript's slice (a negative limit drops that many of the oldest).
+ * Anyone signed in. An admin or payroll admin sees everyone's payments; everyone else (a manager, an
+ * employee) only their own, by the session, whatever is passed (viewerCanSeePay, card R2: the old app
+ * showed a manager everyone's). `limit` is `Number(limit) || 25`, then JavaScript's slice (a negative
+ * limit drops that many of the oldest).
  */
 export const rpcGetPaymentHistory: RpcHandler = async (ctx, limitArg) => {
   const session = who(ctx);
@@ -180,7 +189,7 @@ export const rpcGetPaymentHistory: RpcHandler = async (ctx, limitArg) => {
 
   let list: PaymentRecord[];
   let nameOf: (p: PaymentRecord) => string;
-  if (session.role === "employee") {
+  if (!viewerCanSeePay(session)) {
     list = (await payments.getPaymentsForStaff(ctx.db, session.staffId)).slice(0, limit);
     nameOf = () => session.name;
   } else {

@@ -163,6 +163,10 @@ with an open till.
 
 ## History
 
+- **Dec 2026 (card R2, review A12):** in the Operations app the message's
+  *Sales dashboard* line is sent only while `public_report_url` carries this
+  app's current report secret; the imported old address sends no link
+  ([ADR-0035](../adr/0035-the-report-pages-need-a-secret-in-the-link.md)).
 - **Nov 2026 (P4-12d):** today's panel showed an unmeasured till's *Total sales* as
   a red difference against zero ("$3743.68 / $1397.84 (+$2345.84)": the cash
   sales plus nothing as the expected figure). It now reads "reported, not

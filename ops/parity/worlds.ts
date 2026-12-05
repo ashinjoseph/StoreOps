@@ -29,6 +29,7 @@ import type { RpcHandlers } from "../src/rpc/types";
 import { createTestDb, superuserUrl, TEST_PASSWORDS } from "../test/helpers/db";
 import { loadFixture } from "../test/helpers/fixture";
 import type { DirectFn } from "./case";
+import { PARITY_REPORT_SECRET, withReportKey } from "./deliberate";
 import { CASE_START_AT, FIXTURE_BOOT_AT, FrozenClock } from "./clock";
 import type { Outbound, Secret } from "./http";
 import { guardedFetch } from "./network";
@@ -224,6 +225,29 @@ async function applySettings(old: OldWorld, dbName: string, settings: Readonly<R
   }
 }
 
+/** Pairs the report link was given to (REPORT_LINK_RULE), for the report. */
+export const reportKeyPairs: number[] = [];
+
+/**
+ * REPORT_LINK_RULE (deliberate.ts), the one place it is applied: the new side holds the fictional report
+ * secret, and public_report_url carries `k=<it>` on both sides (a blank stays blank). After the template is
+ * chosen and any case settings, before anything is fingerprinted.
+ */
+async function giveReportKey(old: OldWorld, dbName: string): Promise<void> {
+  const url = old.configValue("public_report_url") ?? "";
+  const keyed = withReportKey(url);
+  if (keyed !== url) old.setConfig("public_report_url", keyed);
+  const db = await connect(urlFor(dbName));
+  try {
+    const put = "insert into ops.config (key, value, description) values ($1, $2, 'parity: REPORT_LINK_RULE') on conflict (key) do update set value = excluded.value";
+    await db.query(put, ["public_report_secret", PARITY_REPORT_SECRET]);
+    if (keyed !== url) await db.query(put, ["public_report_url", keyed]);
+  } finally {
+    await db.close();
+  }
+  reportKeyPairs.push(keyed !== url ? 1 : 0);
+}
+
 // ── A pair ─────────────────────────────────────────────────
 
 /** Milliseconds each fresh pair took to make, for the report. */
@@ -249,6 +273,8 @@ export async function createWorlds(options: WorldOptions = {}): Promise<Worlds> 
   // After the template is chosen (a setting must not change which template a pair copies) and
   // before anything is fingerprinted by a case, so a setting is part of the pair, not a change a case made.
   if (options.settings) await applySettings(old, dbName, options.settings);
+  // REPORT_LINK_RULE (deliberate.ts): the report link carries the new app's secret, on both sides.
+  await giveReportKey(old, dbName);
   pairTimings.push(performance.now() - started);
 
   const newTokens = new Map<string, string>();

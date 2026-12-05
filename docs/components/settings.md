@@ -91,7 +91,8 @@ roles `["admin"]`. The handlers check the role again themselves.
 | `till_enabled` | boolean | false | anything but true/false | the switch of the [till link](till-link.md); off until the address and key are set |
 | `till_api_url` | text | blank | not one of the till's own addresses (`isTillUrl`: https, no user name, port or query, an exact host of the contract's `servers`, under `/ops/v1`) | the till's key is only ever sent there |
 | `till_key_expires_on` | text | blank | not a real date `yyyy-mm-dd` | recorded by the admin when the key is installed; from 14 days before it (and after) a warning shows above the *Till* group and on the Staff screen ([till link](till-link.md)) |
-| `public_report_url` | text | blank | not an `https:` address | the reconcile message links to it |
+| `public_report_url` | text | blank | not an `https:` address; an address carrying a `k=` (card R2) | the reconcile message links to it, **only while it carries this app's current report secret**; in the Operations app it is set by **Make a new report link** and listed with its key hidden (`k=•••`) ([public reports](public-reports.md)) |
+| `public_report_secret` | stored secret (card R2) | none | always: it is never typed | the report pages' key, made by **Make a new report link**; never listed, shown or returned (`reportLink` says only *set* / *not set*); Operations only (`OPS_ONLY_KEYS`) |
 | `commission_run_day` (0 to 6), `commission_run_hour` (0 to 23) | number | 1, 9 | outside the range | **they do not move the weekly run**: its time is fixed in the app's configuration (card P3-10b); the screen says so |
 | `commission_run_paused` | boolean | false | anything but true/false | **pauses the weekly run** (card P4-13): when true, the Monday morning run does nothing except write one audit row, `commissions.run_skipped`; no bonuses are proposed. It stops that run only: **Run engine** on the Commissions screen still works. In the Sheet an admin paused the run by removing the trigger; here the schedule is part of the app. See [commissions](commissions.md) |
 | `assistants_enabled` | boolean | false | anything but true/false | opens the door for AI assistants ([assistants](assistants.md)); off, `/mcp` answers nothing |
@@ -118,6 +119,19 @@ letting "default: No" stand for something the app does not do.
   credential (ending `_token`, `_key`, `_secret`, or containing `password`) is
   refused and hidden even when it is not in the registry. See the config
   registry (`ops/src/lib/config-keys.ts`).
+- **The report pages' secret is never shown either** (card R2,
+  [ADR-0035](../adr/0035-the-report-pages-need-a-secret-in-the-link.md)). It is
+  the one secret the app makes and keeps in the table (kind `stored` in the
+  registry, read only by `Config.storedSecret`): the list leaves it out and
+  answers `reportLink: { secretSet, inMessages, warning }`; `public_report_url`
+  is listed and audited with its `k` hidden; neither can be typed. **Make a
+  new report link** (`rpcMakeReportLink`, admin only, a confirm step) is the
+  one call that answers the two full links, once. Under *Public report* the
+  screen says whether the key is set and whether messages carry the link, and
+  warns *The report link in messages is not set for this app: press Make a new
+  report link.* The nightly copy holds the `config` table as it is, the key
+  included, so a restore keeps the links working; no call returns the copy's
+  contents (see ADR-0035).
 - **Only an admin.** Role and identity come from the session; an `actorId` or
   `role` in the input is ignored.
 - **Blank is not zero** ([ADR-0004](../adr/0004-blank-is-not-zero.md)). Blank
@@ -136,7 +150,8 @@ letting "default: No" stand for something the app does not do.
 | What | Where |
 |---|---|
 | Module | `ops/src/modules/settings.ts`: `list`, `update` |
-| RPCs | `ops/src/rpc/handlers/settings.ts`: `rpcGetSettings`, `rpcUpdateSetting`; listed in `ops/contracts/rpc-ops.json` |
+| RPCs | `ops/src/rpc/handlers/settings.ts`: `rpcGetSettings`, `rpcUpdateSetting`, `rpcMakeReportLink` (card R2); listed in `ops/contracts/rpc-ops.json` |
+| The report link | `ops/src/modules/report-link.ts` (card R2) |
 | Registry of keys | `ops/src/lib/config-keys.ts` (not changed by this screen) |
 | The till's address rule | `ops/src/till/address.ts` (`tillBaseUrl`) |
 | UI | `src/Index.html`: `loadSettingsTab`, `renderSettingsTab`, `openSettingSheet`; the `settings` entry of `MORE_ITEMS` (`opsOnly`) |
@@ -146,9 +161,16 @@ letting "default: No" stand for something the app does not do.
 | Suite | Holds down |
 |---|---|
 | `ops/test/settings.test.ts` | who may call (admin only, through the real router and the merged contract), the list (every registry setting once, unknown rows, secrets by name only and never a value), each validation rule, blank storing `NULL`, a zero staying zero, the app behaving differently after a save, the audit row (masked numbers, none for no change), refusals writing nothing, two edits at once, no `delete` for the app role |
+| `ops/test/review-r2.test.ts` | card R2: **Make a new report link** for an admin only, for the request's own address; the list, a refused change and the audit rows never holding the secret; `reportLink` before and after; a key never typed |
+| `tests/suites/ui-review-r2.js` | card R2: the warning under *Public report*, the key set / not set, the button for an admin only, the confirm step, the two links shown once with Copy |
 | `tests/suites/ops-ui-build.js` | the entry is `opsOnly` and admin only, hidden in Apps Script and shown in the Operations app, a loader exists, the two calls are named only by the screen's own functions, the screen is escaped, and the built page keeps it |
 
 ## History
+
+- **Dec 2026 (card R2, review A4 with A12):** **Make a new report link**
+  (`rpcMakeReportLink`), the report pages' stored secret, `reportLink` in the
+  list, `public_report_url` shown and audited with its key hidden
+  ([ADR-0035](../adr/0035-the-report-pages-need-a-secret-in-the-link.md)).
 
 - **Nov 2026 (card P4-09):** the Settings screen, `rpcGetSettings` and
   `rpcUpdateSetting`: the first screen and calls only the Operations app has

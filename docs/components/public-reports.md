@@ -62,6 +62,37 @@ Reads `sales`, `validation_results`, `till_sessions`, `cash_handovers`,
 - **One failing section never takes the page down,** and an anonymous reader
   never sees a stack trace.
 - **The app and the page agree** on every figure and sign (`parity`).
+- **In the Operations app the link carries a secret** (card R2, review A4 with
+  A12; [ADR-0035](../adr/0035-the-report-pages-need-a-secret-in-the-link.md)).
+  The old app's address is long and unguessable; the new one is not, so
+  `/?v=recon` and `/?v=sales` answer only a request whose `k` is the app's
+  report secret (`public_report_secret`: 32 random bytes, base64url, kept in
+  the config table and never listed, typed or returned by a settings call),
+  compared in constant time (`sameSecret`). No `k`, a wrong one, an old one,
+  or no secret set: the same closed page, status 404, the same headers, no
+  script, no data, no business name: *This report link is not valid any more.
+  Ask the owner for the new one.* With no secret set the pages are closed.
+- **One button makes the link:** an admin's **Make a new report link** on
+  Settings (a confirm step: the old link stops working at once) makes a new
+  secret and sets `public_report_url` to this app's own address
+  (`<origin>/?v=sales&k=<secret>`). The two full links are shown to the admin
+  once, with a Copy button each. Audited (`config.report_link`: who, when,
+  the link with its key hidden; never the secret).
+- **A message carries the link only while it is this app's** (review A12):
+  while `public_report_url` does not carry the current secret (an imported
+  old address, a typed address, a link made before the last press), the close
+  and reconcile messages leave the line out rather than send a dead or
+  foreign link, and Settings says *The report link in messages is not set for
+  this app: press Make a new report link.* The link is only ever a line of the
+  plain text (and of the generic template's one parameter), never a template
+  parameter of its own, so no template's parameter count changes
+  ([ADR-0007](../adr/0007-message-shape-follows-the-template.md)). The approved
+  close templates' static **View sales dashboard** button is part of the
+  template, not the send: it points wherever it was approved to point (the old
+  app) until the template is approved again.
+- **The window** is clamped as before: recon 1 to 31 days (default 7), sales 1
+  to 365 (default 60). A year of takings on a link that travels in a chat is a
+  question for the owner (see ADR-0035); the secret is what protects it now.
 
 ## Code map
 
@@ -83,8 +114,17 @@ Reads `sales`, `validation_results`, `till_sessions`, `cash_handovers`,
 | `parity` | the app and the page render one payload the same way |
 | `template-guard` | the unescaping scriptlet, and no scriptlet syntax inside comments |
 | `reconcile` | the real reconcile rows through the real report: blank stays blank |
+| `ops/test/public-pages.test.ts` | the Operations app's route, headers, read-only build and fallback, with the report secret in the link |
+| `ops/test/review-r2.test.ts` | card R2 through the Worker's own fetch: closed by default; no `k`, a wrong `k`, a `k` one character short or long, and the old `k` after a new link are the closed page (404, the same headers, no data); both new links open; only an admin makes a link, for the request's own address; 32 random bytes; the settings list, a settings change, the audit log view and the audit rows never hold the secret; `k` compared only by `sameSecret` |
+| `ops/test/reconcile.test.ts` | the message's link: the old address as imported, a wrong key, an old key or no secret send no link and nothing false; the button's link is carried as made |
+| `ui-review-r2` | Settings: the warning, the key set / not set, the button for an admin only, the confirm step, the two links shown once with Copy, escaped |
 
 ## History
+
+- **Dec 2026 (card R2, review A4 with A12):** in the Operations app the two
+  pages answer only a link with the report secret; an admin makes it with
+  **Make a new report link**, and a message carries a report link only while it
+  is this app's ([ADR-0035](../adr/0035-the-report-pages-need-a-secret-in-the-link.md)).
 
 - **Oct 2026:** inlined data escapes `<`; unmeasured card figures are no
   longer published as a $0 measurement.

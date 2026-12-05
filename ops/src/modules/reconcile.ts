@@ -48,6 +48,7 @@ import { formatMoney, roundMoney } from "../lib/money";
 import * as cashHandling from "./cash-handling";
 import * as clover from "./clover";
 import * as notifier from "./notifier";
+import * as reportLink from "./report-link";
 import * as sales from "./sales";
 import * as staff from "./staff";
 import * as tillSessions from "./till-sessions";
@@ -832,10 +833,17 @@ export function formatMessage(config: Config, dateObj: Date, merchants: readonly
   return lines.join("\n").trim();
 }
 
-/** The public SALES report link (`?v=sales` appended), or '' when not configured. (reportUrl_) */
+/**
+ * The public SALES report link (`?v=sales` appended), or '' when not configured. (reportUrl_)
+ * Card R2 (review A12, ADR-0035): '' also while public_report_url does not carry this app's current report
+ * secret (report-link.ts messageLinkOk), e.g. the old app's address as imported: the message then leaves the
+ * link out rather than send one that is dead or another app's. A link made by "Make a new report link"
+ * already says `v=sales`, so nothing is appended to it.
+ */
 export function reportUrl(config: Config): string {
   const base = (config.value("public_report_url", "") || "").toString().trim();
-  if (!base) return "";
+  if (!base || !reportLink.messageLinkOk(config)) return "";
+  if (/[?&]v=/.test(base)) return base;
   return base + (base.indexOf("?") === -1 ? "?v=sales" : "&v=sales");
 }
 

@@ -95,6 +95,10 @@ On the Settings screen, as an admin:
 
 - check every setting that came over from the Sheet;
 - press **Make a copy now** and see "Last copy: …" turn green;
+- press **Make a new report link** (Public report): the report pages stay
+  closed until you do, and the close message carries no report link (the one
+  imported from the Sheet points at the old app). Copy the two links it shows
+  you once, and open each: they should show the report and the sales page;
 - leave **the till link** and **the assistants' door** switched off until
   each has been tried on purpose;
 - check that **`receipt_archive_after_days`** (Other) is the same number of days as the

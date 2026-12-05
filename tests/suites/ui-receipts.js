@@ -102,7 +102,7 @@ const SCREEN = ['receiptSizeText_', 'receiptBusinessLabel_', 'receiptWhen_', 're
   'receiptDraftHeadHTML_', 'receiptDraftPaid_', 'receiptUnitPrice_', 'receiptDraftHTML_', 'receiptDraftInput_', 'receiptDraftLineHTML_', 'openReceiptDraftEntry_',
   'receiptBusinessName_', 'receiptFailedHTML_', 'receiptLineValues_', 'receiptReviewLinesHTML_', 'receiptReviewOtherHTML_', 'receiptReviewInput_', 'receiptReviewKeep_', 'receiptReviewHTML_',
   'receiptMonthYear_', 'receiptArchiveWords_', 'receiptArchiveTileHTML_', 'receiptArchiveWire_', 'receiptReviewArchived_', 'loadReceiptReviewOriginal_',
-  'openReceiptReview_', 'showReceiptReviewOriginal_', 'drawReceiptReview_', 'closeReceiptReview_', 'wireReceiptReview_', 'wireReceiptReviewRows_', 'saveReceiptReview_', 'openReceiptConfirmSheet_',
+  'openReceiptReview_', 'showReceiptReviewOriginal_', 'drawReceiptReview_', 'closeReceiptReview_', 'wireReceiptReview_', 'wireReceiptReviewRows_', 'saveReceiptReview_', 'openReceiptConfirmSheet_', 'openReceiptCopySheet_',
   'loadReceiptBooks_', 'receiptBooksHTML_', 'wireReceiptBooks_', 'receiptChangesHTML_', 'openReceiptOnBooks_', 'openReceiptVoidSheet_',
   'receiptEmailLines_', 'receiptPrintNotice_', 'receiptEmailRowHTML_', 'receiptEmailMoreHTML_', 'receiptEmailsHTML_', 'wireReceiptEmails_', 'receiptEmailCanSettle_', 'receiptEmailStepHTML_', 'openReceiptEmailDoneSheet_', 'settleReceiptEmail_',
   'receiptForeign_', 'receiptAmount_', 'receiptFactsHTML_', 'wireReceiptFacts_', 'receiptChargeFieldsHTML_', 'receiptFactsInput_', 'receiptBooksMark_', 'openReceiptCadSheet_',

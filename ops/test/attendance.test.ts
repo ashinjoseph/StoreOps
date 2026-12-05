@@ -205,7 +205,7 @@ describe("rpcScheduleShift", () => {
       actualStart: null,
       actualEnd: null,
       hoursWorked: 0,
-      rateAtAttendance: 0,
+      // card R2: a manager is not sent another person's rate (viewerCanSeePay); the row still holds 0 (below).
       status: "scheduled",
       notes: "",
       createdBy: "S_002",

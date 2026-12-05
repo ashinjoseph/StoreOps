@@ -480,6 +480,12 @@ describe("for every person with a rate (or a real 0), every answer and row is ex
     const out = process.env["NO_RATE_PIN_OUT"];
     if (out) writeFileSync(out, JSON.stringify(now, null, 1) + "\n");
     const pinned = JSON.parse(readFileSync(new URL("./fixtures/no-rate/pre-change.json", import.meta.url), "utf8"));
+    // Card R2 (review A3): a manager is no longer sent another person's rate (viewerCanSeePay). The two calls
+    // made here as a manager lose exactly that one field; everything else stays pinned.
+    for (const k of ["adjust", "schedule"]) {
+      expect(pinned[k], k).toHaveProperty("rateAtAttendance");
+      delete pinned[k].rateAtAttendance;
+    }
     for (const key of Object.keys(pinned)) expect([key, now[key]]).toEqual([key, pinned[key]]);
     expect(Object.keys(now).sort()).toEqual(Object.keys(pinned).sort());
   });

@@ -487,12 +487,14 @@ describe("the RPCs", () => {
     expect((await rpc(rpcGetMyOwedSummary, MANAGER, [])).totalOwed).toBe(120);
   });
 
-  it("rpcGetPaymentHistory: an employee sees only their own payments, whatever they pass; a manager sees everyone's; the limit is the old one", async () => {
+  it("rpcGetPaymentHistory: an employee and (card R2) a manager see only their own payments, whatever they pass; an admin sees everyone's; the limit is the old one", async () => {
     await inTx((tx) => payments.payShifts(tx, { staffId: "S_005", amount: 10, actorId: "S_001" }, deps()));
     await inTx((tx) => payments.payShifts(tx, { staffId: "S_003", amount: 10, actorId: "S_001" }, deps(LATER)));
     const eli = session("S_005", "employee", "Eli Stone");
     expect((await rpc(rpcGetPaymentHistory, eli, [25, "S_003"])).map((p: any) => [p.staffId, p.staffName])).toEqual([["S_005", "Eli Stone"]]);
-    const all = await rpc(rpcGetPaymentHistory, MANAGER, []);
+    // Card R2 (review A3): a manager is sent only their own (none here); the old app sent them everyone's.
+    expect(await rpc(rpcGetPaymentHistory, MANAGER, [25, "S_003"])).toEqual([]);
+    const all = await rpc(rpcGetPaymentHistory, ADMIN, []);
     expect(all.map((p: any) => p.staffId)).toEqual(["S_003", "S_005", "S_003"]);
     expect(all[0]).toMatchObject({ paidOn: "2026-06-10T15:05:00.000Z", totalAmount: 10, method: "cash", recordedBy: "S_001", notes: "", staffName: "Cleo Marsh" });
     expect(all[2]).toMatchObject({ paymentId: "P_20260520_120000_aaa", paidOn: "2026-05-20T16:00:00.000Z", items: [{ itemId: "IT_old", paymentId: "P_20260520_120000_aaa", itemType: "bonus", refId: "B_PAID", amount: 20, notes: "" }] });

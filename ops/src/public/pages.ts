@@ -4,8 +4,11 @@
 // These are the only pages of the app anyone on the internet can open with no sign-in, so:
 //   - No session, no RPC (ADR-0003). The payload is built here and inlined into the template; the
 //     page's script makes no call (and its content security policy allows none).
-//   - Nothing is read from the request but its method and its URL's `v` and `days`: no cookie, no
+//   - Nothing is read from the request but its method and its URL's `v`, `days` and `k`: no cookie, no
 //     token, no header, no body, no other query parameter.
+//   - Card R2 (ADR-0035): the page answers only when `k` is the app's report secret (compared in constant
+//     time, report-link.ts sameSecret). No `k`, a wrong or old one, or no secret set: the closed page
+//     (CLOSED_HTML), status 404, the same headers, no data, no business name, no script.
 //   - Read only: one connection, one READ ONLY transaction around the whole build, the connection
 //     always closed. A write attempted inside the build is refused by the database.
 //   - `days` is coerced, then clamped, exactly as before: recon 1-31 (default 7), sales 1-365
@@ -22,6 +25,7 @@
 import type { Db } from "../db/client";
 import { loadConfig } from "../lib/config";
 import { build, buildSales, type PublicDeps as ReportDeps } from "../modules/public-report";
+import * as reportLink from "../modules/report-link";
 import { inlineJson } from "./inline";
 import { PUBLIC_TEMPLATES, type PublicTemplate } from "./templates.generated";
 
@@ -154,13 +158,22 @@ export async function handlePublic(request: Request, _env: unknown, deps: Public
   if (view === null) throw new Error("handlePublic: not a public page request");
   const days = parseDays(view, url.searchParams.get("days"));
   const builder = deps.build?.[view] ?? BUILDERS[view];
+  // Card R2 (ADR-0035): the link must carry the app's report secret as `k`. No `k` at all: closed, with no
+  // database read. Otherwise it is compared (reportLink.sameSecret, constant time) inside the read, before
+  // anything is built; a wrong or old `k`, or no secret set, is the same closed page.
+  const given = url.searchParams.get("k");
+  if (given === null || given === "") return closedPage(method);
 
   let payload: unknown;
   let status = 200;
   try {
     const conn = await deps.openDb();
     try {
-      payload = await withReadOnlyTransaction(conn, async (tx) => builder(tx, days, { config: await loadConfig(tx), now: deps.now() }));
+      payload = await withReadOnlyTransaction(conn, async (tx) => {
+        const config = await loadConfig(tx);
+        if (!reportLink.sameSecret(given, reportLink.currentSecret(config))) return CLOSED;
+        return builder(tx, days, { config, now: deps.now() });
+      });
     } finally {
       await conn.close().catch(() => undefined);
     }
@@ -169,17 +182,33 @@ export async function handlePublic(request: Request, _env: unknown, deps: Public
     payload = fallbackPayload(view, days);
     status = 503;
   }
+  if (payload === CLOSED) return closedPage(method);
 
   const html = renderPublicPage(view, PUBLIC_TEMPLATES[view], payload);
   const csp = publicCsp(await scriptHash(html));
-  const response = new Response(method === "HEAD" ? null : html, {
-    status,
-    headers: {
-      "content-type": "text/html; charset=utf-8",
-      "cache-control": "no-store",
-      "x-robots-tag": "noindex, nofollow",
-      "referrer-policy": "no-referrer",
-    },
-  });
+  const response = new Response(method === "HEAD" ? null : html, { status, headers: pageHeaders() });
   return { response, csp };
+}
+
+/** The headers both pages, open or closed, are served with. */
+const pageHeaders = (): Record<string, string> => ({
+  "content-type": "text/html; charset=utf-8",
+  "cache-control": "no-store",
+  "x-robots-tag": "noindex, nofollow",
+  "referrer-policy": "no-referrer",
+});
+
+/** What a report link with no valid `k` gets (card R2): the same words whatever was wrong. */
+export const CLOSED_WORDS = "This report link is not valid any more. Ask the owner for the new one.";
+const CLOSED = Symbol("closed");
+/** The closed page: no script, no data, no business name; nothing says whether a secret exists. */
+export const CLOSED_HTML =
+  '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+  "<title>Report link not valid</title><style>body{font:16px/1.5 system-ui,sans-serif;margin:0;padding:32px 16px;color:#1a2540;background:#f6f7f9}p{max-width:32em;margin:0 auto}</style>" +
+  `</head><body><p>${CLOSED_WORDS}</p></body></html>`;
+/** No script at all on the closed page. */
+export const CLOSED_CSP = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+function closedPage(method: string): { response: Response; csp: string } {
+  return { response: new Response(method === "HEAD" ? null : CLOSED_HTML, { status: 404, headers: pageHeaders() }), csp: CLOSED_CSP };
 }

@@ -6,7 +6,8 @@ import { OUTBOUND_RULE, SECRETS_RULE } from "./http";
 import { SIGNED_OUT_RULE, type CaseResult } from "./run";
 import { EXPIRED_SESSIONS_RULE, NEW_ONLY_COLUMNS, VOIDED_PAYMENTS_RULE } from "./writes";
 import { SHEET_ROW_RULE } from "./old-world";
-import { pairTimings } from "./worlds";
+import { pairTimings, reportKeyPairs } from "./worlds";
+import { DELIBERATE_RULES } from "./deliberate";
 
 /** Every call of a case with both sides' (normalised) answers: PARITY_VERBOSE=1. */
 export function formatCalls(r: CaseResult): string {
@@ -64,6 +65,18 @@ export function formatSummary(results: readonly CaseResult[]): string {
   lines.push(`dropped, by rule (ops/parity/old-world.ts SHEET_ROW_RULE): ${SHEET_ROW_RULE}`);
   lines.push(`${DAY_ONLY_RULE} (ops/parity/day-only.ts DAY_ONLY_RULE):`, ...DAY_ONLY_KEYS.map((k) => `  ${k.key} — ${k.reason}`));
   lines.push(`never a pass, by rule (ops/parity/run.ts SIGNED_OUT_RULE): ${SIGNED_OUT_RULE}`);
+  // Card R2's deliberate differences (deliberate.ts): each rule, how often it applied, and where.
+  const applied = results.flatMap((r) => r.deliberate.map((d) => ({ title: r.title, d })));
+  lines.push(`deliberate differences, by rule (ops/parity/deliberate.ts; card R2): ${DELIBERATE_RULES.length} rules`);
+  for (const rule of DELIBERATE_RULES) {
+    if (rule.name === "REPORT_LINK_RULE") {
+      lines.push(`  ${rule.name} (applied to ${reportKeyPairs.filter((x) => x === 1).length} of ${reportKeyPairs.length} pairs): ${rule.text}`);
+      continue;
+    }
+    const mine = applied.filter((a) => a.d.startsWith(rule.name + " "));
+    lines.push(`  ${rule.name} (applied to ${mine.length} step(s) in ${new Set(mine.map((a) => a.title)).size} case(s)): ${rule.text}`);
+    for (const a of mine) lines.push(`    ${a.title}: ${a.d.slice(rule.name.length + 1)}`);
+  }
   lines.push("normalised, by rule (ops/parity/compare.ts): session tokens; ids generated during a case (prefix and stamp kept, random part numbered)");
   lines.push(`outbound HTTP, by rule (ops/parity/http.ts): ${OUTBOUND_RULE.replace(/^outbound HTTP: /, "")}`);
   lines.push(`secrets, by rule (ops/parity/http.ts): ${SECRETS_RULE.replace(/^secrets are /, "")}`);

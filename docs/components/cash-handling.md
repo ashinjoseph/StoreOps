@@ -68,6 +68,30 @@ first).
   its allocations.
 - **`recorded_by` is permanent and shown on screen.** That replaces a
   two-party confirmation: the ledger says who claimed the money moved.
+- **Nobody hands cash to themselves** (Operations app, card R2, review A2).
+  A handover whose receiver is its giver is refused, whoever records it:
+  *You cannot hand cash to yourself: choose who is taking it.* It is checked
+  after the old refusals (more than is held, a part with no reason, who may
+  record it) and before anything is written. The cash manager handing over
+  their own cash with no receiver named would default to themselves, so it is
+  refused too. Handing to **any other active person** stays allowed; so does
+  an inactive receiver (the old rule, unchanged). The handover sheet's
+  **Handed to** list offers every active person but the giver; the cash
+  manager is chosen unless they are the giver, and then Record stays off
+  until someone is chosen. The old app (`src/CashHandling.gs`) still allows
+  it; the parity harness declares the difference (`SELF_HANDOVER_RULE`).
+- **Old rows with giver = receiver are left alone.** An imported database may
+  hold some (the old app allowed them). They read as they always did: their
+  items count as settled, so that cash is shown **in nobody's hands** (the
+  giver's balance drops, and the receiver's never rises, since a balance is
+  only what left a person's own drawers). To find them: the ledger
+  (*All handovers*) shows such a row with the same name on both sides. Voiding
+  it (cash manager or admin) puts the cash back on the giver's balance.
+- **Not checked, by decision so far** (reported, not changed, by card R2): a
+  handover may be received by an inactive person; and nothing stops the
+  person who voids a handover from being one of its parties (the cash manager
+  can void a handover made to them, or one of their own). Every void is
+  audited with who did it.
 
 ## Code map
 
@@ -84,8 +108,15 @@ first).
 | `cash-handling` | balance is what left the drawer; settlement oldest-first across every till; can't exceed what's held; preview and write agree; voiding returns the cash; missing tables degrade instead of throwing |
 | `rpc-guards` | a cashier hands over only their own cash; the cash manager may record for anyone; voiding is cash manager or admin only; another person's balance is privileged |
 | `public-report` | the 7-day report's cash section: who holds what, this week's handovers |
+| `ops/test/cash-handling.test.ts` | the Operations app's module and RPCs; card R2: a handover to oneself refused after the old refusals, whoever records it, nothing written |
+| `ops/test/review-r2.test.ts` | card R2 through the real router: a cashier, the cash manager (defaulting to themselves) and an admin on someone's behalf refused; any other person allowed; an old giver = receiver row read as before, and voidable |
+| `ui-review-r2` | the handover sheet's **Handed to** list: never the giver, the cash manager chosen unless they are the giver, Record off until someone is chosen, the call names the receiver |
 
 ## History
 
 - **Batch 8:** cash handling, "the other half of the drawer". Takings are
   tracked past the close for the first time.
+- **Card R2 (Dec 2026, review A2):** in the Operations app nobody hands cash
+  to themselves (before, the giver's balance dropped to $0 and nobody was
+  shown holding it). The handover sheet gained a **Handed to** list. Old rows
+  with giver = receiver are read as before and can be voided.

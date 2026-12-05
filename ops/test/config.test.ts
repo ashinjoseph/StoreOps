@@ -106,6 +106,10 @@ describe("registry honesty against src/Setup.gs", () => {
     for (const [key, spec] of Object.entries(CONFIG_KEYS)) {
       if (spec.kind === "secret") {
         expect(NAMING_RULE.test(key) || SECRET_BY_DESCRIPTION.includes(key), `${key} is marked secret without reason`).toBe(true);
+      } else if (spec.kind === "stored") {
+        // Card R2: a secret the app keeps in the table follows the naming rule too, so every rule that hides
+        // credential-shaped keys (settings, import, cutover) hides it as well.
+        expect(NAMING_RULE.test(key), `${key} is a stored secret not named like one`).toBe(true);
       } else {
         expect(NAMING_RULE.test(key), `${key} matches the secret naming rule but is a setting`).toBe(false);
         expect(SECRET_BY_DESCRIPTION.includes(key)).toBe(false);

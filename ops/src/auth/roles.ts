@@ -10,3 +10,15 @@ export function requireRole(session: Session | null | undefined, allowed: string
     throw new Error(`${FORBIDDEN_PREFIX}: requires ${roles.join(" or ")}, got ${session.role}`);
   }
 }
+
+/** The roles that see everyone's pay (card R2, review A3). */
+export const PAY_VIEWER_ROLES: readonly string[] = ["admin", "payroll_admin"];
+
+/**
+ * Card R2 (review A3): the one rule for every answer that carries pay (a rate, an amount owed, a payment).
+ * True: the caller may see everyone's (an admin or a payroll admin). False: only their own (a manager, an
+ * employee, or no session at all). Every place that answers pay asks this, and nothing else.
+ */
+export function viewerCanSeePay(session: Pick<Session, "role"> | null | undefined): boolean {
+  return !!session && PAY_VIEWER_ROLES.includes(session.role);
+}

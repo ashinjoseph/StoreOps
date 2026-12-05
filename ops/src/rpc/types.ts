@@ -22,6 +22,8 @@ export interface RpcContext {
   fetch: typeof fetch;
   /** The instant the call started. Use this, never `new Date()`, so tests and the parity harness can pin it. */
   now: Date;
+  /** The origin the call was made to (`https://host`), from the request's URL; set by the router. Card R2: the report link is made for it. */
+  origin?: string;
 }
 
 /**

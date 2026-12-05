@@ -142,6 +142,12 @@ npm --prefix ops run dev
 Open the address it prints and sign in with your own name and PIN. You are
 looking at your real records in the new app, on your own computer.
 
+**After the first sign-in, press Make a new report link** (Settings, Public
+report, as an admin). The two report pages (`?v=recon`, `?v=sales`) answer only
+the link it makes, and until then the close message carries no report link: the
+`public_report_url` that came over from the Sheet points at the old app. The
+links are shown once; copy them. Pressing it again stops the old link at once.
+
 ## 7. Use it as staging (the owner's choice, Nov 26)
 
 The same local setup is the staging environment for now: the app and the

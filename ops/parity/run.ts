@@ -13,6 +13,7 @@ import type { RpcHandler, RpcHandlers } from "../src/rpc/types";
 import { callersOf, resolveRefs, type ColumnExemption, type ParityCase, type ResultExemption, type Side } from "./case";
 import { MAX_DIFFS, Normaliser, diffOutcomes, pathMatcher, type Diff } from "./compare";
 import { dayOnly } from "./day-only";
+import { isSelfHandover, payView, selfHandoverRefused } from "./deliberate";
 import { hasHandler } from "./gate";
 import { Outbound, diffOutbound, redact, type RequestView, type Secret } from "./http";
 import type { Outcome, TransportFinding } from "./old-world";
@@ -55,6 +56,8 @@ export interface CaseResult {
   probesUsed: string[];
   /** Milliseconds to make this case's fresh pair (null: it shared one). */
   freshPairMs: number | null;
+  /** Where a deliberate difference (deliberate.ts) was applied: "PAY_RULE call 1 rpcGetPaymentHistory". */
+  deliberate: string[];
 }
 
 let shared: Promise<Worlds> | null = null;
@@ -106,7 +109,7 @@ interface Executed {
   freshPairMs: number | null;
   /** Both sides, after the callers signed in and before the first step. */
   before: { old: SideSnapshot; new: SideSnapshot };
-  steps: { rpc: string; old: Outcome; new: Outcome; findings: TransportFinding[]; faults: object[]; outbound: { old: Outbound; new: Outbound }; secret: Secret[] }[];
+  steps: { rpc: string; old: Outcome; new: Outcome; findings: TransportFinding[]; faults: object[]; outbound: { old: Outbound; new: Outbound }; secret: Secret[]; caller: { staffId: string; role: string } | null; selfHandover: boolean }[];
 }
 
 async function execute(c: ParityCase, handlers: RpcHandlers, newSide: boolean): Promise<Executed> {
@@ -170,7 +173,12 @@ async function steps(c: ParityCase, handlers: RpcHandlers, newSide: boolean, wor
         : await worlds.callNew(handlers, s.rpc, argsFor(sides.new), outbound.new);
     results.old.push(o.kind === "ok" ? o.value : null);
     results.new.push(n.outcome.kind === "ok" ? n.outcome.value : null);
-    ran.push({ rpc: s.rpc, old: o, new: n.outcome, findings, faults: n.faults, outbound, secret: worlds.mirroredSecrets() });
+    // For deliberate.ts: who called (a fixture person), and whether this is a handover to oneself.
+    const person = !s.direct && typeof s.as === "string" ? worlds.old.person(s.as) : null;
+    const caller = person ? { staffId: person.staffId, role: person.role } : null;
+    const oldArgs = argsFor(sides.old);
+    const selfHandover = isSelfHandover(s.rpc, needsSession ? oldArgs[1] : oldArgs[0], caller ? caller.staffId : null, worlds.old.configValue("cash_manager_staff_id"));
+    ran.push({ rpc: s.rpc, old: o, new: n.outcome, findings, faults: n.faults, outbound, secret: worlds.mirroredSecrets(), caller, selfHandover });
   }
   return { worlds, fresh, freshPairMs, before, steps: ran };
 }
@@ -212,6 +220,7 @@ export async function runCase(c: ParityCase, opts: { handlers?: RpcHandlers } = 
     faults: [],
     probesUsed,
     freshPairMs: null,
+    deliberate: [],
   };
   // Never run (or pass) a case whose RPC the new side cannot answer.
   if (result.notPorted.length > 0) {
@@ -238,13 +247,27 @@ export async function runCase(c: ParityCase, opts: { handlers?: RpcHandlers } = 
     }
     const matchers = c.exempt.filter(isResultExemption).map((e) => pathMatcher(e.path));
     const exempt = (p: string): boolean => matchers.some((m) => m(p));
+    // SELF_HANDOVER_RULE (deliberate.ts): the step from which this case is no longer compared, or -1.
+    let selfFrom = -1;
     ran.steps.forEach((s, i) => {
+      const where = `call ${i + 1} ${s.rpc}`;
+      // PAY_RULE (deliberate.ts): what the old app showed this caller of other people's pay is not sent.
+      const paid = payView(s.rpc, s.old, s.caller);
+      if (paid.applied) result.deliberate.push(`PAY_RULE ${where}`);
       // The secret is never printed, wherever a side put it (SECRETS_RULE in http.ts).
       // DAY_ONLY_RULE (day-only.ts): fields stored as a day are compared as that day.
-      const o = dayOnly(redact(norms.old.outcome(s.old), s.secret));
+      const o = dayOnly(redact(norms.old.outcome(paid.outcome), s.secret));
       const n = dayOnly(redact(norms.new.outcome(s.new), s.secret));
       const sent = diffOutbound(s.outbound.old, s.outbound.new, s.secret);
-      const found = [...diffOutcomes(o, n, exempt), ...sent.diffs];
+      let found = [...diffOutcomes(o, n, exempt), ...sent.diffs];
+      if (selfFrom === -1 && s.selfHandover && s.old.kind === "ok") {
+        selfFrom = i;
+        result.deliberate.push(`SELF_HANDOVER_RULE ${where}`);
+        const wrong = selfHandoverRefused(s.new);
+        found = wrong === null ? [] : [{ path: "(SELF_HANDOVER_RULE)", old: "recorded (the old app allows it)", new: wrong }];
+      } else if (selfFrom !== -1) {
+        found = [];
+      }
       // SIGNED_OUT_RULE.
       const spec = c.steps[i]!;
       const bothOut = signedOut(s.old) && signedOut(s.new);
@@ -254,7 +277,6 @@ export async function runCase(c: ParityCase, opts: { handlers?: RpcHandlers } = 
         const why = `NOT_LOGGED_IN: ${spec.as}'s sign-in had run out before this step, so nothing was compared (sign in again in the case, or say expect: "signed_out")`;
         found.push({ path: "(caller)", old: why, new: why });
       }
-      const where = `call ${i + 1} ${s.rpc}`;
       const listed = found.slice(0, MAX_DIFFS).map((d) => ({ where, ...d }));
       result.calls.push({ step: i + 1, rpc: s.rpc, diffs: listed, total: found.length, old: o, new: n, outbound: { old: sent.old, new: sent.new } });
       result.diffs.push(...listed);
@@ -264,7 +286,13 @@ export async function runCase(c: ParityCase, opts: { handlers?: RpcHandlers } = 
       if (s.new.kind === "not_ported" && !result.notPorted.includes(s.rpc)) result.notPorted.push(s.rpc);
     });
 
-    if (c.writes !== null && c.writes.length > 0) {
+    if (selfFrom !== -1) {
+      // SELF_HANDOVER_RULE: the old app recorded the handover and the new refused it, so the tables differ by
+      // design; what is checked instead is that the new side wrote no handover.
+      for (const t of ["cash_handovers", "cash_handover_items"]) {
+        if (ran.before.new.hashes.get(t) !== after.new.hashes.get(t)) result.diffs.push({ where: `table ${t}`, path: "(SELF_HANDOVER_RULE)", old: "(not compared)", new: "changed: the refused handover wrote rows" });
+      }
+    } else if (c.writes !== null && c.writes.length > 0) {
       const columnExempt = c.exempt.filter((e): e is ColumnExemption => !isResultExemption(e));
       const tables = await compareTables({
         tables: c.writes,

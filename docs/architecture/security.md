@@ -82,6 +82,7 @@ everyone; the **More** drawer and the RPCs behind it are filtered by role.
 | Pay shifts and bonuses, undo a payment; create and edit rules | | | ✓ | ✓ |
 | Edit actual clock times, add an ad-hoc bonus, staff list, import from staging | | | | ✓ |
 | Record a cash handover on someone else's behalf | | | | ✓ |
+| Hand cash to oneself | | | | (nobody, in the Operations app: card R2) |
 
 ¹ Clearing and generating the shopping list only; product activation is
 manager and admin.
@@ -92,6 +93,35 @@ a role can't use.
 
 Cashiers add most new products, so product create and edit are open to every
 role on purpose. What's new or changed is visible in `audit_log`.
+
+### Who sees pay
+
+In the Operations app one rule decides who sees pay (a rate, an amount owed, a
+payment): `viewerCanSeePay(session)` in `ops/src/auth/roles.ts` (card R2,
+review A3). An admin and a payroll admin see everyone's; a manager and an
+employee only their own. Every call that answers pay, after card R2:
+
+| Call | admin | payroll admin | manager | employee |
+|---|---|---|---|---|
+| `rpcGetPaymentHistory` (History) | everyone's | everyone's | **own only** (was everyone's) | own only |
+| `rpcGetPayrollOverview`, `rpcGetOwedSummary` (Payroll) | everyone's | everyone's | refused | refused |
+| `rpcGetMyOwedSummary` (My Pay) | own | own | own | own |
+| `rpcGetAllStaff` (rates) | everyone's | refused by the contract | refused | refused |
+| `rpcGetStaffAdmin`, `rpcCreateStaff` (Staff) | rates | not callable | no rate, email, notes or cash | not callable |
+| `rpcScheduleShift`, `rpcCancelScheduledShift`, `rpcAdjustAttendanceHours` (`rateAtAttendance`) | every day's rate | not callable | **own day's only** (was every day's) | not callable |
+| `rpcGetWeekSchedule` | no rate (hours only) | no rate | no rate | no rate |
+| `rpcEditAttendanceTimes`, `rpcGetAttendanceDay`, `rpcPreviewRateChange`, `rpcPreviewMissedShift`, `rpcGetTillCorrection` | everyone's | not callable | not callable | not callable |
+| `rpcGetProposedBonuses`, `rpcApproveBonus`, `rpcCancelBonus`, `rpcPayBonus`, `rpcPayShifts`, `rpcUndoPayment` | everyone's | everyone's | not callable | not callable |
+| `rpcGetCommissionRuns` | a run's total for all staff | the same | **the same** (an aggregate, not per person) | not callable |
+| `rpcGetCommissionRules` | every rule, with a person's own percentage where a rule is for one person | the same | **the same** | not callable |
+| `rpcGetMyShiftState`, `rpcGetBootstrap`, `rpcCloseShift` | own | own | own | own |
+| `rpcGetAuditLog` (before/after of pay changes) | all | not callable | not callable | not callable |
+| `rpcRunBackupNow`, the nightly copy's line | counts only | not callable | not callable | not callable |
+| Cash handovers (`rpcGetCashPosition` and the rest) | not pay: unchanged | | | |
+
+The commission runs' totals and the commission rules (a percentage per rule,
+some for one named person) are still shown to a manager, as in the old app and
+the frozen contract; whether they count as pay is a question for the owner.
 
 ## The public pages
 
@@ -114,6 +144,18 @@ shouldn't need a PIN to see how trade is going.
   containing `</script>` stays text (`public-inline` suite).
 - **Inputs are clamped.** `?days=` is coerced and then clamped (1–31 and
   1–365). A failed build serves an "unavailable" card, never a stack trace.
+- **In the Operations app the link carries a secret** (card R2,
+  [ADR-0035](../adr/0035-the-report-pages-need-a-secret-in-the-link.md)). The
+  Apps Script address is long and unguessable; the Worker's is not. So both
+  pages answer only a request whose `k` equals the report secret (32 random
+  bytes, base64url, made by an admin's **Make a new report link**), compared
+  in constant time; anything else, and any request while no secret is set, is
+  one closed page (404, no script, no data, no business name, nothing saying
+  whether a secret exists). A new link stops the old one at once. The secret
+  lives in the `config` table as a stored secret: never listed, typed,
+  returned or written to the audit log; `public_report_url` (which holds it)
+  is shown and audited with its `k` hidden. A message carries the link only
+  while `public_report_url` holds the current secret.
 
 ## Deployment settings that matter
 
@@ -147,7 +189,7 @@ and a content-security policy. Its ways in, and who each lets in:
 | `PUT /files/receipt-original` | a signed-in person adding a receipt original | the session from `Authorization: Bearer` (the same resolution as `/rpc`); a foreign `Origin` refused; `Content-Length` checked before reading and the body read with a hard cap; the type decided by the file's bytes; nothing converted ([ADR-0026](../adr/0026-receipt-originals-are-kept-as-received.md)) |
 | `GET /files/receipt-original/<id>` | a signed-in person allowed to see that original | the same header (never a URL or cookie); admin, manager and payroll admin see every original, an employee only their own of the last 7 days, and a forbidden id answers as a missing one; served with the stored type, `nosniff`, `inline` under a generated name, `private, no-store`, and `sandbox; default-src 'none'` so a hostile file cannot run script on the app's origin |
 | `PUT /files/receipt-original/by-ticket/<ticket>` | an AI assistant handing over one original | the ticket only (no session or key is read): 32 random bytes answered once by the `receipt_upload_start` tool (a `propose` key, counted against its daily cap), stored as a SHA-256, valid 10 minutes, spent by the first PUT that reads a body, dead at once if its key expires or is withdrawn, its person is deactivated or the door is off; any `Origin` refused; every refused ticket the same 404 with one body, the reason only in `ops.assistant_calls` (flood-limited); then the same size cap, type-by-bytes, hash and duplicate rule as the page's upload ([ADR-0026, amended](../adr/0026-receipt-originals-are-kept-as-received.md)) |
-| `/?v=recon`, `/?v=sales` | anyone | as the public pages above |
+| `/?v=recon`, `/?v=sales` | anyone with the link | the report secret in `k`, compared in constant time; otherwise the closed page (card R2, [ADR-0035](../adr/0035-the-report-pages-need-a-secret-in-the-link.md)); then as the public pages above |
 
 Receipt originals are kept in an R2 bucket that is never public. The code has
 no way to erase or replace one, but a Worker binding cannot be denied that

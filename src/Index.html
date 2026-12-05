@@ -5804,6 +5804,64 @@
     loadSettingsTab(true);
   }
 
+  // The report pages' link (card R2): whether messages carry it, and the admin's button. The two links are
+  // shown once, right after they are made, and never again (the server never returns them again).
+  let reportLinkMade_ = null;
+  function reportLinkHTML_(r) {
+    if (!r) return '';
+    let h = '';
+    if (r.warning) {
+      h += '<div data-report-link-warning="1" role="alert" style="background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:8px;padding:8px 10px;font-size:12px;font-weight:600;margin:0 0 8px;overflow-wrap:anywhere">⚠️ ' + esc(r.warning) + '</div>';
+    }
+    h += '<div style="font-size:12px;color:#4a4e59;margin:0 0 8px">The two report pages open only with the link’s key. Key: <b>' + (r.secretSet ? 'set' : 'not set') + '</b> · in messages: <b>' + (r.inMessages ? 'yes' : 'no') + '</b></div>';
+    if (state.me && state.me.role === 'admin') {
+      h += '<button type="button" data-report-link-make="1" style="margin:0 0 8px;background:#1a2540;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-size:13px;font-weight:600;cursor:pointer">Make a new report link</button>';
+    }
+    if (reportLinkMade_) {
+      const made = reportLinkMade_;
+      reportLinkMade_ = null;
+      h += '<div data-report-links="1" style="background:#f0fdf4;border:1px solid #86efac;border-radius:8px;padding:10px;margin:0 0 10px;font-size:12px">' +
+        '<div style="font-weight:700;margin-bottom:6px">' + esc(made.message) + '</div>' +
+        '<div style="color:#166534;margin-bottom:8px">These links are shown once. The close message carries the sales link by itself.</div>' +
+        [['Reconcile report', made.recon], ['Sales report', made.sales]].map(([label, link], i) =>
+          '<div class="sheet-field"><label>' + esc(label) + '</label>' +
+          '<div style="display:flex;gap:6px"><input type="text" readonly id="reportLink' + i + '" value="' + esc(link) + '" style="flex:1;min-width:0;font-family:monospace;font-size:12px">' +
+          '<button type="button" class="sheet-cancel" data-copy-link="reportLink' + i + '" style="flex:none">Copy</button></div></div>'
+        ).join('') +
+        '</div>';
+    }
+    return h;
+  }
+
+  function confirmReportLink_() {
+    openSheet({
+      title: 'Make a new report link',
+      subtitle: 'Public report',
+      bodyHTML: '<div style="font-size:13px;color:#4a4e59;line-height:1.5">The old link stops working at once: anyone who opens it, from a chat or a bookmark, is told it is not valid any more. ' +
+        'The new links are shown once, here, for you to copy.</div>',
+      actionsHTML: '<button class="sheet-cancel" onclick="closeSheet()">Cancel</button>' +
+        '<button class="sheet-submit" id="reportLinkGo">Make the new link</button>',
+      onShown: () => {
+        $('reportLinkGo').onclick = async () => {
+          const btn = $('reportLinkGo');
+          btn.disabled = true;
+          btn.textContent = 'Making…';
+          try {
+            reportLinkMade_ = await call('rpcMakeReportLink', state.token);
+            closeSheet();
+            toast('✓ New report link made', 'success');
+            loadSettingsTab(true);
+          } catch (e) {
+            if (e.message && e.message.indexOf('NOT_LOGGED_IN') !== -1) { handleRpcError(e); return; }
+            toast(e.message, 'error');
+            btn.disabled = false;
+            btn.textContent = 'Make the new link';
+          }
+        };
+      },
+    });
+  }
+
   async function loadSettingsTab(force) {
     const view = $('view-settings');
     if (force || !cacheFresh('rpcGetSettings', [state.token], TTL_REF)) {
@@ -5857,6 +5915,7 @@
     groups.forEach(g => {
       html += '<div style="' + headingStyle + '">' + esc(g.name) + '</div>';
       if (g.name === 'Till') html += tillWarnHTML_(data && data.tillKeyExpiry);
+      if (g.name === 'Public report') html += reportLinkHTML_(data && data.reportLink);
       g.items.forEach(s => {
         const valueHTML = s.isDefault
           ? '<span style="color:#8a8e98;font-weight:500">default: ' + esc(settingShown_(s.read, s.blankReads !== undefined ? s.blankReads : s.default)) + '</span>'
@@ -5888,6 +5947,17 @@
 
     view.querySelectorAll('[data-backup-now]').forEach(btn => {
       btn.onclick = () => { haptic(); runBackupNow_(btn); };
+    });
+    view.querySelectorAll('[data-report-link-make]').forEach(btn => {
+      btn.onclick = () => { haptic(); confirmReportLink_(); };
+    });
+    view.querySelectorAll('[data-copy-link]').forEach(btn => {
+      btn.onclick = async () => {
+        const input = $(btn.dataset.copyLink);
+        try { await navigator.clipboard.writeText(input.value); }
+        catch (e) { input.select(); document.execCommand('copy'); }
+        btn.textContent = 'Copied';
+      };
     });
 
     view.querySelectorAll('[data-setting-key]').forEach(el => {
@@ -8231,6 +8301,8 @@
     const offers = rv.signOffers || { offers: [], warnings: [], known: [] };
     const sp = rv.spelling;
     const name = receiptBusinessName_(rv, d.business.key);
+    // A copy of an invoice already on the books cannot be confirmed by anyone: the sheet says so and offers Set aside.
+    if (c.copyOnBooks) { openReceiptCopySheet_(st, c.copyOnBooks); return; }
     let html = d.business.key
       ? '<div style="font-size:20px;font-weight:800;color:#1a2540;margin-bottom:8px">This goes on the books of ' + esc(name) + '</div>'
       : '<div style="font-size:18px;font-weight:800;color:#b91c1c;margin-bottom:8px">No business chosen yet</div>';
@@ -8314,6 +8386,37 @@
         if (e.message && e.message.indexOf('NOT_LOGGED_IN') !== -1) { handleRpcError(e); return; }
         $('rvConfirmErr').textContent = e.message;
         ready();
+      }
+    };
+  }
+
+  function openReceiptCopySheet_(st, words) {
+    const html = '<div style="font-size:18px;font-weight:800;color:#b91c1c;margin-bottom:8px">A copy, not a receipt to confirm</div>' +
+      '<div id="rvCopy" style="background:#fef3c7;border-radius:6px;padding:8px;margin-bottom:10px;font-size:13px;color:#92400e;font-weight:600">' + esc(words) + '</div>' +
+      '<div style="font-size:12px;color:#4a4e59">Set aside, it stays on file with the reason "A copy of an invoice already on the books", and can be put back.</div>' +
+      '<div id="rvConfirmErr" style="color:#b91c1c;font-size:12px;font-weight:600;min-height:16px;margin-top:8px"></div>';
+    const actionsHTML = '<button class="sheet-cancel" id="rvBack">Back to the review</button><button class="sheet-submit" id="rvCopyAside">Set aside</button>';
+    st.open = false;
+    openSheet({ title: 'Confirm onto the books', subtitle: st.it.fileName || 'Receipt original', bodyHTML: html, actionsHTML });
+    $('rvBack').onclick = () => { haptic(); st.open = true; drawReceiptReview_(st); };
+    $('sheetClose').onclick = () => { revokeReceiptUrl_(st.url); st.url = null; $('sheetClose').onclick = closeSheet; closeSheet(); };
+    $('rvCopyAside').onclick = async () => {
+      haptic();
+      const btn = $('rvCopyAside');
+      btn.disabled = true;
+      $('rvConfirmErr').textContent = '';
+      try {
+        await call('rpcSetReceiptAside', state.token, { id: st.it.id, aside: true, reason: 'A copy of an invoice already on the books' });
+        revokeReceiptUrl_(st.url);
+        st.url = null;
+        $('sheetClose').onclick = closeSheet;
+        closeSheet();
+        toast('✓ Set aside', 'success');
+        loadReceiptsTab(true);
+      } catch (e) {
+        if (e.message && e.message.indexOf('NOT_LOGGED_IN') !== -1) { handleRpcError(e); return; }
+        $('rvConfirmErr').textContent = e.message;
+        btn.disabled = false;
       }
     };
   }
@@ -10607,10 +10710,18 @@
     const fromName = holderRow ? holderRow.name
                    : (fromStaffId === state.me.staffId ? 'You' : fromStaffId);
     const sessions = pos.unsettledSessions || [];
+    // Who takes it: any active person but the giver (nobody hands cash to themselves). The cash manager
+    // is chosen unless they are the giver; then the person must choose.
+    let people = [];
+    try { people = await cachedCall('rpcGetStaffDirectory', [state.token], TTL_REF); } catch (e) { people = []; }
+    const takers = (people || []).filter(p => p.active && p.staffId !== fromStaffId);
+    if (mgr.staffId !== fromStaffId && !takers.some(p => p.staffId === mgr.staffId)) takers.unshift({ staffId: mgr.staffId, name: mgr.name });
+    const toDefault = mgr.staffId !== fromStaffId ? mgr.staffId : '';
+    const toName = id => { const p = takers.find(x => x.staffId === id); return p ? p.name : ''; };
 
     openSheet({
       title: 'Hand over cash',
-      subtitle: fromName + ' → ' + mgr.name,
+      subtitle: fromName + ' → ' + (toDefault ? mgr.name : 'choose who'),
       bodyHTML:
         '<div class="cash-holding">' +
           '<span class="cash-holding-k">' +
@@ -10618,6 +10729,11 @@
           '</span>' +
           '<span class="cash-holding-v">' + money(total) + '</span>' +
         '</div>' +
+        '<div class="sheet-field"><label>Handed to</label><select id="hoTo">' +
+          (toDefault ? '' : '<option value="">Choose who is taking it</option>') +
+          takers.map(p => '<option value="' + esc(p.staffId) + '"' + (p.staffId === toDefault ? ' selected' : '') + '>' +
+            esc(p.name) + (p.staffId === mgr.staffId ? ' (cash manager)' : '') + '</option>').join('') +
+        '</select></div>' +
         '<div class="sheet-field"><label>Amount handed over</label>' +
           moneyInput('hoAmount', total.toFixed(2)) + '</div>' +
         '<button type="button" class="cash-all-btn" id="hoAllBtn">All ' + money(total) + '</button>' +
@@ -10680,10 +10796,14 @@
             }
           }
 
-          $('hoSubmit').disabled = over || amt <= 0.005;
+          $('hoSubmit').disabled = over || amt <= 0.005 || !$('hoTo').value;
         };
 
         $('hoAmount').addEventListener('input', recalc);
+        $('hoTo').addEventListener('change', () => {
+          $('sheetSubtitle').textContent = fromName + ' → ' + (toName($('hoTo').value) || 'choose who');
+          recalc();
+        });
         $('hoAllBtn').onclick = () => { $('hoAmount').value = total.toFixed(2); recalc(); };
         recalc();
 
@@ -10694,6 +10814,8 @@
           if (amt <= 0.005) return toast('Enter an amount', 'error');
           if (amt > total + 0.005) return toast('More than the balance', 'error');
           if (amt < total - 0.005 && !notes) return toast('A reason is required', 'error');
+          const toStaffId = $('hoTo').value;
+          if (!toStaffId || toStaffId === fromStaffId) return toast('Choose who is taking it', 'error');
 
           const btn = $('hoSubmit');
           btn.disabled = true;
@@ -10701,6 +10823,7 @@
           try {
             const res = await call('rpcRecordCashHandover', state.token, {
               fromStaffId: fromStaffId,
+              toStaffId: toStaffId,
               amount: amt,
               handedOn: $('hoDate').value,
               notes: notes,
@@ -10740,11 +10863,16 @@
 
   function renderHistoryTab(items) {
     const view = $('view-history');
+    // Pay is seen by an admin or a payroll admin only; anyone else is sent their own payments (and told so).
+    // (The old app still sends a manager everyone's, so there the line is for an employee only.)
+    const role = state.me ? state.me.role : '';
+    const ownOnly = role !== 'admin' && role !== 'payroll_admin' && (isOpsApp_() || role === 'employee');
+    const ownLine = !ownOnly ? '' : '<div class="history-own" style="font-size:12px;color:#6a6e79;margin:0 0 10px">Your own payments. An admin or payroll admin sees everyone\'s.</div>';
     if (!items || items.length === 0) {
-      view.innerHTML = moreBack() + '<div class="empty"><div class="empty-icon">📋</div>No payments yet</div>';
+      view.innerHTML = moreBack() + ownLine + '<div class="empty"><div class="empty-icon">📋</div>No payments yet</div>';
       return;
     }
-    let html = moreBack();
+    let html = moreBack() + ownLine;
     items.forEach((p, i) => {
       const itemLines = (p.items || []).map(it =>
         '<div>' + esc(it.itemType) + ' · ' + esc(it.refId) + ' · ' + money(it.amount) +

@@ -48,7 +48,15 @@ function settingSpec(key: string): ConfigKeySpec {
   const spec = configKeySpec(key);
   if (!spec) throw new UnknownConfigKeyError(key);
   if (spec.kind === "secret") throw new SecretInConfigError(key);
+  if (spec.kind === "stored") throw new StoredSecretError(key);
   return spec;
+}
+
+export class StoredSecretError extends Error {
+  constructor(key: string) {
+    super(`"${key}" is a secret the app keeps: read it with config.storedSecret("${key}"), never as a setting`);
+    this.name = "StoredSecretError";
+  }
 }
 
 export interface ConfigRow {
@@ -108,6 +116,18 @@ export class Config {
       .split(/[,;\s]+/)
       .map((s) => s.trim())
       .filter(Boolean);
+  }
+
+  /**
+   * Card R2: a secret the app keeps in the table (kind "stored", e.g. public_report_secret): its text, or
+   * null when missing, NULL or ''. Refuses any other kind, so a setting or a binding is never read this way.
+   */
+  storedSecret(key: ConfigKey): string | null {
+    const spec = configKeySpec(key);
+    if (!spec) throw new UnknownConfigKeyError(key);
+    if (spec.kind !== "stored") throw new SettingAsSecretError(key);
+    const v = this.#rows.get(key);
+    return typeof v === "string" && v !== "" ? v : null;
   }
 
   /** Registry secret keys that have a non-blank row in the table: names only, in registry order. */

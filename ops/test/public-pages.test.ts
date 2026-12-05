@@ -48,7 +48,12 @@ const assets = {
   },
 };
 const envFor = (): Record<string, unknown> => ({ ASSETS: assets, OPS_DB_APP_URL: testDb.appUrl });
-const get = (path: string, env: Record<string, unknown> = envFor(), method = "GET") => worker.fetch(new Request(`https://ops.test${path}`, { method }), env);
+// Card R2 (ADR-0035): a report page answers only a link carrying the report secret. These tests are about
+// everything else, so plantHostile keeps a (fictional) secret and `keyed` adds it to a report page's path;
+// public-link.test.ts is about the secret itself.
+const KEY = "TEST-fictional-report-key-0123456789abcdefg";
+const keyed = (path: string): string => (/^\/\?v=(recon|sales)(&|$)/.test(path) && !/[?&]k=/.test(path) ? `${path}&k=${KEY}` : path);
+const get = (path: string, env: Record<string, unknown> = envFor(), method = "GET") => worker.fetch(new Request(`https://ops.test${keyed(path)}`, { method }), env);
 
 const EVIL = "</script><script>window.PWNED=1</script><!--";
 const LONG = "x".repeat(20_000);
@@ -73,7 +78,7 @@ afterAll(async () => {
 /** A store with a hostile name, a hostile lotto note and a hostile handover note, dated by the real clock. */
 async function plantHostile(): Promise<void> {
   for (const t of ["audit_log", "validation_results", "cash_handover_items", "cash_handovers", "sales", "till_sessions", "attendance", "staff", "config"]) await owner.query(`delete from ops.${t}`);
-  await owner.query("insert into ops.config (key, value) values ('cash_manager_staff_id', 'S_M')");
+  await owner.query("insert into ops.config (key, value) values ('cash_manager_staff_id', 'S_M'), ('public_report_secret', $1)", [KEY]);
   await owner.query("insert into ops.staff (staff_id, name, hourly_rate, active, role) values ('S_E', $1, 31.4159, true, 'employee'), ('S_M', 'Morgan Fictional', 29.99, true, 'manager')", [HOSTILE_NAME]);
   const d = daysAgo(1);
   await owner.query("insert into ops.attendance (attendance_id, staff_id, date, status) values ('A_E', 'S_E', $1, 'worked')", [d]);
@@ -349,7 +354,7 @@ describe("through the Worker", () => {
   });
 
   it("reads nothing from the request but its method and URL: no cookie, no token, no header, no body", async () => {
-    const real = new Request("https://ops.test/?v=recon&days=5");
+    const real = new Request(`https://ops.test/?v=recon&days=5&k=${KEY}`);
     const probe = new Proxy(real, {
       get(target, prop) {
         if (prop === "url" || prop === "method") return Reflect.get(target, prop);
@@ -414,7 +419,7 @@ describe("handlePublic", () => {
   const call = async (path: string, over: Partial<pages.PublicDeps> = {}) => {
     const logs: Record<string, unknown>[] = [];
     const rec = await recorded();
-    const out = await pages.handlePublic(new Request(`https://ops.test${path}`), {}, { openDb: async () => rec.conn, now: () => NOW, log: (e) => logs.push(e), ...over });
+    const out = await pages.handlePublic(new Request(`https://ops.test${keyed(path)}`), {}, { openDb: async () => rec.conn, now: () => NOW, log: (e) => logs.push(e), ...over });
     return { ...out, logs, rec, html: await out.response.text() };
   };
 
@@ -488,7 +493,7 @@ describe("handlePublic", () => {
 
   it("no database (none configured, or it is down): the fallback, and nothing about the connection", async () => {
     const logs: Record<string, unknown>[] = [];
-    const out = await pages.handlePublic(new Request("https://ops.test/?v=sales"), {}, {
+    const out = await pages.handlePublic(new Request(`https://ops.test/?v=sales&k=${KEY}`), {}, {
       openDb: async () => {
         throw new Error("connect ECONNREFUSED 127.0.0.1:5432 postgres://ops_app:pw@db");
       },

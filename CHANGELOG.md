@@ -2095,3 +2095,35 @@ code.
 New: `ops/test/seed-staging.test.ts` and `ops/test/staging-signin.test.ts`;
 `ops/test/staging-config.test.ts` extended. Written first and seen failing on
 the previous code and against each of ten deliberate mutations.
+
+### Four holes from the review closed: cash to yourself, a manager seeing pay, the open report pages, confirming a copy (card R2; the review of Dec 5)
+
+In the Operations app only; the Apps Script app is unchanged.
+
+- **Nobody hands cash to themselves** (review A2): *You cannot hand cash to
+  yourself: choose who is taking it.*, whoever records it, nothing written.
+  The handover sheet has a **Handed to** list without the giver (the cash
+  manager chosen unless they are the giver). Handing to anyone else is
+  allowed. Old rows with giver = receiver read as before (their cash in
+  nobody's hands) and can be voided.
+- **A manager sees only their own pay** (A3): one rule, `viewerCanSeePay`,
+  for every call that answers pay. History shows a manager their own payments
+  and says so; schedule answers no longer carry another person's rate to a
+  manager. Cash handovers are unchanged.
+- **The report pages need the link** (A4 with A12,
+  [ADR-0035](docs/adr/0035-the-report-pages-need-a-secret-in-the-link.md)):
+  `?v=recon` and `?v=sales` answer only `k=<secret>`; anything else is a
+  closed page (404). **Make a new report link** on Settings (admin) makes the
+  secret and this app's link, shows both links once, and stops the old one. A
+  message carries the link only while it is this app's (the imported old
+  address sends none; Settings warns). The guides say to press it after the
+  first sign-in.
+- **A copy of an invoice on the books cannot be confirmed** (A8), by anyone;
+  the confirm sheet offers **Set aside**. Voiding the original makes the copy
+  confirmable; of two drafts that copy each other, the first confirmed wins.
+
+New: `ops/test/review-r2.test.ts`, `tests/suites/ui-review-r2.js`; extended:
+cash handling, receipt revisions, reconcile, public pages. The parity harness
+declares three rules (`REPORT_LINK_RULE`, `PAY_RULE`, `SELF_HANDOVER_RULE`).
+Written first and seen failing on the previous code and against ten
+deliberate mutations. No migration.

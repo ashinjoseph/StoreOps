@@ -4,7 +4,10 @@
 //   default  exactly as Setup.gs has it (always text: the table stores text).
 //   kind     "setting" lives in the config table; "secret" lives in a Worker
 //            secret binding and is never read from, or stored in, the table.
-//   read     how call sites parse the stored text: "text" as is, "number"
+//            "stored" (card R2) is a secret the APP makes and keeps in the table
+//            (the report pages' key): never listed, shown, typed or returned by
+//            a settings call; read only with Config.storedSecret.
+//   read   how call sites parse the stored text: "text" as is, "number"
 //            `Number(v) || default`, "boolean" case-insensitive 'true',
 //            "list" split on commas, semicolons and spaces.
 //
@@ -20,7 +23,7 @@
 // fails a test until it is added here or listed as left out. A key only the
 // Operations app has (the till link's four, at the end) is listed there as OPS_ONLY.
 
-export type ConfigKind = "setting" | "secret";
+export type ConfigKind = "setting" | "secret" | "stored";
 export type ConfigRead = "text" | "number" | "boolean" | "list";
 
 export interface ConfigKeySpec {
@@ -92,6 +95,9 @@ export const CONFIG_KEYS = {
   hst_rate_percent: setting("number", "13"),
   // card P5-15: a cost this many percent above the one before it is flagged for a manager (0.1 to 500).
   price_rise_flag_percent: setting("number", "5"),
+  // card R2 (review A4): the report pages' secret, made by "Make a new report link" (modules/report-link.ts).
+  // Operations only; listed in OPS_ONLY_KEYS below. Kind "stored": never shown, typed or returned.
+  public_report_secret: { kind: "stored", read: "text", default: "" },
 } as const satisfies Record<string, ConfigKeySpec>;
 
 export type ConfigKey = keyof typeof CONFIG_KEYS;
@@ -126,6 +132,8 @@ export const OPS_ONLY_KEYS: readonly string[] = [
   "hst_rate_percent",
   // card P5-15, cost history
   "price_rise_flag_percent",
+  // card R2, the report pages' secret
+  "public_report_secret",
 ];
 
 export const SECRET_KEYS: readonly ConfigKey[] = (Object.keys(CONFIG_KEYS) as ConfigKey[]).filter((key) => CONFIG_KEYS[key].kind === "secret");

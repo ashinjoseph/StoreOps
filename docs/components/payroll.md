@@ -95,6 +95,21 @@ its amount, and its status moves `pending → paid`.
     sends a blank rate or the added fields.
 - **Bonuses are never paid with shifts.** They are separate flows, so a shift
   payment can't quietly settle a commission.
+- **Pay is seen by an admin or a payroll admin only** (Operations app, card
+  R2, review A3). One rule, `viewerCanSeePay(session)` in
+  `ops/src/auth/roles.ts`, asked by every call that answers a rate, an amount
+  owed or a payment: admin and payroll admin see everyone's; anyone else (a
+  manager, an employee) only their own. So **History** (`rpcGetPaymentHistory`)
+  sends a manager their own payments only, whatever they ask for, and says so
+  (*Your own payments. An admin or payroll admin sees everyone's.*); the
+  schedule's answers to a manager (`rpcScheduleShift`,
+  `rpcCancelScheduledShift`, `rpcAdjustAttendanceHours`) leave out
+  another person's `rateAtAttendance`. The call stays open to any signed-in
+  person (the contract is unchanged); the old app still sends a manager
+  everyone's (declared in the parity harness, `PAY_RULE`). Cash handovers are
+  not pay: the cash manager still sees everyone's. Every call that answers pay,
+  and what each role gets, is listed in
+  [security](../architecture/security.md#who-sees-pay).
 - **Only `pending` bonuses are payable.** A `proposed` one is refused with
   "Approve it first", so nothing the [commission engine](commissions.md)
   computes is paid until a person approves it.
@@ -119,9 +134,15 @@ undo) is on the [backlog](../guides/docs-process.md#known-gaps).
 |---|---|
 | `ops/test/payments.test.ts` | the Operations app's port of the seven calls, compared with the old arithmetic |
 | `ops/test/no-rate.test.ts` | a day with no rate (card P4-11b), through the real router: a blank rate stored NULL at the close, a real 0 kept, every other column as before; the owner's story (a manager adds someone with no rate, two days, Payroll and My Pay say *no rate set*, paying refused with words, the admin re-rates from the first day, the days owed and paid, the audit rows); rated and no-rate days together (paid and skipped, totals with the count left out); old 0 rows untouched by every call; every answer and row for people with a rate pinned against the pre-change code; who may call unchanged; the comparison fixture has no blank-rate worker |
+| `ops/test/review-r2.test.ts` | card R2 through the real router: `viewerCanSeePay` per role; History gives an admin and a payroll admin everyone's and a manager and an employee their own, whatever they pass; the payroll calls refuse a manager and an employee; a schedule answer carries another person's rate only to an admin or payroll admin |
+| `tests/suites/ui-review-r2.js` | History tells a manager (Operations app) and an employee the list is their own payments; not an admin, a payroll admin, or a manager inside Apps Script |
 | `tests/suites/ui-no-rate.js` | My Pay, Payroll, the pay form and the Schedule cell sheet inside Apps Script byte-identical to a frozen copy for every role and answer; in the Operations app null reads *no rate set* and 0 reads $0.00; the lists, the fix sentence and *not counted*; hostile text escaped |
 
 ## History
+
+- **Dec 2026 (card R2, review A3):** in the Operations app a manager no longer
+  sees everyone's pay on History, nor another person's rate in a schedule
+  answer: one rule, `viewerCanSeePay`, for every call that answers pay.
 
 - **Nov 2026 (card P4-11b):** in the Operations app a day worked with no rate is
   stored blank and shown as *no rate set* on Payroll and My Pay, never paid and

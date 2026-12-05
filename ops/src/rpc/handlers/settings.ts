@@ -4,6 +4,7 @@
 // ctx.session, never an argument: an `actorId` or `role` in the page's input is ignored.
 import { requireRole } from "../../auth/roles";
 import { lastBackup } from "../../backup/status";
+import * as reportLink from "../../modules/report-link";
 import * as settings from "../../modules/settings";
 import type { RpcContext, RpcHandler } from "../types";
 
@@ -19,6 +20,16 @@ function admin(ctx: RpcContext): { staffId: string } {
 export const rpcGetSettings: RpcHandler = async (ctx) => {
   admin(ctx);
   return { ...(await settings.list(ctx.db, ctx.env, ctx.now)), lastBackup: await lastBackup(ctx.db, ctx.now) };
+};
+
+/**
+ * Admin only (card R2, ADR-0035): "Make a new report link". A new report secret, and public_report_url set to
+ * this app's own sales link (the origin of this request). Answers `{ recon, sales, message }`: the two full
+ * links, which no other call returns. The old link stops working at once. Audited without the secret.
+ */
+export const rpcMakeReportLink: RpcHandler = async (ctx) => {
+  const actorId = admin(ctx).staffId;
+  return reportLink.make(ctx.db, { origin: ctx.origin, actorId }, ctx.now);
 };
 
 /** Admin only: `{ key, value }`. A blank value goes back to the default. Answers `{ key, value, isDefault, changed }`. */

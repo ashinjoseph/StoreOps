@@ -14,6 +14,9 @@
 //     token would not be sent to).
 //   - OTHER rows (a key the registry does not know, e.g. the shopping-list template) can be edited as
 //     plain text, but never invented.
+//   - Card R2 (ADR-0035): the report pages' secret (public_report_secret, kind "stored") is never listed,
+//     typed or returned; `reportLink` says only whether it is set and whether messages carry the link.
+//     public_report_url is listed, and audited, with its `k` hidden (•••); a value with a `k` cannot be typed.
 //
 // A blank value (empty, null, missing, only spaces) is stored as NULL: "use the default". Never ''. The
 // database role cannot delete a config row, and none is ever deleted: blank is how a setting goes back
@@ -35,6 +38,7 @@ import { isCloverUrl } from "./clover";
 import { isMetaUrl } from "./notifier";
 import { tillBaseUrl } from "../till/address";
 import { keyExpiryWarning, type KeyExpiry } from "./till-link";
+import * as reportLink from "./report-link";
 
 export const GROUPS = ["Tills and cash", "Sign-in", "WhatsApp", "Clover", "Till", "Commissions", "Public report", "Other", "Assistants"] as const;
 export type Group = (typeof GROUPS)[number];
@@ -107,6 +111,8 @@ const NOTES: Readonly<Record<string, string>> = {
   commission_run_hour: "The weekly run's time is fixed in the app's configuration (card P3-10b), so this does not move it.",
   cstore_card_split: "Left blank, this is read as yes (as the old app did), whatever the default shown.",
   vape_card_split: "Left blank, this is read as yes.",
+  public_report_url:
+    "In this app it is set by Make a new report link, with the link's key hidden here; the messages carry it only while it holds this app's current key.",
 };
 
 /** What a blank is actually read as, where that differs from the registry default (see NOTES). */
@@ -279,6 +285,8 @@ export interface SettingsList {
   secrets: SecretRow[];
   /** The till key's expiry warning (card P5-02b), so the Settings screen shows it without a second call. Absent when the caller gave no time. */
   tillKeyExpiry?: KeyExpiry;
+  /** Card R2: whether the report pages' secret is set and the messages carry the link, never the secret. */
+  reportLink: reportLink.LinkStatus;
 }
 
 interface Row {
@@ -288,6 +296,9 @@ interface Row {
 }
 
 const present = (v: string | null | undefined): string | null => (v === null || v === undefined || v === "" ? null : v);
+
+/** What a listed value shows: public_report_url with its secret hidden (card R2); every other value as stored. */
+const shownValue = (key: string, v: string | null): string | null => (key === reportLink.URL_KEY ? reportLink.masked(v) : v);
 
 function describe(key: string, rowDescription: string | null | undefined): string {
   const base = (rowDescription ?? "").trim() || DESCRIPTIONS[key] || key;
@@ -304,7 +315,7 @@ export async function list(db: Db, env: Readonly<Record<string, unknown>>, now?:
       const spec = configKeySpec(key);
       if (!spec || spec.kind !== "setting") continue;
       const row = byKey.get(key);
-      const value = present(row?.value);
+      const value = shownValue(key, present(row?.value));
       settings.push({ key, value, default: spec.default, blankReads: BLANK_READS[key] ?? spec.default, read: spec.read, description: describe(key, row?.description), isDefault: value === null, group });
     }
   }
@@ -312,14 +323,15 @@ export async function list(db: Db, env: Readonly<Record<string, unknown>>, now?:
   for (const [key, spec] of Object.entries(CONFIG_KEYS)) {
     if (spec.kind !== "setting" || settings.some((s) => s.key === key)) continue;
     const row = byKey.get(key);
-    const value = present(row?.value);
+    const value = shownValue(key, present(row?.value));
     settings.push({ key, value, default: spec.default, blankReads: BLANK_READS[key] ?? spec.default, read: spec.read, description: describe(key, row?.description), isDefault: value === null, group: "Other" });
   }
   const other: OtherRow[] = rows
     .filter((r) => configKeySpec(r.key) === undefined && !looksLikeCredential(r.key))
     .map((r) => ({ key: r.key, value: present(r.value), description: (r.description ?? "").trim() }));
   const secrets: SecretRow[] = SECRET_KEYS.map((key) => ({ key, binding: key.toUpperCase(), isSet: maybeSecret(env, key) !== null }));
-  return now === undefined ? { settings, other, secrets } : { settings, other, secrets, tillKeyExpiry: keyExpiryWarning(Config.fromRows(rows), now) };
+  const link = reportLink.status(Config.fromRows(rows));
+  return now === undefined ? { settings, other, secrets, reportLink: link } : { settings, other, secrets, tillKeyExpiry: keyExpiryWarning(Config.fromRows(rows), now), reportLink: link };
 }
 
 // ── Writing ────────────────────────────────────────────────
@@ -366,6 +378,8 @@ async function validate(db: Tx, key: string, raw: unknown): Promise<string | nul
     case "till_key_expires_on":
       return checkDate(key, text);
     case "public_report_url":
+      // Card R2: a link with a report secret comes from Make a new report link only, never typed.
+      if (reportLink.hasKey(text)) throw new Error("public_report_url: a report link with its key is made by Make a new report link, not typed");
       return checkText(key, checkHttps(key, text));
     case "cash_manager_staff_id": {
       checkText(key, text);
@@ -398,6 +412,7 @@ export async function update(db: Tx, input: UpdateInput, deps: { now: Date }): P
   const key = typeof input.key === "string" ? input.key : "";
   const spec = key === "" ? undefined : configKeySpec(key);
   if (spec !== undefined && spec.kind === "secret") throw new Error(`${key} is kept by Cloudflare, not in settings`);
+  if (spec !== undefined && spec.kind === "stored") throw new Error(`${key} is made by Make a new report link, never typed`);
   if (key !== "" && spec === undefined && looksLikeCredential(key)) throw new Error(`${key} is kept by Cloudflare, not in settings`);
   let known = spec !== undefined;
   if (!known && key !== "") known = (await db.maybeOne("select 1 as found from ops.config where key = $1", [key])) !== null;
@@ -420,6 +435,7 @@ export async function update(db: Tx, input: UpdateInput, deps: { now: Date }): P
   await db.query("update ops.config set value = $2 where key = $1", [key, next]);
 
   const recipients = key === "whatsapp_target_number";
+  const shown = (v: string | null) => (recipients ? maskedList(v) : { value: shownValue(key, v) });
   await audit.write(
     db,
     {
@@ -427,8 +443,8 @@ export async function update(db: Tx, input: UpdateInput, deps: { now: Date }): P
       action: "config.update",
       targetType: "config",
       targetId: key,
-      before: recipients ? maskedList(before) : { value: before },
-      after: recipients ? maskedList(next) : { value: next },
+      before: shown(before),
+      after: shown(next),
     },
     { now: deps.now },
   );

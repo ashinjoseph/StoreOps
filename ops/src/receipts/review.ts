@@ -446,6 +446,8 @@ export interface ConfirmState {
   counts: CountsView;
   /** Card P5-18: the receipt this reading looks like an updated invoice of, or null. */
   revision: Revision | null;
+  /** Card R2 (review A8): the refusal when this is a copy of a receipt on the books (then nobody may confirm it; set it aside), else null. */
+  copyOnBooks: string | null;
 }
 
 /**
@@ -528,9 +530,26 @@ async function prepare(db: Db, d: drafts.DraftView, actor: Actor, config: Config
   if (adminOnly && actor.role !== "admin") why.push(DUPLICATE_WHY);
   const counts = countsView(d, d.business.key === null ? "the business not chosen yet" : displayName(config, d.business.key), true);
   const revision = await revisionOf(db, d, checked, failed, missing, why, config);
-  const state: ConfirmState = { allowed: missing.length === 0 && why.length === 0, why, missing, checks: checked.checks, failed, reasonNeeded: failed.length > 0, adminOnly, counts, revision };
+  // Card R2 (review A8): a copy of a receipt ON THE BOOKS cannot be confirmed at all, by anyone, with or
+  // without a reason. (A copy of a draft may be: the first of the two confirmed goes on, and the other is
+  // then a copy of a receipt on the books.)
+  const copy = copyOnBooks(revision);
+  if (copy !== null) why.unshift(copy);
+  const state: ConfirmState = { allowed: missing.length === 0 && why.length === 0, why, missing, checks: checked.checks, failed, reasonNeeded: failed.length > 0, adminOnly, counts, revision, copyOnBooks: copy };
   return { state, checked, offers: await signOffers(db, d, d.business.key), spelling: await spellingOffer(db, d), supplier };
 }
+
+/**
+ * Card R2 (review A8): the refusal when this reading is a copy (the same supplier, invoice number, business
+ * and figures) of a receipt that is on the books, confirmed and not voided; null otherwise.
+ */
+export function copyOnBooks(rv: Revision | null): string | null {
+  if (rv === null || !rv.sameFigures || rv.status !== "confirmed") return null;
+  return `This is a copy of invoice ${rv.invoiceNumber ?? ""} already on the books (same supplier, number and figures): it cannot be confirmed. Set it aside.`;
+}
+
+/** Card R2: the reason a copy of a receipt on the books is set aside with, from the confirm sheet. */
+export const COPY_ASIDE_REASON = "A copy of an invoice already on the books";
 
 /**
  * The receipt this reading looks like an updated invoice of (card P5-18), or null. Only a same-invoice
@@ -819,6 +838,9 @@ export async function confirm(tx: Tx, input: ConfirmInput, actor: Actor, config:
   if (p.state.missing.length > 0) throw notConfirmed(`To confirm, settle ${and(p.state.missing)}.`);
   if (p.supplier !== null && !p.supplier.active) throw notConfirmed(`${p.supplier.displayName} is no longer an active supplier: choose another, or make it active again on the supplier list.`);
   if (p.state.why.includes(DRIFT)) throw notConfirmed(DRIFT);
+  // Card R2 (review A8): a copy of a receipt on the books, refused before anything else is asked of it.
+  const copy = copyOnBooks(p.state.revision);
+  if (copy !== null) throw notConfirmed(copy);
   // Card P5-18: confirming as the update of the one offered (and only that one).
   const rv = p.state.revision;
   const replacing = input.replaces !== undefined && input.replaces !== null;

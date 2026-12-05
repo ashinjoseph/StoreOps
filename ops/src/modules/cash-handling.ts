@@ -16,8 +16,11 @@
 // Same as the old code, deliberately (each is in the card's report):
 //   - a blank cash_removed_at_close reads as 0 (TillSessions: `numOrNull_(x) || 0`): that shift is not held;
 //   - a blank method reads as 'cash', a blank status as 'recorded', blank notes / voided_by as '';
-//   - a handover to oneself, to an inactive person, or from someone who holds nothing but with a recipient
-//     named, is allowed; the cash manager is whoever cash_manager_staff_id names, with no check of their role;
+//   - a handover to an inactive person, or from someone who holds nothing but with a recipient named, is
+//     allowed; the cash manager is whoever cash_manager_staff_id names, with no check of their role;
+//   - NOT the same (card R2, review A2): a handover to oneself is refused (SELF_HANDOVER), whoever records
+//     it. Rows the old app wrote with giver = receiver are read as they are: their items count as settled,
+//     so that cash is shown in nobody's hands until the handover is voided;
 //   - handedOn that cannot be read is today (not an error);
 //   - the answers' dates are ISO strings (as before): a shift's `date` and a handover's `handedOn` are the
 //     Toronto midnight of the stored day. The Sheet kept the time of day too; the table holds the date only.
@@ -48,6 +51,8 @@ import type { TillSessionRecord } from "./till-sessions";
 
 /** The methods the table accepts (its CHECK); the Sheet took any text, and the page only ever sends cash. */
 export const METHODS: readonly string[] = ["cash", "bank", "etransfer", "other"];
+/** Card R2 (review A2): the refusal of a handover whose giver and receiver are the same person. */
+export const SELF_HANDOVER = "You cannot hand cash to yourself: choose who is taking it.";
 const DAY_MS = 86_400_000;
 const HALF_CENT = 0.005;
 
@@ -502,8 +507,8 @@ function readDate(v: unknown): Date | null {
  *
  * Refuses, in this order: no cashier, no actor, an amount that is not positive, an unknown cashier, no
  * recipient (and no cash manager configured), an unknown recipient, an actor who is neither party nor an
- * admin, more than is held, a part-handover with no reason; then (new) a method, note or date the database
- * cannot hold.
+ * admin, more than is held, a part-handover with no reason; then (new, card R2) a receiver who is the giver;
+ * then (new) a method, note or date the database cannot hold.
  */
 export async function record(db: Tx, config: Config, input: RecordInput | null | undefined, now: Date, random?: () => number): Promise<RecordResult> {
   const inp: RecordInput = input || {};
@@ -542,6 +547,10 @@ export async function record(db: Tx, config: Config, input: RecordInput | null |
   if (leftover > HALF_CENT && !notes) {
     throw new Error(formatMoney(leftover) + " would stay in " + from.name + "'s hands. Please give a reason.");
   }
+
+  // Card R2 (review A2), new: nobody hands cash to themselves, whoever records it. Checked after every
+  // refusal the old code had, so a refusal it shared reads as before; before anything is written.
+  if (from.staffId === to.staffId) throw new Error(SELF_HANDOVER);
 
   const handedOn = readDate(inp.handedOn) || now;
   const handoverId = newId("H", { now, random, chars: 10 });

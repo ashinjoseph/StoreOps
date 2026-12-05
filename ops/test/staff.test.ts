@@ -113,7 +113,11 @@ describe("rpcGetStaffDirectory", () => {
 
 describe("rpcGetAllStaff", () => {
   it("returns the eight fields, startDate always null, and no PIN", async () => {
-    const out = (await rpcGetAllStaff(ctx())) as Array<Record<string, unknown>>;
+    // Card R2: it carries the rates, so it asks viewerCanSeePay itself (the router's contract says admin first).
+    const as = (role: string) => ({ ...ctx(), session: { staffId: "S_001", name: "Ada Quill", role, companiesAuthorized: [], expiresAt: 0 } as never });
+    await expect(rpcGetAllStaff(ctx())).rejects.toThrow("FORBIDDEN");
+    await expect(rpcGetAllStaff(as("manager"))).rejects.toThrow("FORBIDDEN");
+    const out = (await rpcGetAllStaff(as("admin"))) as Array<Record<string, unknown>>;
     expect(out.map((s) => s["staffId"])).toEqual(["S_001", "S_002", "S_003", "S_004", "S_005"]);
     for (const s of out) {
       expect(Object.keys(s)).toEqual(["staffId", "name", "hourlyRate", "active", "role", "companiesAuthorized", "email", "startDate"]);

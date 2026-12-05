@@ -404,12 +404,27 @@ describe("record", () => {
     expect(await count("cash_handovers")).toBe(4);
   });
 
-  it("allows a handover to oneself, to an inactive person, and the recipient named over the default (as the old code did)", async () => {
+  it("allows a handover to an inactive person, and the recipient named over the default (as the old code did)", async () => {
     await closed("S1", "S_003", "2026-11-10", 500);
     await owner.query("update ops.staff set active = false where staff_id = 'S_005'");
-    await recordIn({ fromStaffId: "S_003", toStaffId: "S_003", amount: 10, actorId: "S_003", notes: "x" });
+    await recordIn({ fromStaffId: "S_003", toStaffId: "S_001", amount: 10, actorId: "S_003", notes: "x" });
     await recordIn({ fromStaffId: "S_003", toStaffId: "S_005", amount: 10, actorId: "S_001", notes: "x" });
-    expect((await history(10)).map((h) => h.toStaffId).sort()).toEqual(["S_003", "S_005"]);
+    expect((await history(10)).map((h) => h.toStaffId).sort()).toEqual(["S_001", "S_005"]);
+  });
+
+  it("card R2: refuses a handover to oneself, whoever records it, after the old refusals and before anything is written (the old code allowed it)", async () => {
+    await closed("S1", "S_003", "2026-11-10", 500);
+    await closed("S2", "S_002", "2026-11-10", 40);
+    const SELF = "You cannot hand cash to yourself: choose who is taking it.";
+    await expect(recordIn({ fromStaffId: "S_003", toStaffId: "S_003", amount: 10, actorId: "S_003", notes: "x" })).rejects.toThrow(SELF);
+    await expect(recordIn({ fromStaffId: "S_003", toStaffId: "S_003", amount: 10, actorId: "S_001", notes: "x" })).rejects.toThrow(SELF);
+    // The cash manager's own cash with no recipient: the default is themselves.
+    await expect(recordIn({ fromStaffId: "S_002", amount: 40, actorId: "S_002" })).rejects.toThrow(SELF);
+    // An old refusal still comes first (more than is held; a part with no reason).
+    await expect(recordIn({ fromStaffId: "S_003", toStaffId: "S_003", amount: 900, actorId: "S_003" })).rejects.toThrow("Cleo Marsh is holding $500.00");
+    await expect(recordIn({ fromStaffId: "S_003", toStaffId: "S_003", amount: 10, actorId: "S_003" })).rejects.toThrow("Please give a reason");
+    expect(await count("cash_handovers")).toBe(0);
+    expect(await count("audit_log")).toBe(0);
   });
 
   it("makes ids that do not collide when one handover settles many shifts, in one second, even if the random numbers repeat", async () => {

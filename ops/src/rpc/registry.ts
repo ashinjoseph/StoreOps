@@ -54,7 +54,7 @@ import { rpcGetReconciliation, rpcReconcileDay } from "./handlers/reconcile";
 import { rpcReconcilePastDay } from "./handlers/reconcile-past";
 import { rpcGetSalesByChannel } from "./handlers/sales-channels";
 import { rpcGetSalesDashboard } from "./handlers/sales-dashboard";
-import { rpcGetSettings, rpcUpdateSetting } from "./handlers/settings";
+import { rpcGetSettings, rpcMakeReportLink, rpcUpdateSetting } from "./handlers/settings";
 import { rpcCreateStaff, rpcGetStaffAdmin, rpcPreviewRateChange, rpcSetStaffPin, rpcUpdateStaff } from "./handlers/staff-admin";
 import { rpcCloseShift, rpcNotifyShiftOpen, rpcOpenShift } from "./handlers/shifts";
 import { rpcCorrectTillSession, rpcGetTillCorrection } from "./handlers/till-corrections";
@@ -111,6 +111,7 @@ export const handlers: RpcHandlers = {
   rpcReconcilePastDay,
   rpcGetSettings,
   rpcUpdateSetting,
+  rpcMakeReportLink,
   rpcRunBackupNow,
   rpcGetStaffAdmin,
   rpcCreateStaff,

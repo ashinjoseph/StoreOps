@@ -217,8 +217,81 @@ describe("an updated invoice replaces the one it updates (card P5-18)", () => {
     expect(copy.review.confirm.revision.words).toMatch(/copy.*Set it aside/);
     const r = await confirmReplacing(copy.id, old.receipt.id);
     expect(r.ok).toBe(false);
-    expect(r.error?.message).toMatch(/same figures.*copy.*Set it aside instead/);
+    // Card R2: a copy of a receipt ON THE BOOKS is refused before replacing is even considered (the words below).
+    expect(r.error?.message).toMatch(/copy of invoice FW-2001 already on the books.*Set it aside/);
     expect((await rows()).find((x: any) => x.purchase_id === old.receipt.id).status).toBe("confirmed");
+  });
+
+  // ── Card R2 (review A8): a copy of an invoice on the books cannot be confirmed at all ──
+  const COPY_WORDS = "This is a copy of invoice FW-2001 already on the books (same supplier, number and figures): it cannot be confirmed. Set it aside.";
+  const COPY_REFUSED = COPY_WORDS + " Nothing was confirmed.";
+
+  it("card R2: a copy of a receipt on the books is refused for every role, with or without a reason, with or without replaces; the review says so and offers Set aside; the books count it once", async () => {
+    const ws = await newSupplier("Fictional Wholesale");
+    const old = await onTheBooks("cstore", ws, ORDER(FIRST));
+    const copy = await readOnly(FIRST, ws);
+    for (const who of [MANAGER, ADMIN]) {
+      const c = (await reviewOf(copy.id, who)).confirm;
+      expect(c.allowed, who).toBe(false);
+      expect(c.copyOnBooks).toBe(COPY_WORDS);
+      expect(c.why[0]).toBe(COPY_WORDS);
+    }
+    const costRows = [await count("item_costs"), await count("receipt_observations")];
+    const tries: Array<[string, Record<string, unknown>]> = [
+      [MANAGER, {}],
+      [ADMIN, {}],
+      [ADMIN, { reason: "It really is a second delivery, trust me." }],
+      [ADMIN, { reason: "It really is a second delivery, trust me.", replaces: old.receipt.id }],
+      [MANAGER, { replaces: old.receipt.id }],
+    ];
+    for (const [who, extra] of tries) {
+      const r = await reviewOf(copy.id, who);
+      const a = await rpc("rpcConfirmReceipt", [T[who], { originalId: copy.id, draftId: r.draft.id, learnSigns: [], rememberSpelling: false, ...extra }]);
+      expect(a.ok, JSON.stringify([who, extra])).toBe(false);
+      expect(a.error?.message).toBe(COPY_REFUSED);
+    }
+    expect((await rows()).filter((x: any) => x.status === "confirmed")).toHaveLength(1);
+    expect((await books("cstore")).result.totals).toMatchObject({ count: 1, total: "113.00" });
+    expect([await count("item_costs"), await count("receipt_observations")]).toEqual(costRows);
+    // Set aside, with the sheet's reason, through the existing call.
+    await ok("rpcSetReceiptAside", [T[MANAGER], { id: copy.id, aside: true, reason: review.COPY_ASIDE_REASON }]);
+    expect(await w.owner.one("select status, set_aside_reason from ops.receipt_originals where receipt_id = $1", [copy.id])).toEqual({ status: "set_aside", set_aside_reason: "A copy of an invoice already on the books" });
+  });
+
+  it("card R2: voiding the receipt on the books makes its copy confirmable again", async () => {
+    const ws = await newSupplier("Fictional Wholesale");
+    const old = await onTheBooks("cstore", ws, ORDER(FIRST));
+    const copy = await readOnly(FIRST, ws);
+    expect((await confirmIt(copy.id)).error?.message).toBe(COPY_REFUSED);
+    await ok("rpcVoidReceipt", [T[MANAGER], { receiptId: old.receipt.id, reason: "scanned on the wrong day" }]);
+    const c = (await reviewOf(copy.id)).confirm;
+    expect(c.copyOnBooks).toBeNull();
+    const done = await confirmIt(copy.id, { reason: c.reasonNeeded ? "The first one was voided: this is the one." : undefined });
+    expect(done.ok, done.error?.message).toBe(true);
+    expect((await books("cstore")).result.totals).toMatchObject({ count: 1, total: "113.00" });
+  });
+
+  it("card R2: two drafts that are copies of each other (neither on the books): the first may be confirmed, and the other is then a copy of a receipt on the books and refused", async () => {
+    const ws = await newSupplier("Fictional Wholesale");
+    const a = await readOnly(FIRST, ws);
+    const b = await readOnly(FIRST, ws);
+    expect(b.review.confirm.revision).toMatchObject({ purchaseId: a.review.draft.id, status: "draft", sameFigures: true });
+    expect(b.review.confirm.copyOnBooks).toBeNull();
+    const first = await confirmIt(b.id, { reason: (await reviewOf(b.id)).confirm.reasonNeeded ? "The other scan is the same invoice." : undefined });
+    expect(first.ok, first.error?.message).toBe(true);
+    const other = (await reviewOf(a.id)).confirm;
+    expect(other.allowed).toBe(false);
+    expect(other.copyOnBooks).toBe(COPY_WORDS);
+    expect((await confirmIt(a.id, { by: ADMIN, reason: "Confirm it anyway, please." })).error?.message).toBe(COPY_REFUSED);
+    expect((await books("cstore")).result.totals).toMatchObject({ count: 1, total: "113.00" });
+  });
+
+  it("card R2: an updated invoice (different figures) is not a copy: it still replaces as built", async () => {
+    const ws = await newSupplier("Fictional Wholesale");
+    const old = await onTheBooks("cstore", ws, ORDER(FIRST));
+    const neu = await readOnly(UPDATED, ws);
+    expect(neu.review.confirm.copyOnBooks).toBeNull();
+    expect((await confirmReplacing(neu.id, old.receipt.id)).ok).toBe(true);
   });
 
   it("replacing only what is offered: another receipt, another business's, nothing, or not a string is refused, and nothing changes", async () => {

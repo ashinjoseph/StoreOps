@@ -186,6 +186,7 @@ export function createRpcRouter(deps: RpcRouterDeps): (request: Request) => Prom
           env: deps.env,
           fetch: deps.fetch ?? ((input, init) => fetch(input, init)),
           now,
+          origin: new URL(request.url).origin,
         };
         const rest = entry.needs_session ? args.slice(1) : args;
         const result = await handler(ctx, ...rest);

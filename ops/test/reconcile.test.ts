@@ -417,19 +417,52 @@ describe("switching Clover off does not switch the close message off (old: recon
 // ── link.js: the dashboard link ─────────────────────────────
 
 describe("the public dashboard link (old: link.js)", () => {
-  async function bodyWith(url: string | undefined): Promise<string> {
+  // Card R2 (ADR-0035): the message carries the link only while it holds this app's report secret. The
+  // old suite's rules are kept by giving each link the secret (as the parity harness does, REPORT_LINK_RULE)
+  // and reading the link back without it; `raw` stores the URL exactly as given.
+  const KEY = "TEST-fictional-report-key-0123456789abcdefg";
+  const withKey = (url: string): string => {
+    if (url.trim() === "") return url;
+    const m = /^(.*?)(\s*)$/s.exec(url) as RegExpExecArray;
+    return `${m[1]}${(m[1] as string).includes("?") ? "&" : "?"}k=${KEY}${m[2]}`;
+  };
+  async function bodyWith(url: string | undefined, opts: { raw?: boolean; secret?: string | null } = {}): Promise<string> {
     await owner.query("delete from ops.audit_log");
     await owner.query("delete from ops.validation_results");
     await owner.query("delete from ops.sales");
     await owner.query("delete from ops.till_sessions");
-    await setConfig({ whatsapp_template_shift_close: null, public_report_url: url === undefined ? null : url });
+    const stored = url === undefined ? null : opts.raw ? url : withKey(url);
+    await setConfig({ whatsapp_template_shift_close: null, public_report_url: stored, public_report_secret: opts.secret === undefined ? KEY : opts.secret });
     await CST();
     await saleTotal("CST-1", "cstore", 600, 1240);
     const n = net();
     await run(n);
     return n.messages()[0]?.plain ?? "";
   }
-  const linkIn = (body: string) => (/Sales dashboard: (\S+)/.exec(body) || [])[1] || null;
+  const linkIn = (body: string) => {
+    const link = (/Sales dashboard: (\S+)/.exec(body) || [])[1] || null;
+    return link === null ? null : link.replace(`k=${KEY}&`, "").replace(`&k=${KEY}`, "");
+  };
+
+  it("card R2: the old app's address as imported (no key), a wrong key, an old key, or no secret: no link, and nothing false in its place", async () => {
+    for (const [url, opts] of [
+      ["https://script.google.com/macros/s/AKfy123/exec", { raw: true }],
+      ["https://ops.example.test/?v=sales&k=WRONG-fictional-report-key-0123456789abcdef", { raw: true }],
+      ["https://ops.example.test/?v=sales&k=" + KEY, { raw: true, secret: "NEWER-fictional-report-key-0123456789abcdef" }],
+      ["https://ops.example.test/?v=sales&k=" + KEY, { raw: true, secret: null }],
+    ] as const) {
+      const body = await bodyWith(url, opts);
+      expect(body.indexOf("Sales dashboard"), url).toBe(-1);
+      expect(body).not.toContain("script.google.com");
+      expect(body).not.toContain("k=");
+      expect(body).toMatch(/StoreOps · automated/);
+    }
+  });
+
+  it("card R2: the link the button makes (it already says v=sales) is carried exactly as made", async () => {
+    const made = "https://ops.example.test/?v=sales&k=" + KEY;
+    expect((/Sales dashboard: (\S+)/.exec(await bodyWith(made, { raw: true })) || [])[1]).toBe(made);
+  });
 
   it("nothing configured means no link, not a dead one", async () => {
     const body = await bodyWith("");
