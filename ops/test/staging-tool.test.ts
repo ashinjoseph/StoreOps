@@ -86,6 +86,15 @@ describe("preflight", () => {
       expect(hint(near), near).toMatch(/is close to ops_owner but not exactly it/);
     }
     expect(hint("someone")).toMatch(/signs in as another user/);
+    // The password's SHAPE, never the password: brackets left from the template, spaces, an unfilled placeholder.
+    const withPassword = (pw: string): string => preflight({ ...good(), OPS_DB_OWNER_URL: OWNER_URL.replace(`:${PASSWORD}@`, `:${pw}@`) }).lines.join("\n");
+    expect(withPassword(`[${PASSWORD}]`)).toMatch(/square brackets around the password/);
+    expect(withPassword(`%5B${PASSWORD}%5D`)).toMatch(/square brackets around the password/);
+    expect(withPassword("[YOUR-PASSWORD]")).toMatch(/still says \[YOUR-PASSWORD\]/);
+    expect(withPassword(`${PASSWORD}%20`)).toMatch(/a space or a line break in the password/);
+    expect(withPassword(`%20${PASSWORD}`)).toMatch(/a space or a line break in the password/);
+    for (const pw of [`[${PASSWORD}]`, `${PASSWORD}%20`]) expect(withPassword(pw)).not.toContain(PASSWORD);
+    expect(preflight({ ...good(), OPS_DB_OWNER_URL: `  ${OWNER_URL}\n` }).ok).toBe(true);
     expect(preflight({ ...good(), OPS_DB_OWNER_URL: OWNER_URL.replace(`ops_owner.${REF}:${PASSWORD}@`, "") }).lines.join("\n")).toMatch(/has no user in it/);
     for (const user of [`postgres.${REF}`, `Ops_Owner.${REF}`, "someone", `${REF}.ops_owner`]) {
       const text = hint(user);

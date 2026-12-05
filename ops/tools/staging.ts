@@ -83,6 +83,18 @@ function ownerUrlProblem(value: string): string | null {
   // On Supabase's pooler the user is written ops_owner.<project ref>; directly, plain ops_owner.
   if (user !== "ops_owner" && !user.startsWith("ops_owner.")) return wrongUser(user);
   if (url.password === "") return "OPS_DB_OWNER_URL has no password in it: put ops_owner's password where the string says [YOUR-PASSWORD]";
+  // The password's shape only (it is never shown): the mistakes a pasted template invites.
+  let password = url.password;
+  try {
+    password = decodeURIComponent(url.password);
+  } catch {
+    /* a stray % in it: judged as typed */
+  }
+  if (/^\[?YOUR-PASSWORD\]?$/i.test(password)) return "OPS_DB_OWNER_URL still says [YOUR-PASSWORD]: put ops_owner's password there, without the square brackets";
+  if (password.startsWith("[") && password.endsWith("]")) {
+    return "OPS_DB_OWNER_URL has square brackets around the password: Supabase's [YOUR-PASSWORD] is replaced whole, brackets included, by ops_owner's password";
+  }
+  if (/\s/.test(password)) return "OPS_DB_OWNER_URL has a space or a line break in the password: paste the password with nothing before or after it";
   if (/^db\..+\.supabase\.co$/i.test(url.hostname)) {
     return "OPS_DB_OWNER_URL is the database's direct address, which GitHub's runners cannot reach (it has no IPv4): use the Session pooler string instead";
   }
