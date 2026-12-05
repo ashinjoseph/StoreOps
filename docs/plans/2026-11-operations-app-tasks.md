@@ -1760,6 +1760,18 @@ by hand. **The owner agreed (Nov 28).** The bookkeeper's open questions
 (QuickBooks export, HST, credit notes, dates, records) are in a shared
 question list the owner takes to their next meeting; the answers feed P5-09.
 
+### The review before real data (Dec 5)
+
+The owner asked for agents to test the app by area before real data goes in.
+Six reviewers (security, the money modules, receipts and assistants, mobile
+view, UI design, a functional review) ran it locally with the fictional
+store and reported; none changed the code. Their findings, combined and
+ranked, with the questions for the owner:
+[Review before real data](2026-12-review-before-real-data.md). Thirteen
+items are marked "before real data", eleven "should", and the consolidation
+work is listed for after the switch. Nothing from it is built yet: the owner
+decides what goes first.
+
 ## Phase 6 — App
 
 ### P6-01 · Installable web app · T2
