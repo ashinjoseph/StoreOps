@@ -328,13 +328,14 @@ export async function signInCheck(deps: SignInDeps): Promise<Outcome> {
   }
   if (res.status === 200 && body.ok === true && result && result.success === false) {
     const said = typeof result.error === "string" ? result.error : "";
-    if (/^Too many failed attempts/.test(said)) {
+    // The Operations app's words since card R1 (auth/limits.ts MESSAGES); the old ones are still recognised.
+    if (/^Too many (failed attempts|wrong tries)|^Sign-in on new phones is paused/.test(said)) {
       lines.push(
         error(
           `The fictional admin is locked out by the app's own lockout (5 refused sign-ins within 60 minutes), so this run's PIN was not even checked. The earlier refusals mean OPS_STAGING_PIN_PEPPER in GitHub is not the same value as PIN_PEPPER on the Worker. Make the two the same (${FICTIONAL_SECTION}, item 1), wait until 60 minutes after the first refused attempt, then re-run.`,
         ),
       );
-    } else if (said === "Account is inactive") {
+    } else if (said === "Account is inactive" || said.startsWith("This account is switched off")) {
       lines.push(error(`The fictional admin is switched off (inactive) in the staging app, so the sign-in check cannot tell whether the peppers match. Switch the person back on in Staff, or see ${FICTIONAL_SECTION}, item 7.`));
     } else {
       lines.push(

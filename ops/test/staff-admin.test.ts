@@ -605,7 +605,7 @@ describe("rpcUpdateStaff", () => {
     expect((await call("rpcUpdateStaff", [admin, edit("S_003", { active: false, reason: "Moved away" })])).ok).toBe(true);
     expect(await sessionsOf("S_003")).toBe(0);
     for (const t of [t1, t2]) expect((await call("rpcGetMe", [t])).error?.message).toBe("NOT_LOGGED_IN");
-    expect((await signIn("Cleo Marsh", "3333")).result).toEqual({ success: false, error: "Account is inactive" });
+    expect((await signIn("Cleo Marsh", "3333")).result).toEqual({ success: false, error: "This account is switched off: ask a manager." }); // card R1 words
     expect(await sessionsOf("S_001")).toBe(1); // nobody else is signed out
     expect((await call("rpcUpdateStaff", [admin, edit("S_003", { active: true, reason: "Back again" })])).result.record.active).toBe(true);
     expect((await signIn("Cleo Marsh", "3333")).result).toMatchObject({ success: true, staffId: "S_003" });
@@ -835,7 +835,7 @@ describe("rpcSetStaffPin", () => {
 
   it("clears a lockout made by real failed sign-ins", async () => {
     for (let i = 0; i < 5; i++) expect((await signIn("Cleo Marsh", "0000")).result.success).toBe(false);
-    expect((await signIn("Cleo Marsh", "3333")).result.error).toMatch(/^Too many failed attempts/);
+    expect((await signIn("Cleo Marsh", "3333")).result.error).toMatch(/^Too many wrong tries for this name/); // card R1 words
     expect((await listAs()).staff.find((p: any) => p.staffId === "S_003").lockedOut).toBe(true);
     const out = await setPinFor({ staffId: "S_003", pin: "9070" });
     expect(out.lockoutCleared).toBe(true);
@@ -853,7 +853,7 @@ describe("rpcSetStaffPin", () => {
 
   it("an inactive person's PIN may be set; it does not let them sign in", async () => {
     await expect(setPinFor({ staffId: "S_007", pin: "1212" })).resolves.toMatchObject({ staffId: "S_007" });
-    expect((await signIn("Gus Lowe", "1212")).result).toEqual({ success: false, error: "Account is inactive" });
+    expect((await signIn("Gus Lowe", "1212")).result).toEqual({ success: false, error: "This account is switched off: ask a manager." }); // card R1 words
   });
 
   it("refuses a bad PIN or an unknown person, writing nothing; the audit row is staff.pin_set naming the admin", async () => {

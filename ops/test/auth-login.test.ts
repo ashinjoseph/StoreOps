@@ -92,6 +92,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await owner.query("delete from ops.sessions");
   await owner.query("delete from ops.login_failures");
+  await owner.query("delete from ops.signin_refusals"); // card R1: the overall count, kept apart per test
   await owner.query("delete from ops.audit_log");
   await owner.query("delete from ops.config");
 });
@@ -141,12 +142,41 @@ const sansToken = (r: Record<string, unknown>) => ({ ...r, token: r["token"] ===
 const failureCount = async (key: string) => (await db.one<{ n: number }>("select count(*)::int as n from ops.login_failures where name_key = $1", [key])).n;
 const sessionCount = async () => (await db.one<{ n: number }>("select count(*)::int as n from ops.sessions")).n;
 
-/** The new answer equals the old one (token aside), and so does the audit row. Returns the new result. */
+// ---- card R1 (docs/adr/0034-sign-in-limits-and-known-devices.md): the stated differences from the old app ----
+// The old answer and audit row, as the Operations app now gives them. Nothing else may differ.
+//   - The name lock's words: "Too many failed attempts. Try again in N minutes." becomes NAME_LOCKED(N).
+//   - A login.fail row never holds the typed name: the matched person's id, else "unknown name"; an unknown
+//     name's details carry a 12-character keyed hash; a lock's details say which limit ("name").
+// The switched-off answers change too (decision 4); those tests say so where they are.
+const NAME_LOCKED = (n: number) => `Too many wrong tries for this name. Try again in ${n} minute${n === 1 ? "" : "s"}, or ask a manager to let you sign in.`;
+function r1Result(old: Record<string, unknown>): Record<string, unknown> {
+  const m = typeof old["error"] === "string" ? /^Too many failed attempts\. Try again in (\d+) minutes\.$/.exec(old["error"]) : null;
+  return m ? { ...old, error: NAME_LOCKED(Number(m[1])) } : old;
+}
+function expectR1Audit(neu: Array<Record<string, string | null>>, old: Array<Record<string, string | null>>): void {
+  expect(neu.length).toBe(old.length);
+  old.forEach((o, i) => {
+    const n = neu[i] as Record<string, string | null>;
+    if (o["action"] !== "login.fail") return expect(n).toEqual(o);
+    expect({ actorId: n["actorId"], action: n["action"], targetType: n["targetType"] }).toEqual({ actorId: o["actorId"], action: o["action"], targetType: o["targetType"] });
+    // The old row names a person by id after a PIN check, and by the typed name (trimmed) for an unknown name or a lock.
+    const typedTarget = o["details"] === "unknown_name" || /^rate_limited/.test(o["details"] ?? "");
+    const person = PEOPLE.find((p) => (typedTarget ? p.name === (o["targetId"] ?? "").trim() : p.id === o["targetId"]));
+    expect(n["targetId"]).toBe(person ? person.id : "unknown name");
+    const hash = person ? "" : " #[0-9a-f]{12}";
+    const lock = /^rate_limited: (\d+)min$/.exec(o["details"] ?? "");
+    if (o["details"] === "unknown_name") expect(n["details"]).toMatch(new RegExp(`^unknown_name${hash}$`));
+    else if (lock) expect(n["details"]).toMatch(new RegExp(`^rate_limited: name, ${lock[1]}min${hash}$`));
+    else expect(n["details"]).toBe(o["details"]);
+  });
+}
+
+/** The new answer equals the old one (token aside) and so does the audit row, but for card R1's stated differences. Returns the new result. */
 async function same(w: Awaited<ReturnType<typeof world>>, name: unknown, code: unknown, minutes = 0) {
   const { old, neu } = await w.both(name, code, minutes);
-  expect(sansToken(neu.result)).toEqual(sansToken(old.result));
+  expect(sansToken(neu.result)).toEqual(sansToken(r1Result(old.result)));
   expect(Object.keys(neu.result).sort()).toEqual(Object.keys(old.result).sort());
-  expect(neu.audit).toEqual(old.audit);
+  expectR1Audit(neu.audit, old.audit);
   return neu.result;
 }
 
@@ -204,9 +234,10 @@ describe("failures", () => {
     expect(wrong.neu.result).toEqual(wrong.old.result);
     expect(unknown.neu.result).toEqual(unknown.old.result);
     expect(wrong.neu.audit).toEqual(wrong.old.audit);
-    expect(unknown.neu.audit).toEqual(unknown.old.audit);
+    expectR1Audit(unknown.neu.audit, unknown.old.audit);
     expect(wrong.neu.audit).toEqual([{ actorId: "SYSTEM", action: "login.fail", targetType: "staff", targetId: "S1", details: "wrong_code" }]);
-    expect(unknown.neu.audit).toEqual([{ actorId: "SYSTEM", action: "login.fail", targetType: "staff", targetId: "Nobody Atall", details: "unknown_name" }]);
+    // Card R1: never the typed name; "unknown name" and a keyed hash of it.
+    expect(unknown.neu.audit).toEqual([{ actorId: "SYSTEM", action: "login.fail", targetType: "staff", targetId: "unknown name", details: expect.stringMatching(/^unknown_name #[0-9a-f]{12}$/) }]);
     expect(await failureCount("asha example")).toBe(1);
     expect(await failureCount("nobody atall")).toBe(1);
     expect(await sessionCount()).toBe(0);
@@ -224,17 +255,22 @@ describe("failures", () => {
     expect((await db.one<{ n: number }>("select count(*)::int as n from ops.login_failures")).n).toBe(0);
   });
 
-  it("an inactive person: 'Account is inactive', audit 'inactive', and (as today) no failure is counted", async () => {
+  // Card R1 (decision 4) changes this on purpose: the old app said "Account is inactive" before looking at the
+  // PIN, so anyone could learn who had left. Now a wrong PIN gets the usual answer and is counted; the RIGHT PIN
+  // (the person has proved who they are) is told the account is switched off, and is not counted.
+  it("an inactive person: the right PIN is told 'switched off', audit 'inactive', not counted; a wrong PIN is an ordinary refusal, counted", async () => {
     const w = await world();
     const { old, neu } = await w.both("Cara Gone", "2468");
-    expect(neu.result).toEqual({ success: false, error: "Account is inactive" });
-    expect(neu.result).toEqual(old.result);
+    expect(old.result).toEqual({ success: false, error: "Account is inactive" });
+    expect(neu.result).toEqual({ success: false, error: "This account is switched off: ask a manager." });
     expect(neu.audit).toEqual(old.audit);
     expect(neu.audit).toEqual([{ actorId: "SYSTEM", action: "login.fail", targetType: "staff", targetId: "S3", details: "inactive" }]);
     expect(await failureCount("cara gone")).toBe(0);
-    // Even a wrong PIN says inactive (the old code never looks at the code for an inactive person).
-    expect((await same(w, "Cara Gone", "9999"))["error"]).toBe("Account is inactive");
-    expect(await failureCount("cara gone")).toBe(0);
+    const wrong = await w.both("Cara Gone", "9999");
+    expect(wrong.old.result).toEqual({ success: false, error: "Account is inactive" });
+    expect(wrong.neu.result).toEqual({ success: false, error: "Invalid name or code" });
+    expect(wrong.neu.audit).toEqual([{ actorId: "SYSTEM", action: "login.fail", targetType: "staff", targetId: "S3", details: "inactive, wrong_code" }]);
+    expect(await failureCount("cara gone")).toBe(1);
   });
 
   it("a person with no stored PIN cannot sign in: the same answer and audit as a wrong code", async () => {
@@ -265,16 +301,16 @@ describe("lockout (Auth.gs:192-227), same arithmetic, counted in ops.login_failu
     expect(await failureCount("asha example")).toBe(5);
     // First failure was at minute 0, so at minute 10 there are 60 - 10 = 50 minutes left.
     const locked = await w.both("Asha Example", "4821", 10);
-    expect(locked.neu.result).toEqual({ success: false, error: "Too many failed attempts. Try again in 50 minutes." });
-    expect(locked.neu.result).toEqual(locked.old.result);
-    expect(locked.neu.audit).toEqual(locked.old.audit);
-    expect(locked.neu.audit).toEqual([{ actorId: "SYSTEM", action: "login.fail", targetType: "staff", targetId: "Asha Example", details: "rate_limited: 50min" }]);
+    expect(locked.old.result).toEqual({ success: false, error: "Too many failed attempts. Try again in 50 minutes." });
+    expect(locked.neu.result).toEqual({ success: false, error: NAME_LOCKED(50) }); // card R1's words
+    expectR1Audit(locked.neu.audit, locked.old.audit);
+    expect(locked.neu.audit).toEqual([{ actorId: "SYSTEM", action: "login.fail", targetType: "staff", targetId: "S1", details: "rate_limited: name, 50min" }]);
     expect(await sessionCount()).toBe(0);
     // A locked attempt is not itself counted.
     expect(await failureCount("asha example")).toBe(5);
     // Rounding up: 59 minutes 30 seconds after the first failure is 1 minute left.
     const oneLeft = await same(w, "Asha Example", "4821", 59.5);
-    expect(oneLeft["error"]).toBe("Too many failed attempts. Try again in 1 minutes.");
+    expect(oneLeft["error"]).toBe(NAME_LOCKED(1));
     // Once login_lockout_mins have passed, sign-in works again and the old failures are gone.
     const open = await same(w, "Asha Example", "4821", 60);
     expect(open["success"]).toBe(true);
@@ -294,21 +330,29 @@ describe("lockout (Auth.gs:192-227), same arithmetic, counted in ops.login_failu
     const w = await world();
     for (let i = 0; i < 5; i++) await same(w, i % 2 ? "ASHA EXAMPLE" : "Asha Example", "0000", i);
     expect(await failureCount("asha example")).toBe(5);
-    expect((await same(w, "Asha Example", "4821", 6))["error"]).toMatch(/^Too many failed attempts/);
+    expect((await same(w, "Asha Example", "4821", 6))["error"]).toBe(NAME_LOCKED(54));
     expect((await same(w, "Ben Sample", "1357", 6))["success"]).toBe(true);
   });
 
   it("unknown names lock too (the key is the typed name)", async () => {
     const w = await world();
     for (let i = 0; i < 5; i++) await same(w, "Nobody Atall", "1234", i);
-    expect((await same(w, "  nobody atall ", "1234", 6))["error"]).toBe("Too many failed attempts. Try again in 54 minutes.");
+    expect((await same(w, "  nobody atall ", "1234", 6))["error"]).toBe(NAME_LOCKED(54));
   });
 
-  it("an inactive person who is locked is told they are locked first (the lockout check comes first)", async () => {
+  // Card R1 (decision 4) changes this on purpose: the old app never counted an inactive person's attempts, so
+  // five wrong PINs left them "inactive" while any other name was locked, which told who had left.
+  it("an inactive person's wrong PINs count like anyone's: five lock the name, and the lock is said first", async () => {
     const w = await world();
-    for (let i = 0; i < 5; i++) await same(w, "Cara Gone", "0000", i);
-    // Inactive never counts, so Cara is not locked: still 'inactive'.
-    expect((await same(w, "Cara Gone", "2468", 6))["error"]).toBe("Account is inactive");
+    for (let i = 0; i < 5; i++) {
+      const { old, neu } = await w.both("Cara Gone", "0000", i);
+      expect(old.result).toEqual({ success: false, error: "Account is inactive" });
+      expect(neu.result).toEqual({ success: false, error: "Invalid name or code" });
+    }
+    expect(await failureCount("cara gone")).toBe(5);
+    const { old, neu } = await w.both("Cara Gone", "2468", 6);
+    expect(old.result).toEqual({ success: false, error: "Account is inactive" });
+    expect(neu.result).toEqual({ success: false, error: NAME_LOCKED(54) });
   });
 
   it("a failure after the window has passed starts a new count (the old window is fixed from the first failure)", async () => {
@@ -324,7 +368,7 @@ describe("lockout (Auth.gs:192-227), same arithmetic, counted in ops.login_failu
     const w = await world([["login_max_fails", "2"], ["login_lockout_mins", "10"]]);
     await same(w, "Ben Sample", "0000", 0);
     await same(w, "Ben Sample", "0000", 1);
-    expect(await same(w, "Ben Sample", "1357", 2)).toEqual({ success: false, error: "Too many failed attempts. Try again in 8 minutes." });
+    expect(await same(w, "Ben Sample", "1357", 2)).toEqual({ success: false, error: NAME_LOCKED(8) });
     expect((await same(w, "Ben Sample", "1357", 10))["success"]).toBe(true);
 
     await owner.query("delete from ops.config");
@@ -334,7 +378,7 @@ describe("lockout (Auth.gs:192-227), same arithmetic, counted in ops.login_failu
     for (let i = 0; i < 4; i++) await same(blank, "Ben Sample", "0000", i);
     expect((await same(blank, "Ben Sample", "1357", 4))["success"]).toBe(true); // 4 < the default 5
     for (let i = 0; i < 5; i++) await same(blank, "Ben Sample", "0000", 10 + i);
-    expect((await same(blank, "Ben Sample", "1357", 20))["error"]).toBe("Too many failed attempts. Try again in 50 minutes."); // default 60, first fail at 10
+    expect((await same(blank, "Ben Sample", "1357", 20))["error"]).toBe(NAME_LOCKED(50)); // default 60, first fail at 10
   });
 });
 
@@ -378,7 +422,7 @@ describe("the client cannot choose who it is", () => {
       // The old code String()s the name: ["Asha Example"] becomes "Asha Example", which is a real person with PIN 4821.
       expect(sansToken(neu.result), JSON.stringify(name)).toEqual(sansToken(old.result));
       if (neu.result["success"] === true) expect(neu.result["staffId"]).toBe("S1");
-      expect(neu.audit).toEqual(old.audit);
+      expectR1Audit(neu.audit, old.audit);
     }
     // Nothing but the one legitimate session exists, and no row of other people's data changed.
     expect(await sessionCount()).toBeLessThanOrEqual(1);
@@ -437,7 +481,7 @@ describe("attempts sent at the same moment (found in review; the old app had thi
       );
       const errors = results.map((r) => (r.success ? "signed in" : r.error));
       expect(errors.filter((e) => e === "Invalid name or code").length).toBe(5);
-      expect(errors.filter((e) => e.startsWith("Too many failed attempts")).length).toBe(7);
+      expect(errors.filter((e) => e.startsWith("Too many wrong tries for this name")).length).toBe(7);
       const n = await db.one<{ n: number }>("select count(*)::int as n from ops.login_failures where name_key = 'ben sample'");
       expect(n.n).toBe(5);
     } finally {
@@ -457,7 +501,7 @@ describe("attempts sent at the same moment (found in review; the old app had thi
       seen.push(r.success ? "signed in" : r.error);
     }
     expect(seen.slice(0, 5)).toEqual(Array(5).fill("Invalid name or code"));
-    expect(seen[5]).toMatch(/^Too many failed attempts/);
+    expect(seen[5]).toMatch(/^Too many wrong tries for this name/);
     await db.query("delete from ops.login_failures");
   });
 });

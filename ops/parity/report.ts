@@ -6,6 +6,7 @@ import { OUTBOUND_RULE, SECRETS_RULE } from "./http";
 import { SIGNED_OUT_RULE, type CaseResult } from "./run";
 import { EXPIRED_SESSIONS_RULE, NEW_ONLY_COLUMNS, VOIDED_PAYMENTS_RULE } from "./writes";
 import { SHEET_ROW_RULE } from "./old-world";
+import { SIGN_IN_RULE, signInTally } from "./sign-in";
 import { pairTimings, reportKeyPairs } from "./worlds";
 import { DELIBERATE_RULES } from "./deliberate";
 
@@ -77,6 +78,9 @@ export function formatSummary(results: readonly CaseResult[]): string {
     lines.push(`  ${rule.name} (applied to ${mine.length} step(s) in ${new Set(mine.map((a) => a.title)).size} case(s)): ${rule.text}`);
     for (const a of mine) lines.push(`    ${a.title}: ${a.d.slice(rule.name.length + 1)}`);
   }
+  lines.push(
+    `sign-in, by rule (ops/parity/sign-in.ts SIGN_IN_RULE): ${SIGN_IN_RULE}; used in this run for ${signInTally.answers} answers, ${signInTally.auditRows} audit rows, ${signInTally.failureRows} failure rows`,
+  );
   lines.push("normalised, by rule (ops/parity/compare.ts): session tokens; ids generated during a case (prefix and stamp kept, random part numbered)");
   lines.push(`outbound HTTP, by rule (ops/parity/http.ts): ${OUTBOUND_RULE.replace(/^outbound HTTP: /, "")}`);
   lines.push(`secrets, by rule (ops/parity/http.ts): ${SECRETS_RULE.replace(/^secrets are /, "")}`);

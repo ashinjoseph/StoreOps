@@ -2127,3 +2127,35 @@ cash handling, receipt revisions, reconcile, public pages. The parity harness
 declares three rules (`REPORT_LINK_RULE`, `PAY_RULE`, `SELF_HANDOVER_RULE`).
 Written first and seen failing on the previous code and against ten
 deliberate mutations. No migration.
+
+
+### A stranger cannot lock you out of your own phone, nor guess fast from one address (card R1)
+
+The Operations app's sign-in, for its public address (review of Dec 5, item
+A1; [ADR-0034](docs/adr/0034-sign-in-limits-and-known-devices.md)):
+
+- **A phone you have signed in on before keeps working** however many wrong
+  PINs someone else types for your name. Each phone keeps a device token per
+  person; its own wrong PINs are counted on their own (10 an hour).
+- **A new phone meets three limits:** 5 wrong tries an hour lock a name (as
+  before), 20 from one network stop that network, 200 in the whole store
+  pause every new phone, each for the rest of the hour, each said in plain
+  words ending *or ask a manager to let you sign in*.
+- **Let them sign in** on the Staff screen (an admin for anyone, a manager
+  for an employee): the person's next sign-in in 15 minutes skips the
+  limits, once.
+- **Nothing tells who exists or who has left:** a wrong name, a wrong PIN, a
+  switched-off person and a person with no PIN get the same answer at the
+  same cost. Someone switched off who types their right PIN is told so.
+- **The audit log never holds a typed name** (a PIN typed into the name box
+  stayed there before); at most 30 refusals an hour per network are written.
+  Network addresses are kept only as a keyed hash.
+- Setting a PIN or deactivating someone forgets their phones. Inside Apps
+  Script nothing changes.
+- Migration 0021 (`device_tokens`, `signin_refusals`, `signin_passes`; not in
+  the nightly copy).
+
+New: `ops/test/signin-limits.test.ts`, `tests/suites/ui-signin-devices.js`;
+`ops/test/auth-login.test.ts`, `staff-admin.test.ts` and `backup-copy.test.ts`
+updated for the new words and tables. Written first and seen failing on the
+previous code and against ten deliberate mutations.

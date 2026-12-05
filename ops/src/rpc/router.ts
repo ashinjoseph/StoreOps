@@ -187,6 +187,8 @@ export function createRpcRouter(deps: RpcRouterDeps): (request: Request) => Prom
           fetch: deps.fetch ?? ((input, init) => fetch(input, init)),
           now,
           origin: new URL(request.url).origin,
+          // What Cloudflare says the client is; it overwrites any value a client sends. None locally (card R1).
+          clientAddress: request.headers.get("cf-connecting-ip"),
         };
         const rest = entry.needs_session ? args.slice(1) : args;
         const result = await handler(ctx, ...rest);

@@ -1629,6 +1629,29 @@
   }
   function hideLoginError() { $('loginError').classList.remove('show'); }
 
+  // Known phones (the Operations app only; card R1, ADR-0034). After a sign-in the server hands this page a
+  // device token for that person; it is kept in localStorage beside the session token, one per name (a shared
+  // till tablet keeps one for each person), and sent with that name's later sign-ins, so a stranger's wrong
+  // PINs cannot lock this phone out. It is no use without the PIN and is kept when signing out. Never shown.
+  function deviceTokensKept_() {
+    try {
+      const kept = JSON.parse(localStorage.getItem('storeops_devices') || '{}');
+      return kept && typeof kept === 'object' && !Array.isArray(kept) ? kept : {};
+    } catch (e) { return {}; }
+  }
+  function deviceTokenFor_(name) {
+    const t = deviceTokensKept_()[name];
+    return typeof t === 'string' ? t : null;
+  }
+  function keepDeviceToken_(name, res) {
+    const t = res.deviceToken;
+    delete res.deviceToken;   // never into state.me or storeops_me
+    if (typeof t !== 'string') return;
+    const kept = deviceTokensKept_();
+    kept[name] = t;
+    try { localStorage.setItem('storeops_devices', JSON.stringify(kept)); } catch (e) {}
+  }
+
   $('loginBtn').onclick = async () => {
     hideLoginError();
     const name = $('loginName').value;
@@ -1641,8 +1664,10 @@
     $('loginBtn').disabled = true;
     $('loginBtn').textContent = 'Signing in…';
     try {
-      const res = await call('rpcLogin', name, pin);
+      // The Operations app also sends this phone's device token for the name (card R1); Apps Script, two arguments as always.
+      const res = isOpsApp_() ? await call('rpcLogin', name, pin, { deviceToken: deviceTokenFor_(name) }) : await call('rpcLogin', name, pin);
       if (!res.success) throw new Error(res.error || 'Sign-in failed');
+      if (isOpsApp_()) keepDeviceToken_(name, res);
       state.token = res.token;
       state.me = res;
       localStorage.setItem('storeops_last_name', name);
@@ -6115,12 +6140,15 @@
       if (p.cashHeld > 0.005) badges += staffBadge_('holds ' + money(p.cashHeld), '#dcfce7', '#166534');
     }
     const meta = staffRoleLabel_(p.role) + ' · ' + staffTillsText_(p.companies) + (isAdmin ? ' · ' + staffRateText_(p.hourlyRate) : '');
+    // Card R1: "Let them sign in" for someone switched on, by the Staff screen's rule (an admin for anyone, a manager for an employee).
+    const letIn = p.active && (isAdmin || p.role === 'employee')
+      ? '<button class="sheet-cancel" data-allow-signin="' + esc(p.staffId) + '" style="flex:0 0 auto;padding:6px 10px;font-size:12px">Let them sign in</button>' : '';
     return '<div class="payroll-card"' + (isAdmin ? ' data-staff-id="' + esc(p.staffId) + '" style="cursor:pointer;' : ' style="') + 'margin-bottom:8px' + (p.active ? '' : ';opacity:.55') + '">' +
       '<div class="payroll-card-head"><div style="flex:1;min-width:0">' +
         '<div style="font-size:13px;font-weight:600">' + esc(p.name) + '</div>' +
         '<div class="payroll-rate">' + esc(meta) + '</div>' +
         (badges ? '<div>' + badges + '</div>' : '') +
-      '</div></div></div>';
+      '</div>' + letIn + '</div></div>';
   }
 
   function renderStaffAdminTab(data) {
@@ -6136,6 +6164,14 @@
     people.forEach(p => { html += staffRowHTML_(p, isAdmin); });
     view.innerHTML = html;
     $('staffAddBtn').onclick = () => { haptic(); openStaffSheet_(isAdmin ? 'admin' : 'manager', null); };
+    view.querySelectorAll('[data-allow-signin]').forEach(el => {
+      el.onclick = ev => {
+        ev.stopPropagation();   // an admin's row opens its sheet; this button does not
+        haptic();
+        const p = people.find(x => x.staffId === el.dataset.allowSignin);
+        if (p) staffAllowSignIn_(p, el);
+      };
+    });
     if (isAdmin) {
       view.querySelectorAll('[data-staff-id]').forEach(el => {
         el.onclick = () => {
@@ -6144,6 +6180,21 @@
           if (p) openStaffSheet_('admin', p);
         };
       });
+    }
+  }
+
+  // "Let them sign in" (card R1): the person's next sign-in in the next 15 minutes skips the sign-in limits,
+  // once, so a new phone gets in while a stranger holds their name locked. The PIN is still needed.
+  async function staffAllowSignIn_(p, btn) {
+    btn.disabled = true;
+    try {
+      await call('rpcAllowSignIn', state.token, { staffId: p.staffId });
+      toast('✓ ' + p.name + ' can sign in once in the next 15 minutes', 'success');
+    } catch (e) {
+      if (e.message && e.message.indexOf('NOT_LOGGED_IN') !== -1) { handleRpcError(e); return; }
+      toast(e.message, 'error');
+    } finally {
+      btn.disabled = false;
     }
   }
 

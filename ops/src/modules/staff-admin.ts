@@ -26,6 +26,8 @@
 // The PIN: checked here (4 to 8 digits), hashed with pin.ts (hashPin / setPin), and never put into an
 // audit row, a message, an answer or a log. Time is the caller's `now`; SQL takes values as parameters.
 // No staff row is ever deleted (the app role cannot); deactivating sets `active = false`.
+import { dropDevices } from "../auth/devices";
+import { PASS_MINUTES } from "../auth/limits";
 import { hashPin, setPin } from "../auth/pin";
 import { ROLES, type Role } from "../auth/types";
 import { companiesOf } from "../auth/sessions";
@@ -538,6 +540,11 @@ export async function update(db: Tx, input: unknown, viewer: Viewer, deps: Updat
   }
   // Signed out everywhere at once (validateSession also refuses an inactive person on every call).
   if (deactivating) await db.query("delete from ops.sessions where staff_id = $1", [before.staffId]);
+  // ... and every phone they signed in on is forgotten, with any pass to sign in (card R1).
+  if (deactivating) {
+    await dropDevices(db, before.staffId);
+    await db.query("delete from ops.signin_passes where staff_id = $1", [before.staffId]);
+  }
 
   // 6. The raise on unpaid days: one UPDATE, the audit row built from its RETURNING.
   let daysChanged = 0;
@@ -619,4 +626,37 @@ export async function setStaffPin(db: Tx, input: unknown, viewer: Viewer & { exp
   const wasLocked = (await lockedOutKeys(db, deps.config, deps.now)).has(person.name_key);
   await db.query("delete from ops.login_failures where name_key = lower(btrim($1))", [person.name]);
   return { staffId: person.staff_id, sessionsEnded: ended.length, lockoutCleared: wasLocked };
+}
+
+// ── Let them sign in (card R1) ─────────────────────────────
+
+export interface AllowSignInResult {
+  staffId: string;
+  name: string;
+  /** When the pass ends, as an ISO string. */
+  until: string;
+}
+
+/**
+ * rpcAllowSignIn (admin for anyone, a manager for an employee only: the Staff screen's rule for who may act on
+ * whom). Gives the person ONE pass: their next sign-in attempt within PASS_MINUTES skips the name lockout, the
+ * address limit, the overall limit and a known phone's own limit, and is used up by that attempt, right or
+ * wrong (login.ts takePass). For a new phone during an attack. The PIN is still needed. A second press replaces
+ * the pass. Audited as login.allow: who gave it, for whom; never a PIN.
+ */
+export async function allowSignIn(db: Tx, input: unknown, viewer: Viewer, now: Date): Promise<AllowSignInResult> {
+  const i = asObject(input);
+  if (viewer.role !== "admin" && viewer.role !== "manager") throw new Error("Only an admin or a manager can let someone sign in.");
+  const staffId = typeof i["staffId"] === "string" ? i["staffId"] : "";
+  const exists = staffId !== "" && (await lockRow(db, "staff", staffId));
+  const person = exists ? await readRow(db, staffId) : null;
+  if (!person) throw new Error("Staff not found: " + String(i["staffId"]));
+  const name = person.name.trim();
+  if (viewer.role === "manager" && person.role !== "employee") throw new Error("A manager can let an employee sign in only: ask an admin.");
+  if (person.active !== true) throw new Error(`${name} is switched off: switch them on first.`);
+  const until = new Date(now.getTime() + PASS_MINUTES * MIN_MS);
+  await db.query("delete from ops.signin_passes where staff_id = $1", [person.staff_id]);
+  await db.query("insert into ops.signin_passes (staff_id, granted_by, granted_at, expires_at) values ($1, $2, $3, $4)", [person.staff_id, viewer.staffId, now, until]);
+  await audit.write(db, { actorId: viewer.staffId, action: "login.allow", targetType: "staff", targetId: person.staff_id, details: `next sign-in within ${PASS_MINUTES} minutes skips the limits, once` }, { now });
+  return { staffId: person.staff_id.trim(), name, until: until.toISOString() };
 }

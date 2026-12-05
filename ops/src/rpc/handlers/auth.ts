@@ -1,5 +1,5 @@
 // rpcLogin and rpcLogout, the two calls that run without a session, and rpcGetMe.
-import { login, logout } from "../../auth/login";
+import { login, loginOptions, logout } from "../../auth/login";
 import { MissingSecretError } from "../../lib/config";
 import type { RpcHandler } from "../types";
 
@@ -14,8 +14,18 @@ export function pinPepper(env: Readonly<Record<string, unknown>>): string {
   return v;
 }
 
-export const rpcLogin: RpcHandler = async (ctx, name, code) =>
-  login({ db: ctx.db, config: await ctx.config(), pepper: pinPepper(ctx.env), now: ctx.now }, name as string, code as string);
+/**
+ * rpcLogin(name, code[, options]). `options` is sent only by the Operations page ({ deviceToken }: the phone's
+ * device token for that name, or null); with it the success answer carries `deviceToken` as well. The page
+ * inside Apps Script sends two arguments, as it always has, and gets the old answer (card R1, ADR-0034).
+ */
+export const rpcLogin: RpcHandler = async (ctx, name, code, options) =>
+  login(
+    { db: ctx.db, config: await ctx.config(), pepper: pinPepper(ctx.env), now: ctx.now, address: ctx.clientAddress ?? null },
+    name as string,
+    code as string,
+    loginOptions(options),
+  );
 
 export const rpcLogout: RpcHandler = (ctx, token) => logout({ db: ctx.db, now: ctx.now }, token as string);
 

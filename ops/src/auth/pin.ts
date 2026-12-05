@@ -13,6 +13,7 @@
 // Nothing here logs, throws or returns the PIN, the pepper or a hash in a message.
 import type { Db } from "../db/client";
 import * as audit from "../lib/audit";
+import { dropDevices } from "./devices";
 
 export const PIN_ALGORITHM = "pbkdf2-sha256";
 /** The most PBKDF2 iterations a Cloudflare Worker accepts. */
@@ -115,6 +116,7 @@ export async function verifyPin(pin: string, stored: string, pepper: string): Pr
 /**
  * Set a person's PIN: 4 to 8 digits (after trimming), stored only as a hash,
  * and an audit row `staff.pin_set` that holds neither the PIN nor the hash.
+ * Every device token of the person is dropped (card R1).
  * `actorId` (who changed it) and `now` are optional.
  */
 export async function setPin(db: Db, staffId: string, pin: string, pepper: string, opts: { actorId?: string; now?: Date } = {}): Promise<void> {
@@ -123,6 +125,8 @@ export async function setPin(db: Db, staffId: string, pin: string, pepper: strin
   const stored = await hashPin(text, pepper);
   const rows = await db.query<{ staff_id: string }>("update ops.staff set pin_hash = $1 where staff_id = $2 returning staff_id", [stored, staffId]);
   if (rows.length === 0) throw new Error("No such staff member");
+  // Card R1: a new PIN means every phone this person signed in on is a new phone again (ADR-0034).
+  await dropDevices(db, staffId);
   await audit.write(
     db,
     { actorId: opts.actorId ?? null, action: "staff.pin_set", targetType: "staff", targetId: staffId, details: "" },

@@ -18,6 +18,7 @@ hidden: the Sheet is still where people are added there). It is offered to an
 | The list | everyone, active first then by name, inactive greyed: role, tills, rate ("no rate set" when blank, never $0.00) and badges for *no PIN*, *locked out*, *till open*, *holds $X* | names, role, tills and active only: no rate, email, notes or cash anywhere, on screen or in the answer |
 | Add a person | every field: name, role, tills, rate, start date, email, notes, first PIN | name, tills, start date and first PIN; always an **employee**, with no rate |
 | Change a person | tap them: every field, **Deactivate** / **Reactivate**, **Set a new PIN**, and a raise that may reach back to unpaid days | nothing opens |
+| Let them sign in | on everyone switched on | on employees switched on |
 
 A PIN is typed twice into password boxes and compared on the device before it
 is sent. The admin tells the person their PIN; nobody changes their own (the
@@ -70,6 +71,7 @@ them again.
 | `rpcUpdateStaff(token, { staffId, name, role, companies, hourlyRate, startDate, email, notes, active, applyRateFrom, reason })` | admin | `{ record, changed, daysChanged, owedBefore, owedAfter, skippedPaid, cashHeld }` |
 | `rpcPreviewRateChange(token, { staffId, hourlyRate, applyRateFrom })` | admin | `{ days, owedBefore, owedAfter, skippedPaid }`; writes nothing |
 | `rpcSetStaffPin(token, { staffId, pin })` | admin | `{ staffId, sessionsEnded, lockoutCleared }` |
+| `rpcAllowSignIn(token, { staffId })` | admin (anyone), manager (an employee) | `{ staffId, name, until }`; card R1 |
 
 The list is read in six queries whatever the number of people (the staff, the
 failed sign-ins, the open tills, and the three reads of the cash ledger). The
@@ -175,7 +177,21 @@ the old PIN stops working; every session of that person ends, except, when an
 admin sets their own, the session making the call; the person's failed
 sign-ins are deleted, which lifts a lockout. The audit row is `staff.pin_set`,
 naming the admin. An inactive person's PIN may be set; it does not let them
-sign in.
+sign in. Every phone the person had signed in on is forgotten (card R1): each
+is a new phone at their next sign-in.
+
+**Deactivating** also forgets every phone the person signed in on, and any
+pass to sign in (card R1).
+
+**Let them sign in** (card R1;
+[ADR-0034](../adr/0034-sign-in-limits-and-known-devices.md)): for a person on
+a new phone while a stranger holds their name locked, or while new phones are
+paused. An admin may press it for anyone switched on, a manager for an
+employee only (the screen's rule for who may act on whom); never for someone
+switched off. The person's next sign-in within 15 minutes skips every
+sign-in limit, once, and uses the pass up whether the PIN was right or not.
+The PIN is still needed. Audited as `login.allow`, naming who pressed it and
+for whom.
 
 **Never:** a staff row deleted; till sessions, sales, payments, payment items,
 bonuses or cash handovers changed.
@@ -203,10 +219,10 @@ day in progress and a scheduled day are not touched.
 
 | What | Where |
 |---|---|
-| Module | `ops/src/modules/staff-admin.ts`: `list`, `create`, `update`, `previewRateChange`, `setStaffPin` |
-| RPCs | `ops/src/rpc/handlers/staff-admin.ts`: `rpcGetStaffAdmin`, `rpcCreateStaff`, `rpcUpdateStaff`, `rpcPreviewRateChange`, `rpcSetStaffPin`; listed in `ops/contracts/rpc-ops.json` |
-| PIN hashing | `ops/src/auth/pin.ts` `hashPin`, `setPin` (not changed) |
-| UI | `src/Index.html`: `loadStaffAdminTab`, `renderStaffAdminTab`, `staffSheetHTML_`, `openStaffSheet_`, `openStaffPinSheet_`, `ratePreviewText_`, `staffSavedText_`; the `staff` entry of `MORE_ITEMS` (`opsOnly`) |
+| Module | `ops/src/modules/staff-admin.ts`: `list`, `create`, `update`, `previewRateChange`, `setStaffPin`, `allowSignIn` |
+| RPCs | `ops/src/rpc/handlers/staff-admin.ts`: `rpcGetStaffAdmin`, `rpcCreateStaff`, `rpcUpdateStaff`, `rpcPreviewRateChange`, `rpcSetStaffPin`, `rpcAllowSignIn`; listed in `ops/contracts/rpc-ops.json` |
+| PIN hashing | `ops/src/auth/pin.ts` `hashPin`, `setPin` (since card R1 `setPin` also drops the person's device tokens) |
+| UI | `src/Index.html`: `loadStaffAdminTab`, `renderStaffAdminTab`, `staffRowHTML_`, `staffAllowSignIn_`, `staffSheetHTML_`, `openStaffSheet_`, `openStaffPinSheet_`, `ratePreviewText_`, `staffSavedText_`; the `staff` entry of `MORE_ITEMS` (`opsOnly`) |
 
 ## Tests
 
@@ -214,6 +230,8 @@ day in progress and a scheduled day are not touched.
 |---|---|
 | `ops/test/staff-admin.test.ts` | who may call each of the five (admin, manager, payroll admin, employee, no token) through the real router and the merged contract; a manager's add refused for another role, a rate, an email or notes with nothing written; planted `role`/`actorId` ignored; the manager's list keys; every field rule; the id sequence; blank rate `NULL`; sign-in with the new PIN; the PIN and its hash in no audit row, answer or message; every update guard and its message; deactivation signing out; a role change on the next call; the raise end to end with payroll (paid, partly paid, voided, blank and 0 rates, cancelled, scheduled, in progress); preview writing nothing; set PIN (sessions, own session kept, lockout from real failed sign-ins lifted); no money table touched; the races on two connections (two adds, the same name twice, two admins demoting each other, a payment against a raise both ways) |
 | `ops/test/no-rate.test.ts` | the whole story through the real router: a manager adds an employee with no rate (`rpcCreateStaff`), two days stored with no rate, refused at payroll, re-rated from the first day with `rpcUpdateStaff`, then owed and paid; the audit rows in order (card P4-11b) |
+| `ops/test/signin-limits.test.ts` | "Let them sign in" through the real router: who may press it for whom (admin for anyone, manager for an employee, nobody else, never someone switched off); the pass gets a new phone in once, past a name lock, a full address and a paused store, for 15 minutes; a PIN change and a switch-off drop the person's device tokens |
+| `tests/suites/ui-signin-devices.js` | the button is on everyone switched on for an admin and on employees for a manager, its id escaped; it sends `rpcAllowSignIn` through `call` and shows the answer or the server's words |
 | `tests/suites/ui-staff-admin.js` | the entry is `opsOnly`, for admin and manager only; a manager's sheet has no rate, role, email or notes; PIN boxes are password boxes; a blank rate is "no rate set"; the PIN goes to `call` only (not the cache, a toast or storage); the preview and after-save words; the built page keeps the screen |
 
 ## History
@@ -228,3 +246,7 @@ day in progress and a scheduled day are not touched.
   ([ADR-0031](../adr/0031-a-day-with-no-rate-is-not-a-day-at-zero.md)).
 - **Nov 2026 (the owner, Nov 28):** the rate box says *blank = no rate set*,
   the same words every pay screen uses.
+- **Dec 2026 (card R1):** **Let them sign in** (`rpcAllowSignIn`) on an
+  admin's list for everyone switched on and on a manager's for employees;
+  setting a PIN and deactivating forget the person's known phones
+  ([ADR-0034](../adr/0034-sign-in-limits-and-known-devices.md)).

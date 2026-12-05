@@ -185,11 +185,38 @@ and a content-security policy. Its ways in, and who each lets in:
 | Door | Who is calling | How it is checked |
 |---|---|---|
 | `POST /rpc/<name>` | a signed-in person | the session token (first argument) resolved from `ops.sessions` on every call, then the contract's roles; the handler checks again ([ADR-0023](../adr/0023-the-operations-app-has-rpcs-and-screens-of-its-own.md)) |
+| `POST /rpc/rpcLogin` | anyone | the sign-in limits below ([ADR-0034](../adr/0034-sign-in-limits-and-known-devices.md)) |
 | `POST /mcp` | an AI assistant, for one person | off unless `assistants_enabled`; a key per person and assistant, stored as a hash; read and propose tools only; a request with an `Origin` is refused; every call recorded ([ADR-0025](../adr/0025-assistants-come-in-through-mcp-and-only-propose.md)) |
 | `PUT /files/receipt-original` | a signed-in person adding a receipt original | the session from `Authorization: Bearer` (the same resolution as `/rpc`); a foreign `Origin` refused; `Content-Length` checked before reading and the body read with a hard cap; the type decided by the file's bytes; nothing converted ([ADR-0026](../adr/0026-receipt-originals-are-kept-as-received.md)) |
 | `GET /files/receipt-original/<id>` | a signed-in person allowed to see that original | the same header (never a URL or cookie); admin, manager and payroll admin see every original, an employee only their own of the last 7 days, and a forbidden id answers as a missing one; served with the stored type, `nosniff`, `inline` under a generated name, `private, no-store`, and `sandbox; default-src 'none'` so a hostile file cannot run script on the app's origin |
 | `PUT /files/receipt-original/by-ticket/<ticket>` | an AI assistant handing over one original | the ticket only (no session or key is read): 32 random bytes answered once by the `receipt_upload_start` tool (a `propose` key, counted against its daily cap), stored as a SHA-256, valid 10 minutes, spent by the first PUT that reads a body, dead at once if its key expires or is withdrawn, its person is deactivated or the door is off; any `Origin` refused; every refused ticket the same 404 with one body, the reason only in `ops.assistant_calls` (flood-limited); then the same size cap, type-by-bytes, hash and duplicate rule as the page's upload ([ADR-0026, amended](../adr/0026-receipt-originals-are-kept-as-received.md)) |
 | `/?v=recon`, `/?v=sales` | anyone with the link | the report secret in `k`, compared in constant time; otherwise the closed page (card R2, [ADR-0035](../adr/0035-the-report-pages-need-a-secret-in-the-link.md)); then as the public pages above |
+
+### Sign-in in the Operations app
+
+The app is on a public address, so its sign-in has more than the old app's
+per-name lockout ([ADR-0034](../adr/0034-sign-in-limits-and-known-devices.md)):
+
+- **Three limits on phones that are not known, counted in the database on
+  refused attempts only:** 5 refusals an hour lock a name; 20 an hour from
+  one address (an IPv6 address as its /64) stop that address; 200 an hour in
+  all pause every new phone. The address is what Cloudflare says
+  (`CF-Connecting-IP`) and is kept only as a keyed hash.
+- **Known phones are never locked out by a stranger:** after a sign-in the
+  page keeps a device token for that person (only its SHA-256 is stored; at
+  most 5 per person; dead after 180 days unused, on a PIN change and on a
+  switch-off). With it, a phone has its own count (10 an hour) and is not
+  stopped by the three limits.
+- **"Let them sign in"** (an admin for anyone, a manager for an employee):
+  one pass past every limit, for 15 minutes, used up by the next attempt.
+- **One answer** for a wrong name, a wrong PIN, a switched-off person and a
+  person with no PIN, at the same cost (one PIN hash each); only someone who
+  typed the right PIN of a switched-off account is told it is switched off.
+- **The audit log** holds the matched person's id or `unknown name` and a
+  keyed hash, never what was typed; at most 30 refusals an hour per address.
+
+What an outsider can still do, with numbers, is in the ADR: a 4-digit PIN is
+not made hard to guess by this, only slower from one address.
 
 Receipt originals are kept in an R2 bucket that is never public. The code has
 no way to erase or replace one, but a Worker binding cannot be denied that

@@ -31,6 +31,10 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
   login_failures: "counts of recent wrong PINs: a restore starts with nobody locked out",
   receipt_upload_tickets: "one-time tickets for an assistant's upload that last minutes: nothing to recover",
   assistant_calls: "the record of assistant calls (no arguments, no answers): large, and it starts again as assistants call",
+  device_tokens:
+    "phones people signed in on (card R1): a restore makes every phone a new phone again, which only means one PIN entry each; reviving them could re-trust a phone the owner had meant to drop since the copy",
+  signin_refusals: "counts of refused sign-ins of the last day (card R1): a restore starts with no address or phone held back",
+  signin_passes: "one-time passes to sign in that last 15 minutes (card R1): nothing to recover",
   schema_migrations: "the migration tool's own bookkeeping: a restore needs a database that tool has just made (it keeps its own); the manifest records the newest migration instead",
 };
 

@@ -12,6 +12,14 @@
 - **Sign in** with your name and a 4-digit PIN. The last name used is
   remembered on the device. After 5 wrong PINs in an hour, that name is locked
   for the rest of the hour.
+- **In the Operations app, a phone you have signed in on before is never
+  locked out by someone else's wrong PINs** (it keeps a device token for you).
+  A new phone meets three limits: 5 wrong tries an hour for a name, 20 from
+  one network, 200 in the whole store; each says so in words and ends "or
+  ask a manager to let you sign in" (the Staff screen's **Let them sign in**).
+  A wrong name, a wrong PIN, a switched-off person and a person with no PIN
+  all get *Invalid name or code*
+  ([ADR-0034](../adr/0034-sign-in-limits-and-known-devices.md)).
 - **Stay signed in** for a day of use. The session renews itself while you use
   the app, and a phone that discards the tab doesn't log you out.
 - **Four tabs for everyone:** My Shift, Schedule, My Pay, More. The **More**
@@ -62,14 +70,27 @@ table.
 | `staff` | names, PINs, roles, active flag |
 | Script properties | `session:<token>`, `loginFails:<name>` |
 | `audit_log` | `login.success`, `login.fail` (with reason), `login.logout` |
-| Browser `localStorage` | `storeops_token`, `storeops_last_name` |
+| Browser `localStorage` | `storeops_token`, `storeops_last_name`; in the Operations app also `storeops_devices` (one device token per name; kept on sign-out) |
+| `ops.login_failures`, `ops.signin_refusals` (Operations app) | refused sign-ins per name; per address (keyed hash), overall and per known phone; 24 hours |
+| `ops.device_tokens`, `ops.signin_passes` (Operations app) | SHA-256 of each known phone's token; one-time passes from "Let them sign in" |
 
 ## Rules it must not break
 
 - **The role comes from the server session**, never from the client
   ([ADR-0002](../adr/0002-pin-login-with-server-side-sessions.md)).
 - **Wrong name and wrong PIN get the same answer**, so the login can't be used
-  to discover names.
+  to discover names. In the Operations app so do a switched-off person and a
+  person with no PIN, at the same cost (one PIN hash each), counted the same
+  way; only the right PIN of a switched-off account is told so.
+- **A stranger cannot lock a person out of a phone they have used**: a valid
+  device token for the name typed is counted on its own and never stopped by
+  the name, address or overall limit
+  ([ADR-0034](../adr/0034-sign-in-limits-and-known-devices.md)).
+- **The audit log never holds a typed name** of a refused sign-in, and an
+  address is never stored in clear.
+- **The page inside Apps Script is unchanged:** it sends `rpcLogin(name,
+  pin)` and stores what it always stored; only the Operations page sends the
+  device token.
 - **Writes invalidate reads.** A cached read must never outlive a write the
   same person just made.
 - **Hidden isn't enforced.** The drawer hides what a role can't use; the
@@ -89,9 +110,19 @@ table.
 |---|---|
 | `rpc-guards` | no session gets nowhere; a role the client claims is ignored; per-RPC role checks for cash, products and imports |
 | `routing` | what `doGet` serves for each `?v=` |
+| `ui-login-pin` | the PIN lengths the page takes, in each app |
+| `ui-signin-devices` | the Operations page sends and keeps the device token per name, never elsewhere; the Apps Script handler is the old one byte for byte; each refusal's words are shown |
+| `ops/test/signin-limits.test.ts` | through the real router: each limit at its edge and its hour running out; a stranger locking a name while the known phone signs in; a new phone let in once by a manager; the device token's life; twelve at once; one answer (bytes and timing); the audit rows and their cap; a 5,000-character name; no address in clear |
+| `ops/test/auth-login.test.ts` | the port against the real `Auth.gs`, with card R1's differences stated once |
 
 ## History
 
+- **Dec 2026 (card R1):** in the Operations app, sign-in limits per address
+  (20 an hour) and overall (200 an hour) beside the name's, known phones that
+  a stranger cannot lock out, "Let them sign in" on the Staff screen, one
+  answer for every refusal, no typed name in the audit log
+  ([ADR-0034](../adr/0034-sign-in-limits-and-known-devices.md)). Migration
+  0021.
 - **Dec 2026:** in the Operations app the sign-in page takes a PIN of 4 to 8
   digits, as its server and Staff screen do; inside Apps Script the page
   still asks for exactly four (`tests/suites/ui-login-pin.js`).

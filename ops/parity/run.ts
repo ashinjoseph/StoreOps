@@ -14,6 +14,7 @@ import { callersOf, resolveRefs, type ColumnExemption, type ParityCase, type Res
 import { MAX_DIFFS, Normaliser, diffOutcomes, pathMatcher, type Diff } from "./compare";
 import { dayOnly } from "./day-only";
 import { isSelfHandover, payView, selfHandoverRefused } from "./deliberate";
+import { signInAnswers } from "./sign-in";
 import { hasHandler } from "./gate";
 import { Outbound, diffOutbound, redact, type RequestView, type Secret } from "./http";
 import type { Outcome, TransportFinding } from "./old-world";
@@ -256,8 +257,8 @@ export async function runCase(c: ParityCase, opts: { handlers?: RpcHandlers } = 
       if (paid.applied) result.deliberate.push(`PAY_RULE ${where}`);
       // The secret is never printed, wherever a side put it (SECRETS_RULE in http.ts).
       // DAY_ONLY_RULE (day-only.ts): fields stored as a day are compared as that day.
-      const o = dayOnly(redact(norms.old.outcome(paid.outcome), s.secret));
-      const n = dayOnly(redact(norms.new.outcome(s.new), s.secret));
+      // SIGN_IN_RULE (sign-in.ts): the sign-in answers card R1 changes on purpose.
+      const { old: o, new: n } = signInAnswers(s.rpc, dayOnly(redact(norms.old.outcome(paid.outcome), s.secret)), dayOnly(redact(norms.new.outcome(s.new), s.secret)));
       const sent = diffOutbound(s.outbound.old, s.outbound.new, s.secret);
       let found = [...diffOutcomes(o, n, exempt), ...sent.diffs];
       if (selfFrom === -1 && s.selfHandover && s.old.kind === "ok") {

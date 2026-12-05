@@ -42,6 +42,16 @@ export const rpcPreviewRateChange: RpcHandler = async (ctx, input) => {
   return staffAdmin.previewRateChange(ctx.db, input, ctx.now);
 };
 
+/**
+ * Admin or manager (card R1): "Let them sign in". The person's next sign-in within 15 minutes skips every
+ * sign-in limit, once. An admin for anyone; a manager for an employee only.
+ */
+export const rpcAllowSignIn: RpcHandler = async (ctx, input) => {
+  const s = caller(ctx, ["admin", "manager"]);
+  if (input === null || typeof input !== "object") throw new Error("input is required");
+  return staffAdmin.allowSignIn(ctx.db, input, viewer(s), ctx.now);
+};
+
 /** Admin: set anyone's PIN (their own included). Their other sessions end and a lockout is lifted. */
 export const rpcSetStaffPin: RpcHandler = async (ctx, input) => {
   const s = caller(ctx, ["admin"]);
