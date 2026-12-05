@@ -51,6 +51,25 @@ const NEEDED: ReadonlyArray<readonly [string, string, string]> = [
 const UNCHECKED_SSLMODES = new Set(["disable", "allow", "prefer", "no-verify"]);
 const PEM_CERT = /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/;
 
+/**
+ * Which mistake the user part of the migration secret is, in words. It says the KIND of mistake only: the user
+ * itself is never shown (a mangled string can carry part of the password there).
+ */
+function wrongUser(user: string): string {
+  const must = "the migrations must sign in as ops_owner (on the Session pooler, written ops_owner.<project ref>), never as postgres or the app";
+  const u = user.trim().toLowerCase();
+  if (u === "") return `OPS_DB_OWNER_URL has no user in it: it should start postgresql://ops_owner.<project ref>:<ops_owner's password>@ ; ${must}`;
+  if (u === "postgres" || u.startsWith("postgres.")) {
+    return `OPS_DB_OWNER_URL still signs in as postgres: change "postgres" at the start of the user to "ops_owner" (keep the dot and the project reference after it) and put ops_owner's password, not the project's; ${must}`;
+  }
+  if (u === "ops_app" || u.startsWith("ops_app.")) return `OPS_DB_OWNER_URL signs in as ops_app, the app's own role: ${must}`;
+  if (u === "ops_read" || u.startsWith("ops_read.")) return `OPS_DB_OWNER_URL signs in as ops_read, the read-only role: ${must}`;
+  if (u.replace(/[^a-z]/g, "").includes("opsowner")) {
+    return `OPS_DB_OWNER_URL's user is close to ops_owner but not exactly it: it must be ops_owner.<project ref>, all lower case, with an underscore, one dot before the project reference, and no spaces or brackets; ${must}`;
+  }
+  return `OPS_DB_OWNER_URL signs in as another user: ${must}`;
+}
+
 /** What is wrong with the migration secret, in words that never quote it; null when nothing is. */
 function ownerUrlProblem(value: string): string | null {
   let url: URL;
@@ -62,9 +81,7 @@ function ownerUrlProblem(value: string): string | null {
   if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") return "OPS_DB_OWNER_URL is not a postgres:// connection string";
   const user = decodeURIComponent(url.username);
   // On Supabase's pooler the user is written ops_owner.<project ref>; directly, plain ops_owner.
-  if (user !== "ops_owner" && !user.startsWith("ops_owner.")) {
-    return "OPS_DB_OWNER_URL signs in as another user: the migrations must sign in as ops_owner (on the Session pooler, written ops_owner.<project ref>), never as postgres or the app";
-  }
+  if (user !== "ops_owner" && !user.startsWith("ops_owner.")) return wrongUser(user);
   if (url.password === "") return "OPS_DB_OWNER_URL has no password in it: put ops_owner's password where the string says [YOUR-PASSWORD]";
   if (/^db\..+\.supabase\.co$/i.test(url.hostname)) {
     return "OPS_DB_OWNER_URL is the database's direct address, which GitHub's runners cannot reach (it has no IPv4): use the Session pooler string instead";

@@ -77,6 +77,20 @@ describe("preflight", () => {
       noSecretIn(text);
     }
     expect(preflight({ ...good(), OPS_DB_OWNER_URL: OWNER_URL.replace(`ops_owner.${REF}`, "ops_owner") }).ok).toBe(true);
+    // What kind of mistake it is, in words, without ever showing the user or any other part of the string.
+    const hint = (user: string): string => preflight({ ...good(), OPS_DB_OWNER_URL: OWNER_URL.replace(`ops_owner.${REF}`, user) }).lines.join("\n");
+    expect(hint(`postgres.${REF}`)).toMatch(/still signs in as postgres: change "postgres" at the start of the user to "ops_owner"/);
+    expect(hint(`ops_app.${REF}`)).toMatch(/signs in as ops_app, the app's own role/);
+    expect(hint("ops_read")).toMatch(/signs in as ops_read, the read-only role/);
+    for (const near of [`Ops_Owner.${REF}`, `ops-owner.${REF}`, `opsowner.${REF}`, `ops_owner_${REF}`, `%20ops_owner.${REF}`, `[ops_owner].${REF}`, `${REF}.ops_owner`]) {
+      expect(hint(near), near).toMatch(/is close to ops_owner but not exactly it/);
+    }
+    expect(hint("someone")).toMatch(/signs in as another user/);
+    expect(preflight({ ...good(), OPS_DB_OWNER_URL: OWNER_URL.replace(`ops_owner.${REF}:${PASSWORD}@`, "") }).lines.join("\n")).toMatch(/has no user in it/);
+    for (const user of [`postgres.${REF}`, `Ops_Owner.${REF}`, "someone", `${REF}.ops_owner`]) {
+      const text = hint(user);
+      for (const secret of [PASSWORD, REF, user]) expect(text, user).not.toContain(secret);
+    }
   });
 
   it("not a connection string, or no password, or the IPv6-only direct address: refused in words", () => {
