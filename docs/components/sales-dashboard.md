@@ -74,6 +74,13 @@ flowchart LR
   thrown away.
 - **One sheet read per load**, however long the range
   ([ADR-0016](../adr/0016-per-execution-caches-for-read-paths.md)).
+- **A blank is not "$0.00"** (Operations app): a day row whose cash sales were
+  left blank (a till corrected that way) says `cash not entered`. The answer
+  carries `cashEntered: false` on that row only, so every other row is exactly
+  the old app's; the totals still count the blank as 0.
+- **Money is readable and fits a phone** (Operations app): `$238,076.51`, and
+  the total cards stack two to a row and never cut a figure at 320 wide. Apps
+  Script prints as it always did.
 
 ## Code map
 
@@ -93,9 +100,14 @@ flowchart LR
 | `perf` | one read per load; a write invalidates the cache; cost doesn't grow with the range |
 | `wiring` | the RPC forwards every `data.*` field `Index.html` reads |
 | `ui-sales-channels` | the *From the till* section only in the Operations app and only for All and Vape; the screen in Apps Script byte-identical to before |
+| `ui-money-format` | thousands separators in the Operations app (`money`, `compactMoney`, `signedMoney_`), Apps Script printing exactly the frozen text; "cash not entered" on a blank day row |
+| `ops/test/sales-blank-cash.test.ts` | a blank cash figure is flagged `cashEntered: false` (a real 0 is not), stays 0 in `cash` and in the totals, and an ordinary row has no extra key |
 
 ## History
 
+- **Dec 2026 (card R3, review item A10):** money prints with thousands
+  separators in the Operations app; the Sales total cards no longer cut a
+  figure on a phone; a day row with blank cash sales says "not entered".
 - **Nov 2026 (card P5-03b):** the Operations app's Sales screen gains *From the
   till*, the vape till's sales by channel beside the entered figures
   ([till-link.md](till-link.md#sales-by-channel-card-p5-03b)). Nothing about how

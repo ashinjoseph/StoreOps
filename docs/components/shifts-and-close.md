@@ -262,8 +262,54 @@ say the shifts span 12 hours.
 | `attendance` | ✓ | ✓ |
 | `config` (floats, thresholds, card split) | ✓ | |
 
+## Closing a till someone else left open (Operations app)
+
+A till that its cashier left open used to be shown to everyone as a disabled
+"In use by another", so the till stayed blocked until someone fixed it in the
+database. In the Operations app the card now says whose it is and since when
+("Since: today, 6:02 PM", or the day when it was opened earlier).
+
+- **An employee or payroll admin** reads "In use by <name>", disabled.
+- **An admin or manager** gets **Close for <name>**. It opens the ordinary
+  close sheet with the line *You are closing <name>'s till. The cash counted is
+  recorded against <name>.* and a required **reason** (3 to 300 characters, the
+  check till corrections use). The call is `rpcCloseTillFor`; which session to
+  close comes from `rpcGetOpenTillsToClose`. Both are the Operations app's own
+  (`ops/contracts/rpc-ops.json`, [ADR-0023](../adr/0023-the-operations-app-has-rpcs-and-screens-of-its-own.md)).
+- **What the server records:** the till stays the cashier's. The session keeps
+  its cashier, so the cash counted is theirs; the sales row is theirs; their
+  attendance for the day is completed (worked, hours up to the moment of the
+  close, with the manager named as the one who completed it). The audit row
+  `till.close` is the manager's, names whose till it was
+  (`closedForStaffId`) and carries the reason. The cashier is not asked
+  anything.
+- Inside Apps Script the card is exactly as it was.
+- `rpcCloseShift` itself is unchanged and still lets a manager or admin close
+  anyone's till without a reason (the comparison harness pins that rule); the
+  screen never uses it for someone else's till
+  ([ADR-0036](../adr/0036-closing-someone-elses-till-is-its-own-call-with-a-reason.md)).
+
+## When the session ends mid-close (Operations app)
+
+A cashier whose session had ended used to press **Close shift** and get a toast
+"rpcCloseShift: NOT_LOGGED_IN", with every retry failing. Now every failed call
+goes through one path (`call` then `failedCall_`): a code is never shown.
+During a write from an open sheet the sign-in form opens over the sheet, which
+is not touched, so everything typed stays; the same person signing in has the
+same call sent again, a different person is signed in as themselves, the sheet
+is closed and they are told what the other person typed was discarded. A
+network or server error says so in plain words with the figures kept and the
+button enabled. Apps Script keeps its old `call`.
+
 ## Rules it must not break
 
+- **A day is shown as that day, and "today" is Toronto's** (Operations app): a
+  day arrives as text, `fmtDate` and `dayDate_` read its three numbers, never
+  `new Date("2026-12-05")` (midnight UTC: Dec 4 on a phone in Toronto).
+- **A failed call is plain words** and a sheet's typed figures are never lost to
+  an expired session.
+- **A manager closing another's till gives a reason**, and the cash and the
+  day's hours stay the cashier's.
 - **A payout is netted into cash sales**, and only cstore's `cash_sales` may go
   negative. Every other money field strips a minus sign, and the server rejects
   a negative on vape.
@@ -287,6 +333,8 @@ say the shifts span 12 hours.
 | Server | `src/TillSessions.gs`: `open_`, `close_`, `getLottoLog_` · `src/Sales.gs`: `write_` · `src/Attendance.gs`: `openOrPromote`, `complete` |
 | RPC | `src/WebApp.gs`: `rpcGetMyShiftState`, `rpcOpenShift`, `rpcCloseShift`, `rpcNotifyShiftOpen` |
 | UI | `src/Index.html`: `renderShiftTab`, `renderShiftCard`, `openShiftForm` |
+| Close for someone else (Operations app) | `ops/src/rpc/handlers/shifts.ts` (`rpcCloseTillFor`, `rpcGetOpenTillsToClose`), the optional `reason` on `close` in `ops/src/modules/till-sessions.ts`; page: `withCloseFor_`, `sinceText_`, the `forOther` argument of `closeShiftForm` |
+| One path for a failed call (Operations app) | `src/Index.html`: `call`, `failedCall_`, `plainRpcMessage_`, `signInAgainInPlace_`, `handleRpcError` |
 | Corrections (Operations app) | `ops/src/modules/till-corrections.ts` (`getCorrection`, `correct`, `shapeForDate`), the shared arithmetic `closeFigures` in `ops/src/modules/till-sessions.ts`, `ops/src/rpc/handlers/till-corrections.ts`; page: `tillRowOffers_`, `tillCorrectionHTML_`, `openTillCorrection_` |
 | Missed shifts (Operations app) | `ops/src/modules/missed-shifts.ts` (`preview`, `enter`), `ops/src/rpc/handlers/missed-shifts.ts`; page: `missedShiftOffers_`, `missedShiftControl_`, `missedShiftFiguresHTML_`, `openMissedShift_` |
 
@@ -302,9 +350,18 @@ say the shifts span 12 hours.
 | `ui-till-corrections` | "Correct this till" only for an admin in the Operations app, on a closed till; the Apps Script Sales screen unchanged; the close's inputs in the row's card shape; a blank shown in words |
 | `ops/test/missed-shifts.test.ts` | missed shifts: an entered shift stores exactly what the real open and close store (each till, each card shape, with and without a pot movement); the Sales dashboard, the public report, cash held and pay owed follow it; admin only through the real router; every rule accepting and refusing; the four attendance cases; the lotto chain; the preview writes nothing and answers what the entry does; the audit row; nothing else moves; two entries at once, an entry racing an open, an entry racing a payment |
 | `ui-missed-shifts` | "Enter a shift that was not put in" only for an admin in the Operations app, on a day before today; the Apps Script Sales screen unchanged; the close's inputs per till and card shape; the server's preview and refusals; a blank in words |
+| `ops/test/close-for.test.ts` | closing someone else's till through the real router: with a reason the till and cash stay the cashier's, their day completes, the manager is the actor and the reason is on the audit row; without one (none, blank, 2 or 301 characters, a line break) nothing is closed; an employee and a payroll admin may not; a manager's own till is refused here; `rpcCloseShift` is as it was |
+| `ui-close-for` | "Close for <name>" only for an admin or manager in the Operations app; an employee reads "In use by <name>"; Apps Script's card byte-identical to a frozen copy; the sheet's line, the required reason, `rpcCloseTillFor`; an ordinary close unchanged |
+| `ui-errors` | a failed call is plain words; an expired session mid-close keeps every figure, the same person signing back in finishes the close, a different person is told and the figures discarded; Apps Script's `call` unchanged |
+| `ui-dates` | a day is shown on the right day in four process time zones; "today" is Toronto's; Recent shifts, the lotto log and the close sheet's hint byte-identical to a frozen copy inside Apps Script |
 
 ## History
 
+- **R3 (Operations app, review items A5, A6, A9):** a till closed on Saturday
+  reads Saturday on every phone (Recent shifts, the lotto log, the close
+  sheet's hint); a manager or admin can close a till someone left open, with a
+  reason (`rpcCloseTillFor`); an expired session during a close no longer
+  loses the figures.
 - **P4-12b (Operations app):** an admin enters a shift that was never opened
   or closed in the app (`rpcPreviewMissedShift`, `rpcEnterMissedShift`): the
   session, its sales row and the day's attendance, as an open and a close would

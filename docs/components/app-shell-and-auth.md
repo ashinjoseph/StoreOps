@@ -95,6 +95,18 @@ table.
   same person just made.
 - **Hidden isn't enforced.** The drawer hides what a role can't use; the
   `Auth.require` in each RPC is what actually stops it.
+- **A failed call is never shown as a code** (Operations app). `call` hands
+  every failure to `failedCall_`: NETWORK_ERROR, SERVER_ERROR, FORBIDDEN and any
+  other code become plain words; an ended session sends the person to the
+  sign-in page, except during a write from an open sheet, where the sign-in form
+  opens over the sheet and the same call is sent again for the same person (a
+  different person is signed in as themselves and told what was discarded).
+  Apps Script's `call` is unchanged: its transport has no NETWORK_ERROR and its
+  codes were not proven the same.
+- **Days and money on the shared page** (Operations app): a day is shown as
+  that day (`dayDate_`, never a time zone); "today" is Toronto's day
+  (`todayMidnight`, `todayISO`); `money` prints thousands separators. Inside
+  Apps Script each is exactly what it was.
 
 ## Code map
 
@@ -114,9 +126,16 @@ table.
 | `ui-signin-devices` | the Operations page sends and keeps the device token per name, never elsewhere; the Apps Script handler is the old one byte for byte; each refusal's words are shown |
 | `ops/test/signin-limits.test.ts` | through the real router: each limit at its edge and its hour running out; a stranger locking a name while the known phone signs in; a new phone let in once by a manager; the device token's life; twelve at once; one answer (bytes and timing); the audit rows and their cap; a 5,000-character name; no address in clear |
 | `ops/test/auth-login.test.ts` | the port against the real `Auth.gs`, with card R1's differences stated once |
+| `ui-errors` | a failed call is plain words; an expired session mid-close keeps the sheet's figures, and the same person signing in has the call sent again |
+| `ui-dates` | a day shown on the right day and "today" Toronto's, in four process time zones |
+| `ui-money-format` | thousands separators in the Operations app; Apps Script's text unchanged |
 
 ## History
 
+- **Dec 2026 (card R3, review items A5, A9, A10):** days are shown on the right
+  day and "today" is Toronto's; money has thousands separators; a failed call
+  is plain words and an expired session no longer loses a sheet's figures (all
+  in the Operations app).
 - **Dec 2026 (card R1):** in the Operations app, sign-in limits per address
   (20 an hour) and overall (200 an hour) beside the name's, known phones that
   a stranger cannot lock out, "Let them sign in" on the Staff screen, one

@@ -16,7 +16,7 @@ const t = H.suite('RPC field forwarding');
 // a field added to the form and forgotten on the server should fail this
 // suite without anyone remembering to update it.
 const ui = H.read('Index.html');
-const at = ui.indexOf("call('rpcCloseShift'");
+const at = ui.indexOf('const closePayload = () => ({');
 const payloadSrc = ui.slice(at, ui.indexOf('});', at));
 // A key is an identifier whose nearest non-space neighbour to the left is a
 // brace, a comma or a line break — which picks up the first key inside each

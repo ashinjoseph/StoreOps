@@ -1,6 +1,7 @@
 // What the parity run prints.
 import { render } from "./compare";
 import { DAY_ONLY_KEYS, DAY_ONLY_RULE } from "./day-only";
+import { LOTTO_DAY_RULE, lottoDayApplied } from "./lotto-day";
 import type { GateResult } from "./gate";
 import { OUTBOUND_RULE, SECRETS_RULE } from "./http";
 import { SIGNED_OUT_RULE, type CaseResult } from "./run";
@@ -65,6 +66,7 @@ export function formatSummary(results: readonly CaseResult[]): string {
   lines.push(`equivalent, by rule (ops/parity/writes.ts VOIDED_PAYMENTS_RULE): ${VOIDED_PAYMENTS_RULE}`);
   lines.push(`dropped, by rule (ops/parity/old-world.ts SHEET_ROW_RULE): ${SHEET_ROW_RULE}`);
   lines.push(`${DAY_ONLY_RULE} (ops/parity/day-only.ts DAY_ONLY_RULE):`, ...DAY_ONLY_KEYS.map((k) => `  ${k.key} — ${k.reason}`));
+  lines.push(`deliberate difference, by rule (ops/parity/lotto-day.ts LOTTO_DAY_RULE), applied to ${lottoDayApplied()} answers: ${LOTTO_DAY_RULE}`);
   lines.push(`never a pass, by rule (ops/parity/run.ts SIGNED_OUT_RULE): ${SIGNED_OUT_RULE}`);
   // Card R2's deliberate differences (deliberate.ts): each rule, how often it applied, and where.
   const applied = results.flatMap((r) => r.deliberate.map((d) => ({ title: r.title, d })));

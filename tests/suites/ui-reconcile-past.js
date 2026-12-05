@@ -215,7 +215,7 @@ H.uiScripts().forEach(([label, js]) => {
     const unmeasured = o => row(Object.assign({ companies: '<b>cstore</b>', cloverCard: null, cardVariance: null, cashierCredit: null, cashierDebit: null, cashierCard: 1240 }, o));
     h = html(ops('admin'), [unmeasured({ validatedAt: RERUN_AT }), unmeasured()]);
     const cardCell = (/data-label="Cards">([\s\S]*?)<\/div>/.exec(h) || [])[1] || '';
-    t.ok('cards with no measurement read "not verified", with no measured $0.00 and no loss', /not verified/.test(cardCell) && cardCell.indexOf('$1240.00') !== -1 && cardCell.indexOf('$0.00') === -1 && h.indexOf('-$1240.00') === -1);
+    t.ok('cards with no measurement read "not verified", with no measured $0.00 and no loss', /not verified/.test(cardCell) && cardCell.indexOf('$1,240.00') !== -1 && cardCell.indexOf('$0.00') === -1 && h.indexOf('-$1,240.00') === -1);
     t.ok('a company name is escaped', h.indexOf('<b>cstore') === -1 && h.indexOf('&lt;b&gt;cstore') !== -1);
 
     // ── The form ──
@@ -258,7 +258,7 @@ H.uiScripts().forEach(([label, js]) => {
       const shown = ran.sheets[ran.sheets.length - 1];
       t.ok('the answer is shown as a manual run is: each till\'s figures', /Cash \(recorded \/ counted\)/.test(shown.bodyHTML) && shown.bodyHTML.indexOf('$105.00') !== -1 && shown.bodyHTML.indexOf('vape') !== -1 && shown.bodyHTML.indexOf('cstore') !== -1);
       t.ok('cards without a measurement are "not verified" there too, never a measured $0.00',
-        /Cards<\/span><span>\$1240\.00 <small>single total, not verified/.test(shown.bodyHTML) && !/Credit<\/span><span>\$0\.00/.test(shown.bodyHTML) && shown.bodyHTML.indexOf('Total</span>') === -1);
+        /Cards<\/span><span>\$1,240\.00 <small>single total, not verified/.test(shown.bodyHTML) && !/Credit<\/span><span>\$0\.00/.test(shown.bodyHTML) && shown.bodyHTML.indexOf('Total</span>') === -1);
       t.ok('and no "Total sales" line compares the day\'s cash sales with a Clover figure that was never measured', shown.bodyHTML.indexOf('Total sales') === -1);
       t.ok('it says no message was sent and that earlier rows are kept', shown.bodyHTML.indexOf('No WhatsApp message was sent') !== -1 && shown.bodyHTML.indexOf('2 earlier result rows are kept') !== -1);
       t.ok('a toast says the same', ran.toasts.some(x => x[1] === 'success' && /no WhatsApp message sent/.test(x[0])));

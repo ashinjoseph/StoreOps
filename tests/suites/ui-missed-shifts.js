@@ -119,10 +119,10 @@ H.uiScripts().forEach(([label, js]) => {
 
   // ── The Sales screen: unchanged outside the Operations app ──
   const salesFor = day => ({
-    totals: { total: 1650, cash: 1150, credit: 300, debit: 200, cardAll: 500, misc: 0 },
+    totals: { total: 650, cash: 150, credit: 300, debit: 200, cardAll: 500, misc: 0 },
     companies: ['vape'],
-    daily: [{ dateStr: day, total: 1650, sessionCount: 1, byCompany: { vape: 1650 } }],
-    rows: [{ sessionId: 'VAP-x', staffName: 'Dara Vance', company: 'vape', date: day, cash: 1150, credit: 300, debit: 200, card: null, misc: 0, total: 1650, miscNotes: '' }],
+    daily: [{ dateStr: day, total: 650, sessionCount: 1, byCompany: { vape: 650 } }],
+    rows: [{ sessionId: 'VAP-x', staffName: 'Dara Vance', company: 'vape', date: day, cash: 150, credit: 300, debit: 200, card: null, misc: 0, total: 650, miscNotes: '' }],
     rowCount: 1,
   });
   const empty = { totals: { total: 0, cash: 0, credit: 0, debit: 0, cardAll: 0, misc: 0 }, companies: [], daily: [], rows: [], rowCount: 0 };
@@ -233,7 +233,7 @@ H.uiScripts().forEach(([label, js]) => {
       });
       const sum = d.get('msSummary').innerHTML;
       t.ok('it shows the server\'s variance with its status, cash removed, the total and the day\'s hours',
-        /\+\$0\.00 \(OK\)/.test(sum) && sum.indexOf('id="msCashRemoved">$1150.00') !== -1 && sum.indexOf('id="msTotal">$1650.00') !== -1 && sum.indexOf('The day is added as worked: 8 hours ($140.00 owed).') !== -1 && sum.indexOf('nothing records the one in force that day') !== -1);
+        /\+\$0\.00 \(OK\)/.test(sum) && sum.indexOf('id="msCashRemoved">$1,150.00') !== -1 && sum.indexOf('id="msTotal">$1,650.00') !== -1 && sum.indexOf('The day is added as worked: 8 hours ($140.00 owed).') !== -1 && sum.indexOf('nothing records the one in force that day') !== -1);
       refuse = 'The vape till already has a shift from 09:00 to 17:00 that day (Cleo <Marsh>).';
       d.type('msCount', '1260');
       await flush(w);
@@ -250,7 +250,7 @@ H.uiScripts().forEach(([label, js]) => {
       const sent = w.calls.filter(c => c[0] === 'rpcEnterMissedShift');
       t.eq('Save sends the same input with the reason', [sent.length, sent[0][2].reason, sent[0][2].closingCashCounted, sent[0][2].startTime], [1, 'Worked it; the tablet was down', 1250, '2026-09-12T09:00:00-04:00']);
       const done = w.sheets[w.sheets.length - 1];
-      t.ok('then says what was created', done.title === '✓ VAPE shift entered' && done.bodyHTML.indexOf('Entered the VAPE till for Dara Vance on 2026-09-12, 09:00 to 17:00. Variance +$0.00 (OK). Cash removed $1150.00. Total $1650.00.') !== -1);
+      t.ok('then says what was created', done.title === '✓ VAPE shift entered' && done.bodyHTML.indexOf('Entered the VAPE till for Dara Vance on 2026-09-12, 09:00 to 17:00. Variance +$0.00 (OK). Cash removed $1,150.00. Total $1,650.00.') !== -1);
       t.ok('and what is now out of date, in a correction\'s words', done.bodyHTML.indexOf('This day was reconciled on the old figures: run the reconcile for it again.') !== -1 &&
         done.bodyHTML.indexOf('Commission run for the week ending 2026-09-13 used the old sales figures and has not been recalculated.') !== -1);
       t.eq('and reloads the Sales screen', w.reloads, 1);

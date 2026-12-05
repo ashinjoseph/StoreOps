@@ -15,6 +15,7 @@ import { MAX_DIFFS, Normaliser, diffOutcomes, pathMatcher, type Diff } from "./c
 import { dayOnly } from "./day-only";
 import { isSelfHandover, payView, selfHandoverRefused } from "./deliberate";
 import { signInAnswers } from "./sign-in";
+import { lottoDay } from "./lotto-day";
 import { hasHandler } from "./gate";
 import { Outbound, diffOutbound, redact, type RequestView, type Secret } from "./http";
 import type { Outcome, TransportFinding } from "./old-world";
@@ -258,7 +259,10 @@ export async function runCase(c: ParityCase, opts: { handlers?: RpcHandlers } = 
       // The secret is never printed, wherever a side put it (SECRETS_RULE in http.ts).
       // DAY_ONLY_RULE (day-only.ts): fields stored as a day are compared as that day.
       // SIGN_IN_RULE (sign-in.ts): the sign-in answers card R1 changes on purpose.
-      const { old: o, new: n } = signInAnswers(s.rpc, dayOnly(redact(norms.old.outcome(paid.outcome), s.secret)), dayOnly(redact(norms.new.outcome(s.new), s.secret)));
+      const signIn = signInAnswers(s.rpc, dayOnly(redact(norms.old.outcome(paid.outcome), s.secret)), dayOnly(redact(norms.new.outcome(s.new), s.secret)));
+      // LOTTO_DAY_RULE (lotto-day.ts): the public report's lotto days, card R3.
+      const o = lottoDay(signIn.old, s.rpc);
+      const n = lottoDay(signIn.new, s.rpc);
       const sent = diffOutbound(s.outbound.old, s.outbound.new, s.secret);
       let found = [...diffOutcomes(o, n, exempt), ...sent.diffs];
       if (selfFrom === -1 && s.selfHandover && s.old.kind === "ok") {

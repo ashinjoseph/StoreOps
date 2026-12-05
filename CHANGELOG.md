@@ -2159,3 +2159,43 @@ New: `ops/test/signin-limits.test.ts`, `tests/suites/ui-signin-devices.js`;
 `ops/test/auth-login.test.ts`, `staff-admin.test.ts` and `backup-copy.test.ts`
 updated for the new words and tables. Written first and seen failing on the
 previous code and against ten deliberate mutations.
+
+## Right days, readable money, a close that cannot be lost, and closing a till someone left open (card R3)
+
+The December 5 review (items A5, A6, A9, A10), in the Operations app. Inside
+Apps Script every screen renders exactly as before (tests compare it with a
+copy of the old code, byte for byte).
+
+- **A day is shown on its own day.** A till closed on Saturday read "Dec 4"
+  on a phone in Toronto (the page read `"2026-12-05"` as midnight UTC): Recent
+  shifts, the lotto log, the close sheet's hint, commission and payment dates,
+  the rule editor. One helper now reads the three numbers and never a time zone.
+  "Today" (the Sales range, the week, the Reconcile list, a new rule's date, the
+  handover date) is Toronto's day, not the device's. `tests/suites/ui-dates.js`
+  runs under four time zones and asserts the result is the same in each.
+- **The no-login 7-day report files each lotto count under its own day** (it
+  filed it under the day before) **and shows the day's latest count** (it showed
+  the earliest). The one deliberate difference from the old app's page: declared
+  once in `ops/parity/lotto-day.ts` and printed by every parity run.
+- **Money has thousands separators:** `$238,076.51`, `-$1,234.50` (Operations
+  app); the Sales total cards stack two to a row and never cut a figure on a
+  phone; the big amounts on Payroll, Cash Handling and My Pay shrink instead of
+  clipping. A Sales day row whose cash sales were left blank says "cash not
+  entered" instead of "$0.00". `tests/suites/ui-money-format.js`.
+- **A close cannot be lost.** An expired session during Close shift (or any
+  write from a sheet) opens the sign-in form over the sheet; the same person
+  signing in has the same call sent again with every figure intact; a different
+  person is told the figures were discarded. A lost connection or a server error
+  says so in plain words and keeps the sheet. No code (`NOT_LOGGED_IN`,
+  `NETWORK_ERROR`...) is shown any more. `tests/suites/ui-errors.js`.
+- **A manager or admin can close a till someone left open:** the card says whose
+  it is and since when and offers **Close for <name>**, with a required reason
+  (3 to 300 characters). The cash counted and the day's hours stay the
+  cashier's; the audit row is the manager's and carries the reason. An employee
+  reads "In use by <name>". New calls `rpcCloseTillFor` and
+  `rpcGetOpenTillsToClose` (`ops/contracts/rpc-ops.json`).
+
+New: `ops/test/close-for.test.ts`, `ops/test/sales-blank-cash.test.ts`,
+`ops/parity/lotto-day.test.ts`, `tests/suites/ui-dates.js`, `ui-money-format.js`,
+`ui-errors.js`, `ui-close-for.js`. Each was seen failing against deliberate
+mutations of the code it covers.

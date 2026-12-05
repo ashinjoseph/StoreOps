@@ -48,6 +48,7 @@ requests and the code. Their dates are when the decision took effect.
 | [0033](0033-an-updated-invoice-replaces-the-one-it-updates.md) | An updated invoice replaces the one it updates, in one step: the old one voided and set aside, the update confirmed | Accepted | 2026-11 |
 | [0034](0034-sign-in-limits-and-known-devices.md) | Sign-in limits per name, per address and overall; known phones are never locked out | Accepted | 2026-12 |
 | [0035](0035-the-report-pages-need-a-secret-in-the-link.md) | The report pages need a secret in the link: closed by default, one button makes a new link, a message carries only this app's | Accepted | 2026-12 |
+| [0036](0036-closing-someone-elses-till-is-its-own-call-with-a-reason.md) | Closing someone else's till is its own call, `rpcCloseTillFor`: a manager or admin, a reason of 3 to 300 characters, the till and its cash stay the cashier's; `rpcCloseShift` is unchanged | Accepted | 2026-12 |
 
 ## When to write one
 

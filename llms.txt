@@ -83,6 +83,7 @@ Server code is `src/*.gs` (one module object per file, one global scope); the UI
 - [0033. An updated invoice replaces the one it updates, in one step](docs/adr/0033-an-updated-invoice-replaces-the-one-it-updates.md)
 - [0034. Sign-in limits per name, per address and overall; known phones are never locked out](docs/adr/0034-sign-in-limits-and-known-devices.md)
 - [0035. The report pages need a secret in the link](docs/adr/0035-the-report-pages-need-a-secret-in-the-link.md)
+- [0036. Closing someone else's till is its own call, and it asks why](docs/adr/0036-closing-someone-elses-till-is-its-own-call-with-a-reason.md)
 
 ## Guides
 

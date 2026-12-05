@@ -251,15 +251,40 @@ describe("the recon payload (PublicReport.build)", () => {
     expect(p.cash.byDay.map((d: any) => d.movedIn)).toEqual([0, 0, 0, 0, 0, 50, 0]);
   });
 
-  it("the reserve: one row per day of the window; a count is filed under the day before its own (the old dayKey_ reads 'yyyy-MM-dd' as UTC)", async () => {
+  // DELIBERATELY NOT the old app's behaviour (review item A5; ops/parity/lotto-day.ts declares it): the old
+  // dayKey_ read 'yyyy-MM-dd' through new Date(s) (UTC midnight), so it filed every count under the day before.
+  it("the reserve: one row per day of the window; each count is filed under its own day (the old app filed it under the day before)", async () => {
     const p = (await pr.build(db, 7, await deps())) as any;
     expect(p.reserve.rows.map((r: any) => r.dateStr)).toEqual(["2026-11-14", "2026-11-15", "2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19", "2026-11-20"]);
-    // The 19th's count (480, short 20) is under the 18th, the 17th's under the 16th: as the old page shows them.
-    expect(p.reserve.rows[4]).toEqual({ dateStr: "2026-11-18", counted: 480, topup: 0, shortfall: 20, note: "paid a winner", traded: true });
-    expect(p.reserve.rows[2]).toEqual({ dateStr: "2026-11-16", counted: 500, topup: 25, shortfall: 0, note: "", traded: true });
+    // The 19th's count (480, short 20) is on the 19th, the 17th's on the 17th.
+    expect(p.reserve.rows[5]).toEqual({ dateStr: "2026-11-19", counted: 480, topup: 0, shortfall: 20, note: "paid a winner", traded: true });
+    expect(p.reserve.rows[3]).toEqual({ dateStr: "2026-11-17", counted: 500, topup: 25, shortfall: 0, note: "", traded: true });
     // A day nobody counted is null (not 0), and not traded.
-    expect(p.reserve.rows[5]).toEqual({ dateStr: "2026-11-19", counted: null, topup: 0, shortfall: 0, note: "", traded: false });
-    expect(p.reserve).toMatchObject({ expected: 500, current: 480, currentDate: "2026-11-18", shortfall: 20, movedIn: 25 });
+    expect(p.reserve.rows[4]).toEqual({ dateStr: "2026-11-18", counted: null, topup: 0, shortfall: 0, note: "", traded: false });
+    expect(p.reserve.rows[6]).toEqual({ dateStr: "2026-11-20", counted: null, topup: 0, shortfall: 0, note: "", traded: false });
+    expect(p.reserve).toMatchObject({ expected: 500, current: 480, currentDate: "2026-11-19", shortfall: 20, movedIn: 25 });
+  });
+
+  it("several counts on one day: the day shows the LATEST count's balance and shortfall (the old app showed the earliest), top-ups add up, the newest note wins", async () => {
+    // Two cashiers close the lotto till on the 19th: Eli's count at 22:30 Toronto, Fay's at 18:00 the same day (earlier).
+    await sess({ id: "CST-20261119-S_PB", staff: "S_PB", company: "cstore", date: "2026-11-19", removed: 10, lotto: 495, topup: 15, note: "refilled", end: "2026-11-20T03:30:00Z" });
+    await owner.query("update ops.till_sessions set end_time = '2026-11-19T23:00:00Z', lotto_reserve_counted = 470, lotto_topup_from_till = 5, lotto_reserve_note = 'first count' where session_id = 'CST-20261119-S_PA'");
+    const p = (await pr.build(db, 7, await deps())) as any;
+    // S_PB closed last (03:30Z the 20th, 22:30 on the 19th): its 495 stands for the day, short 5; 5 + 15 moved in.
+    expect(p.reserve.rows[5]).toEqual({ dateStr: "2026-11-19", counted: 495, topup: 20, shortfall: 5, note: "refilled", traded: true });
+    expect(p.reserve.rows.filter((r: any) => r.traded).map((r: any) => r.dateStr)).toEqual(["2026-11-17", "2026-11-19"]);
+    expect(p.reserve).toMatchObject({ current: 495, currentDate: "2026-11-19", movedIn: 45 });
+    // The older count's note is kept only when the newest has none.
+    await owner.query("update ops.till_sessions set lotto_reserve_note = null where session_id = 'CST-20261119-S_PB'");
+    expect(((await pr.build(db, 7, await deps())) as any).reserve.rows[5].note).toBe("first count");
+  });
+
+  it("the last day of the window and the day before it: a count at 21:00 on the 20th is the 20th's (today), not the 19th's", async () => {
+    await sess({ id: "CST-20261120-S_PB", staff: "S_PB", company: "cstore", date: "2026-11-20", removed: 10, lotto: 490, topup: 0, end: "2026-11-21T02:00:00Z" });
+    const p = (await pr.build(db, 7, await deps())) as any;
+    expect(p.reserve.rows[6]).toMatchObject({ dateStr: "2026-11-20", counted: 490, shortfall: 10, traded: true });
+    expect(p.reserve.rows[5]).toMatchObject({ dateStr: "2026-11-19", counted: 480 });
+    expect(p.reserve).toMatchObject({ current: 490, currentDate: "2026-11-20" });
   });
 
   it("no count ever: current and shortfall are null, not 0", async () => {

@@ -112,8 +112,19 @@ export async function readRows(db: Db, fromKey: string, toKey: string, filters: 
     where.push(`s.company = $${params.length}`);
   }
   const rows = await db.query<Joined>(`select ${COLUMNS} from ops.sales s where ${where.join(" and ")} ${ROW_ORDER}`, params);
-  return rows.map(toRecord);
+  return rows.map((r) => {
+    const rec = toRecord(r);
+    if (r.cash_sales === null) CASH_NOT_ENTERED.add(rec);
+    return rec;
+  });
 }
+
+/**
+ * The records whose cash sales column is blank (the record itself reads a blank as 0, as the old code
+ * did). The day rows say so with `cashEntered: false`, and only for such a row, so every other row's
+ * answer is exactly the old app's. (Review item A10: "cash $0.00" for a figure nobody entered.)
+ */
+const CASH_NOT_ENTERED = new WeakSet<object>();
 
 /** The fields of a sales row the dashboard reads. */
 export type DashRow = Pick<
@@ -615,6 +626,7 @@ export async function getDashboard(db: Db, input: DashboardInput, _ctx?: { confi
       company: r.company,
       date: r.date ? r.date : null,
       cash: roundMoney(r.cashSales || 0),
+      ...(CASH_NOT_ENTERED.has(r) ? { cashEntered: false } : {}),
       // blank: a split row's missing credit or debit shows 0; a single-total row shows null (not 0) for both.
       credit: r.cardSplit ? roundMoney(r.creditCardSales || 0) : null,
       debit: r.cardSplit ? roundMoney(r.debitCardSales || 0) : null,

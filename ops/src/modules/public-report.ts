@@ -13,15 +13,19 @@
 // one did, deliberately ("Names are shown — that is the point of the page"). The sales payload is
 // aggregates only: no session rows, so no names against takings.
 //
+// One deliberate DIFFERENCE from the old app, kept apart from the list below (R3, review item A5;
+// declared once in ops/parity/lotto-day.ts and printed by every parity run): the old code read a
+// 'yyyy-MM-dd' through `new Date(s)` (UTC midnight, then Toronto: the day BEFORE), so it filed every
+// lotto count under the day before its close and made `currentDate` the day before the last count;
+// and with several counts on one day it showed the earliest close's balance. Here each count is
+// filed under its own Toronto day, `currentDate` is the day of the last count, and a day shows its
+// LATEST count's balance and shortfall.
+//
 // Same as the old code, deliberately (each is in the card's report):
-//   - dayKey reads a 'yyyy-MM-dd' through `new Date(s)`, which is UTC midnight, then formats it in
-//     Toronto: the day BEFORE. So every lotto count is filed under the day before its close, and
-//     `currentDate` is the day before the last count (old lines 59 and 87);
 //   - a day with no count shows `topup: 0` and `shortfall: 0` (old lines 77-78), a count with no
 //     shortfall `shortfall: 0` (`e.shortfall || 0`); a day with no handover `movedIn: 0`; these are
 //     sums or absences the page prints as "—" / nothing, not measurements;
-//   - several counts on one day: the balance is the one seen last in newest-close-first order (the
-//     day's earliest close), the top-ups add up, the note is the newest non-blank one;
+//   - several counts on one day: the top-ups add up;
 //   - `days` is not clamped here (the page clamps it); 0, junk and null are the default; a negative
 //     recon window has no first day and throws, as the old code did (`window[0].key`).
 //
@@ -109,16 +113,16 @@ export async function reserveSection(db: Db, days: number, window: readonly Wind
   if (!log || !log.enabled) return { unavailable: "Lotto reserve is not set up on this sheet." };
 
   const byDay: Record<string, { counted: number; topup: number; note: string; shortfall: number }> = {};
+  // Entries come newest close first. Each count is filed under its own Toronto day (the session's day,
+  // as text: never read through `new Date`, which would make it the day before), and a day shows its
+  // LATEST count's balance and shortfall; the top-ups add up, the note is the newest non-blank one.
   (log.entries || []).forEach((e) => {
-    const k = dayKey(e.date ? new Date(e.date) : null);
+    const k = dayKey(e.date);
     if (!k) return;
     const prev = byDay[k];
-    byDay[k] = {
-      counted: e.counted,
-      topup: roundMoney((prev ? prev.topup : 0) + (e.topup || 0)),
-      note: e.note || (prev ? prev.note : ""),
-      shortfall: e.shortfall || 0,
-    };
+    byDay[k] = prev
+      ? { counted: prev.counted, topup: roundMoney(prev.topup + (e.topup || 0)), note: prev.note || e.note || "", shortfall: prev.shortfall }
+      : { counted: e.counted, topup: roundMoney(e.topup || 0), note: e.note || "", shortfall: e.shortfall || 0 };
   });
 
   const rows: ReserveRow[] = window.map((w) => {
@@ -136,7 +140,7 @@ export async function reserveSection(db: Db, days: number, window: readonly Wind
   return {
     expected: log.expected,
     current: log.lastCounted,
-    currentDate: log.lastCountedDate ? dayKey(new Date(log.lastCountedDate)) : "",
+    currentDate: log.lastCountedDate ? dayKey(log.lastCountedDate) : "",
     shortfall: log.lastCounted == null ? null : roundMoney(log.expected - log.lastCounted),
     movedIn: roundMoney(rows.reduce((s, r) => s + (r.topup || 0), 0)),
     rows,

@@ -630,6 +630,16 @@
   }
   .sales-total-label { font-size: 10px; font-weight: 700; color: #6a6e79; letter-spacing: 0.7px; text-transform: uppercase; }
   .sales-total-amount { font-size: 16px; font-weight: 800; margin-top: 4px; letter-spacing: -0.3px; font-variant-numeric: tabular-nums; }
+  /* Operations app: a figure is never cut. The total cards stack (one to a row at 320, two at 390) and shrink a little rather than clip;
+     the big amounts shrink with the screen and wrap as a last resort. */
+  html.ops-app .sales-totals { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
+  html.ops-app .mypay-summary { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
+  html.ops-app .sales-total-card { min-width: 0; }
+  html.ops-app .sales-total-amount { font-size: clamp(14px, 4.6vw, 16px); overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
+  html.ops-app .payroll-totals-amount { font-size: clamp(22px, 9vw, 32px); overflow-wrap: anywhere; }
+  html.ops-app .cash-hero-amt { font-size: clamp(24px, 9.5vw, 36px); overflow-wrap: anywhere; }
+  html.ops-app .cash-inhand-right { flex: 0 0 auto; }
+  html.ops-app .cash-inhand-amt { white-space: nowrap; font-size: clamp(16px, 5.4vw, 20px); }
 
   .sales-table {
     background: white;
@@ -1358,16 +1368,142 @@
   // (a write) clears the read cache so own changes show immediately.
   function call(method, ...args) {
     return new Promise((resolve, reject) => {
-      google.script.run
-        .withSuccessHandler(res => {
-          if (!isReadMethod_(method)) rpcCache.clear();
-          resolve(res);
-        })
-        .withFailureHandler(err => {
-          const msg = (err && err.message) || String(err);
-          reject(new Error(msg));
-        })[method](...args);
+      const attempt = (sendArgs) => {
+        google.script.run
+          .withSuccessHandler(res => {
+            if (!isReadMethod_(method)) rpcCache.clear();
+            resolve(res);
+          })
+          .withFailureHandler(err => {
+            const msg = (err && err.message) || String(err);
+            // Operations app: ONE path for a failed call (see failedCall_). Apps Script rejects with the message, as it always did.
+            if (!(typeof isOpsApp_ === 'function' && isOpsApp_() && typeof failedCall_ === 'function')) { reject(new Error(msg)); return; }
+            failedCall_(method, sendArgs, msg).then(again => { if (again) attempt(again); }, reject);
+          })[method](...sendArgs);
+      };
+      attempt(args);
     });
+  }
+
+  // ── A failed call (Operations app) ───────────────────────
+  // Every call goes through here when it fails, so no catch anywhere shows a code. The server's codes become
+  // words; an ended session sends the person to the sign-in page, EXCEPT during a write from an open sheet,
+  // where the sign-in form opens over the sheet (which is not touched, so every typed value stays) and, if the
+  // same person signs in, the very same call is sent again. Resolves with the arguments to send again, or
+  // rejects with an Error whose message is plain words (and whose .code is the server's code).
+  function rpcCodeOf_(raw) {
+    const m = /^(?:rpc[A-Za-z]+: )?([A-Z]+(?:_[A-Z]+)*)(?:: |$)/.exec(String(raw == null ? '' : raw));
+    return m ? m[1] : '';
+  }
+  function plainRpcMessage_(raw, code, fromSheet) {
+    const keep = fromSheet ? ' Your figures are still here: try again.' : ' Try again.';
+    if (code === 'NETWORK_ERROR') return 'Could not reach the server.' + keep;
+    if (code === 'SERVER_ERROR') return 'The server hit a problem and did not save this.' + keep;
+    if (code === 'FORBIDDEN') return 'You are not allowed to do that.';
+    if (code === 'NOT_LOGGED_IN') return 'Your session has ended. Please sign in again.';
+    if (code) return 'Something went wrong talking to the server.' + keep;
+    return String(raw == null ? '' : raw).replace(/^rpc[A-Za-z]+: /, '');
+  }
+  function sheetIsOpen_() {
+    const sh = $('sheet');
+    return !!(sh && sh.classList && sh.classList.contains('show'));
+  }
+  async function failedCall_(method, args, raw) {
+    const code = rpcCodeOf_(raw);
+    const write = !isReadMethod_(method);
+    const fromSheet = write && sheetIsOpen_();
+    if (code === 'NOT_LOGGED_IN') {
+      if (fromSheet && state.me && args[0] === state.token) {
+        const newToken = await signInAgainInPlace_();
+        const again = args.slice();
+        again[0] = newToken;
+        return again;
+      }
+      // Anywhere else: the sign-in page, once (a second failing call finds the person already signed out).
+      if (state.me) { toast('Session expired — please sign in again', 'warning'); leaveApp(); }
+      const e = new Error(plainRpcMessage_(raw, code, false));
+      e.code = code; e.handled = true;
+      throw e;
+    }
+    const e = new Error(plainRpcMessage_(raw, code, fromSheet));
+    e.code = code;
+    throw e;
+  }
+  // The sign-in form over the open sheet. Resolves with the new token when the SAME person signs in; a different
+  // person is signed in as themselves, the sheet is closed and the kept figures are discarded, and they are told.
+  let reauthPending_ = null;
+  function signInAgainInPlace_() {
+    if (reauthPending_) return reauthPending_;
+    const who = state.me;
+    const oldToken = state.token;
+    reauthPending_ = new Promise((resolve, reject) => {
+      const box = document.createElement('div');
+      box.id = 'reauth';
+      box.setAttribute('role', 'dialog');
+      box.setAttribute('aria-modal', 'true');
+      box.style.cssText = 'position:fixed;inset:0;z-index:2000;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:16px';
+      box.innerHTML =
+        '<div style="background:#fff;border-radius:14px;width:100%;max-width:360px;padding:18px;box-shadow:0 8px 30px rgba(0,0,0,.3)">' +
+          '<div style="font-size:17px;font-weight:800;color:#1a2540">Your session has ended</div>' +
+          '<div style="font-size:13px;color:#4a4e59;margin:6px 0 12px">Sign in to finish. What you typed is still here.</div>' +
+          '<div class="login-error" id="reauthErr"></div>' +
+          '<div class="field"><label>Name</label><select id="reauthName"><option>' + esc(who.name) + '</option></select></div>' +
+          '<div class="field"><label>Input PIN</label>' +
+            '<input type="tel" inputmode="numeric" pattern="[0-9]*" maxlength="8" id="reauthPin" class="pin-input" autocomplete="off"></div>' +
+          '<button class="btn-primary" id="reauthGo">Sign in</button>' +
+          '<button class="btn-secondary" id="reauthCancel" style="width:100%;margin-top:8px;padding:10px;border:1px solid #d8dae1;background:#fff;border-radius:10px;font-size:14px">Not now</button>' +
+        '</div>';
+      document.body.appendChild(box);
+      const err = msg => { const el = box.querySelector('#reauthErr'); el.textContent = msg; el.classList.add('show'); };
+      const done = () => { box.remove(); reauthPending_ = null; };
+      // The staff list, so someone else can be chosen; the person who was signed in stays selected.
+      call('rpcGetActiveStaffForLogin').then(res => {
+        if (!res || !res.success) return;
+        const sel = box.querySelector('#reauthName');
+        sel.innerHTML = res.staff.map(x => '<option value="' + esc(x.name) + '"' + (x.name === who.name ? ' selected' : '') + '>' + esc(x.name) + '</option>').join('');
+      }).catch(() => {});
+      box.querySelector('#reauthCancel').onclick = () => {
+        done();
+        const e = new Error('Your session has ended. Sign in again to save this.');
+        e.code = 'NOT_LOGGED_IN';
+        reject(e);
+      };
+      box.querySelector('#reauthPin').addEventListener('keydown', ev => { if (ev.key === 'Enter') box.querySelector('#reauthGo').click(); });
+      box.querySelector('#reauthGo').onclick = async () => {
+        const name = box.querySelector('#reauthName').value;
+        const pin = box.querySelector('#reauthPin').value.trim();
+        if (!/^[0-9]{4,8}$/.test(pin)) return err('PIN must be 4 to 8 digits');
+        const go = box.querySelector('#reauthGo');
+        go.disabled = true; go.textContent = 'Signing in…';
+        try {
+          // This form is shown in the Operations app only, so it signs in as the sign-in page does there: with
+          // this phone's device token for the name (card R1), or a name a stranger has locked could not get back in.
+          const res = await call('rpcLogin', name, pin, { deviceToken: deviceTokenFor_(name) });
+          if (!res || !res.success) throw new Error((res && res.error) || 'Sign-in failed');
+          keepDeviceToken_(name, res);
+          state.token = res.token;
+          state.me = res;
+          localStorage.setItem('storeops_token', res.token);
+          localStorage.setItem('storeops_me', JSON.stringify(res));
+          done();
+          if (res.staffId === who.staffId) { resolve(res.token); return; }
+          // Someone else: their own session now, and the figures typed under the other name are not theirs to send.
+          closeSheet();
+          const told = 'Signed in as ' + res.name + '. What ' + who.name + ' had typed was not saved and has been discarded.';
+          toast(told, 'warning');
+          enterApp();
+          const e = new Error(told);
+          e.handled = true;
+          reject(e);
+        } catch (e) {
+          err(e.message);
+          go.disabled = false; go.textContent = 'Sign in';
+          box.querySelector('#reauthPin').value = '';
+        }
+      };
+      setTimeout(() => { const pin = box.querySelector('#reauthPin'); if (pin) pin.focus(); }, 50);
+    });
+    return reauthPending_;
   }
 
   // Cache-first read. Returns cached data if younger than ttlMs; else fetches.
@@ -1429,12 +1565,27 @@
   }
   function money(n) {
     const v = Number(n) || 0;
+    // Operations app: thousands separated ("$238,076.51"), and never "-$0.00". Apps Script prints as it always did.
+    // Typed-in money is never run through this: fields hold plain numbers.
+    const opsParts = typeof isOpsApp_ === 'function' && isOpsApp_() ? Math.abs(v).toFixed(2).split('.') : null;
+    if (opsParts && opsParts.length === 2) {
+      const parts = opsParts;
+      return (v < 0 && Number(parts.join('.')) !== 0 ? '-' : '') + '$' + parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '.' + parts[1];
+    }
     const sign = v < 0 ? '-' : '';
     return sign + '$' + Math.abs(v).toFixed(2);
   }
+  // A day as text, "YYYY-MM-DD", as a Date at that day's own midnight, built from its three numbers:
+  // no time zone is ever applied, so every phone reads the same day. null for anything else.
+  function dayDate_(s) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof s === 'string' ? s : '');
+    return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
+  }
   function fmtDate(d) {
     if (!d) return '—';
-    const dt = d instanceof Date ? d : new Date(d);
+    // Operations app: a day given as text is shown as that day (new Date('2026-12-05') is midnight UTC: a phone in Toronto reads Dec 4).
+    const dayOnly = typeof isOpsApp_ === 'function' && isOpsApp_() && typeof dayDate_ === 'function' ? dayDate_(d) : null;
+    const dt = dayOnly || (d instanceof Date ? d : new Date(d));
     return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   }
   function fmtTime(d) {
@@ -1453,6 +1604,8 @@
   // Today as yyyy-MM-dd in LOCAL time. toISOString() would hand back UTC,
   // which lands on yesterday for anyone west of Greenwich after 7pm.
   function todayISO() {
+    // Operations app: Toronto's day, as the server means it.
+    if (typeof isOpsApp_ === 'function' && isOpsApp_() && typeof torontoToday_ === 'function') return torontoToday_();
     const d = new Date();
     const p = n => (n < 10 ? '0' : '') + n;
     return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
@@ -1515,6 +1668,8 @@
     // Dropping the sign would print that day as its own opposite.
     const sign = raw < -0.005 ? '-' : '';
     if (v >= 1000) return sign + '$' + (v / 1000).toFixed(v >= 10000 ? 0 : 1) + 'k';
+    // Operations app: money() prints no sign on a figure that rounds to nothing, so neither does this.
+    if (typeof isOpsApp_ === 'function' && isOpsApp_() && Math.round(v) === 0) return '$0';
     return sign + '$' + Math.round(v);
   }
   // Split a server date string ("2026-06-23") into weekday + short label.
@@ -1531,7 +1686,15 @@
     };
   }
 
-  function todayMidnight() { const d = new Date(); d.setHours(0,0,0,0); return d; }
+  // Today at midnight. Operations app: Toronto's day (the server's), whatever the device's clock says,
+  // built from its parts. Apps Script: the device's own midnight, as it always was.
+  function todayMidnight() {
+    if (typeof isOpsApp_ === 'function' && isOpsApp_() && typeof torontoToday_ === 'function' && typeof dayDate_ === 'function') {
+      const t = dayDate_(torontoToday_());
+      if (t) return t;
+    }
+    const d = new Date(); d.setHours(0,0,0,0); return d;
+  }
   function mondayOf(d) {
     const x = new Date(d); const dow = x.getDay();
     x.setDate(x.getDate() + (dow === 0 ? -6 : 1 - dow));
@@ -1717,7 +1880,7 @@
     const mgr = has(['admin', 'manager', 'payroll_admin']);
     const pay = has(['admin', 'payroll_admin']);
 
-    if (!state.weekStart) state.weekStart = mondayOf(new Date());
+    if (!state.weekStart) state.weekStart = mondayOf(todayMidnight());
     // Same seeder the tab uses, so the prefetched cache key matches the one
     // loadSalesTab will ask for — and so neither can quietly redefine the
     // window out from under the other.
@@ -1801,7 +1964,9 @@
   // A screen that only the Operations app has is listed with `opsOnly: true` (ADR-0023).
   // Inside Apps Script it is hidden: the calls behind it do not exist here. The Operations
   // app's transport script sets the marker; Apps Script never loads that script.
-  function isOpsApp_() { return window.STOREOPS_APP === 'ops'; }
+  function isOpsApp_() { return typeof window !== 'undefined' && window.STOREOPS_APP === 'ops'; }
+  // Styles that only the Operations app needs (its money has thousands separators, so its figures are longer) hang off this.
+  if (isOpsApp_()) document.documentElement.classList.add('ops-app');
   function moreItemsFor_(items, role, opsApp) {
     return items.filter(function (it) { return it.roles.indexOf(role) >= 0 && (!it.opsOnly || opsApp); });
   }
@@ -1873,11 +2038,34 @@
       view.innerHTML = '<div class="loading"><div class="spinner"></div>Loading shift…</div>';
     }
     try {
-      const data = await cachedCall('rpcGetMyShiftState', [state.token], TTL_LIVE, { force });
+      let data = await cachedCall('rpcGetMyShiftState', [state.token], TTL_LIVE, { force });
+      // Operations app, admin or manager: a till someone else left open can be closed for them, so ask which session it is.
+      if (isOpsApp_() && state.me && (state.me.role === 'admin' || state.me.role === 'manager') &&
+          data && (data.cards || []).some(c => c.state === 'open_by_other')) {
+        try { data = withCloseFor_(data, await call('rpcGetOpenTillsToClose', state.token)); } catch (e) { /* the card then offers no button */ }
+      }
       renderShiftTab(data);
     } catch (e) {
       handleRpcError(e, view);
     }
+  }
+  // The shift state with each card a manager could close for its holder given a `closeFor` ({ sessionId, staffName, ... }). A copy.
+  function withCloseFor_(data, tills) {
+    const by = {};
+    (tills || []).forEach(t => { by[t.company] = t; });
+    return Object.assign({}, data, {
+      cards: data.cards.map(c => (c.state === 'open_by_other' && by[c.company]) ? Object.assign({}, c, { closeFor: by[c.company] }) : c),
+    });
+  }
+  // "today, 6:02 PM" or "Fri Dec 4, 6:02 PM", on Toronto's clock whatever the device says.
+  function sinceText_(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (isNaN(d)) return '—';
+    const time = d.toLocaleTimeString('en-US', { timeZone: 'America/Toronto', hour: 'numeric', minute: '2-digit' });
+    const w = torontoWall_(d);
+    if (w && w.date === torontoToday_()) return 'today, ' + time;
+    return d.toLocaleDateString('en-US', { timeZone: 'America/Toronto', weekday: 'short', month: 'short', day: 'numeric' }) + ', ' + time;
   }
 
   function renderShiftTab(data) {
@@ -2001,6 +2189,8 @@
         // what's spare for the lotto reserve, and waiting on its own fetch
         // left that calculation blind on first paint.
         else if (action === 'close') closeShiftForm(sessionId, company, expected);
+        // Operations app, admin or manager: close a till someone else left open, in their name.
+        else if (action === 'close-for') closeShiftForm(sessionId, company, expected, { forName: btn.dataset.forName, openingFloat: Number(btn.dataset.openingFloat) || 0 });
       };
     });
 
@@ -2052,6 +2242,18 @@
         '<div><strong>Open by:</strong> ' + esc(card.detail.staffName) + '</div>' +
         '<div><strong>Started:</strong> ' + esc(fmtTime(card.detail.startTime)) + '</div>';
       btnHTML = '<button class="card-btn card-btn-disabled" disabled>In use by another</button>';
+      if (typeof isOpsApp_ === 'function' && isOpsApp_()) {
+        // Operations app: say whose it is and since when (the day too, when it was not opened today). A manager or
+        // admin gets a button to close it for them; everyone else is told the name.
+        detailHTML =
+          '<div><strong>Open by:</strong> ' + esc(card.detail.staffName) + '</div>' +
+          '<div><strong>Since:</strong> ' + esc(sinceText_(card.detail.startTime)) + '</div>';
+        btnHTML = card.closeFor
+          ? '<button class="card-btn card-btn-close" data-action="close-for" data-company="' + esc(card.company) + '" ' +
+            'data-session-id="' + esc(card.closeFor.sessionId) + '" data-for-name="' + esc(card.closeFor.staffName) + '" ' +
+            'data-opening-float="' + Number(card.closeFor.openingFloat || 0) + '" data-expected="' + Number(card.expectedFloat || 0) + '">Close for ' + esc(card.closeFor.staffName) + '</button>'
+          : '<button class="card-btn card-btn-disabled" disabled>In use by ' + esc(card.detail.staffName) + '</button>';
+      }
     } else {
       pillClass = 'closed';
       pillText = 'Closed';
@@ -2130,7 +2332,9 @@
   }
 
   // ── Close shift modal ───────────────────────────────────
-  function closeShiftForm(sessionId, company, cardFloat) {
+  // forOther (Operations app, admin or manager only): { forName, openingFloat } when the till is someone else's.
+  function closeShiftForm(sessionId, company, cardFloat, forOther) {
+    const closingFor = forOther && forOther.forName ? forOther : null;
     // Lotto is a cstore-only pot, so only that close sheet asks about it —
     // and only once the sheet has the columns to store it in, so we never
     // collect a count the server would silently drop.
@@ -2215,6 +2419,12 @@
       title: 'Close ' + company.toUpperCase() + ' shift',
       subtitle: 'Enter sales and count cash',
       bodyHTML:
+        (closingFor
+          ? '<div id="closeForNote" style="background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:8px;padding:8px 10px;font-size:13px;font-weight:600;margin:0 0 10px;overflow-wrap:anywhere">' +
+              'You are closing ' + esc(closingFor.forName) + '\'s till. The cash counted is recorded against ' + esc(closingFor.forName) + '.</div>' +
+            '<div class="sheet-field"><label>Why are you closing it? (3 to 300 characters)</label>' +
+              '<input type="text" id="closeReason" maxlength="300" autocomplete="off" placeholder="e.g. left without closing"></div>'
+          : '') +
         '<div class="sheet-field"><label>Cash sales ($)</label>' +
           (hasLotto
             ? '<div class="money-row">' + moneyInput('closeCash', '0') +
@@ -2272,7 +2482,7 @@
     // what's spare to move into the reserve. Seeded from the same card that
     // rendered the Close button so it's correct on first paint; the fetch
     // below only refines it (and supplies the opening float).
-    let openingFloat = 0;
+    let openingFloat = closingFor ? (Number(closingFor.openingFloat) || 0) : 0;
     let floatValue = Number(cardFloat) || 0;
     (async () => {
       try {
@@ -2536,6 +2746,9 @@
     $('closeSubmit').onclick = async () => {
       const counted = parseFloat($('closeCount').value);
       if (isNaN(counted)) return toast('Enter the cash counted', 'error');
+      // Mirrors the server rule (the one till corrections use): a reason of 3 to 300 characters.
+      const closeReason = closingFor ? $('closeReason').value.trim() : '';
+      if (closingFor && (closeReason.length < 3 || closeReason.length > 300)) return toast('Say why you are closing it: 3 to 300 characters', 'error');
       // Mirrors the server rule — a reserve that isn't at the expected
       // balance needs a reason on the record. Server check is the real gate.
       if (hasLotto) {
@@ -2556,7 +2769,8 @@
       $('closeSubmit').disabled = true;
       $('closeSubmit').textContent = 'Closing…';
       try {
-        const result = await call('rpcCloseShift', state.token, {
+        // What the close sheet sends (tests/suites/wiring.js reads its keys from here).
+        const closePayload = () => ({
           sessionId,
           cashSales: parseFloat($('closeCash').value) || 0,
           // One shape only. The server rejects a close carrying both, so an
@@ -2580,9 +2794,13 @@
           lottoTopupFromTill: hasLotto ? lottoTopup() : 0,
           lottoNote: hasLotto ? $('closeLottoNote').value.trim() : '',
         });
+        // Operations app, admin or manager closing someone else's till: its own call, with the reason.
+        const result = closingFor
+          ? await call('rpcCloseTillFor', state.token, Object.assign({ reason: closeReason }, closePayload()))
+          : await call('rpcCloseShift', state.token, closePayload());
         closeSheet();
         const variance = result && result.variance != null ? Number(result.variance) : 0;
-        toast('✓ ' + company.toUpperCase() + ' closed · variance ' + money(variance),
+        toast('✓ ' + company.toUpperCase() + ' closed' + (closingFor ? ' for ' + closingFor.forName : '') + ' · variance ' + money(variance),
               Math.abs(variance) > 30 ? 'warning' : 'success');
         // force: the reserve balance the next close sheet pre-fills from is
         // only correct if we re-read past the 60s TTL_LIVE cache.
@@ -2605,6 +2823,7 @@
   }
 
   function handleRpcError(e, viewEl) {
+    if (e && e.handled) return;   // Operations app: call() already sent the person to sign in, or told them
     if (e.message && e.message.indexOf('NOT_LOGGED_IN') !== -1) {
       toast('Session expired — please sign in again', 'warning');
       leaveApp();
@@ -2618,7 +2837,7 @@
   //  ░░  TAB: SCHEDULE  ░░
   // ============================================================
   async function loadScheduleTab(force) {
-    if (!state.weekStart) state.weekStart = mondayOf(new Date());
+    if (!state.weekStart) state.weekStart = mondayOf(todayMidnight());
     const view = $('view-schedule');
     const args = [state.token, isoDate(state.weekStart)];
     if (force || !cacheFresh('rpcGetWeekSchedule', args, TTL_SEMI)) {
@@ -2638,7 +2857,7 @@
     const we = new Date(data.weekEnd + 'T00:00:00');
     const wsLabel = ws.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) +
                     ' – ' + we.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-    const thisWeek = isoDate(mondayOf(new Date()));
+    const thisWeek = isoDate(mondayOf(todayMidnight()));
     const isThisWeek = data.weekStart === thisWeek;
 
     let html = '<div class="week-nav">' +
@@ -2661,7 +2880,7 @@
     const cols = '110px repeat(7, 1fr)';
     html += '<div class="schedule-scroll"><div class="schedule-grid" style="grid-template-columns:' + cols + '">';
     html += '<div class="schedule-head schedule-staff-cell">Staff</div>';
-    const todayStr = isoDate(new Date());
+    const todayStr = isoDate(todayMidnight());
     data.days.forEach(d => {
       const isToday = d.date === todayStr;
       html += '<div class="schedule-head' + (isToday ? ' schedule-today' : '') + '">' + esc(d.dayName) +
@@ -2710,7 +2929,7 @@
     $('weekPrev').onclick = () => { haptic(); state.weekStart = addDays(state.weekStart, -7); loadScheduleTab(); };
     $('weekNext').onclick = () => { haptic(); state.weekStart = addDays(state.weekStart, 7); loadScheduleTab(); };
     const todayLink = $('weekToday');
-    if (todayLink) todayLink.onclick = () => { haptic(); state.weekStart = mondayOf(new Date()); loadScheduleTab(); };
+    if (todayLink) todayLink.onclick = () => { haptic(); state.weekStart = mondayOf(todayMidnight()); loadScheduleTab(); };
 
     if (canEdit) {
       view.querySelectorAll('.schedule-cell').forEach(cell => {
@@ -5138,7 +5357,7 @@
       haptic();
       closeSheet();
       const first = mismatched[0];
-      if (first && first.date) state.weekStart = mondayOf(new Date(first.date));
+      if (first && first.date) state.weekStart = mondayOf((isOpsApp_() && dayDate_(first.dateStr)) || new Date(first.date));
       switchTab('schedule');
       toast('Reconcile the flagged shift, then pay again', 'warning');
     };
@@ -5605,8 +5824,8 @@
       percentage:    r.percentage != null ? String(r.percentage) : '',
       ruleType:      r.ruleType || 'percentage',
       fixedAmount:   r.fixedAmount ? String(r.fixedAmount) : '',
-      effectiveFrom: r.effectiveFrom ? isoDate(new Date(r.effectiveFrom)) : today,
-      effectiveTo:   r.effectiveTo ? isoDate(new Date(r.effectiveTo)) : '',
+      effectiveFrom: r.effectiveFrom ? isoDate((isOpsApp_() && dayDate_(r.effectiveFrom)) || new Date(r.effectiveFrom)) : today,
+      effectiveTo:   r.effectiveTo ? isoDate((isOpsApp_() && dayDate_(r.effectiveTo)) || new Date(r.effectiveTo)) : '',
       notes:         r.notes || '',
     };
     const lockedNote = isEdit ? ' <em style="color:#8a8e98;font-size:10px">(locked)</em>' : '';
@@ -8892,7 +9111,7 @@
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso == null ? '' : iso));
     if (!m) return String(iso == null ? '' : iso);
     const year = Number(m[1]);
-    return COST_MONTHS_[Number(m[2]) - 1] + ' ' + Number(m[3]) + (year !== new Date().getFullYear() ? ', ' + year : '');
+    return COST_MONTHS_[Number(m[2]) - 1] + ' ' + Number(m[3]) + (year !== (typeof isOpsApp_ === 'function' && isOpsApp_() && typeof torontoToday_ === 'function' ? Number(torontoToday_().slice(0, 4)) : new Date().getFullYear()) ? ', ' + year : '');
   }
 
   // A unit cost, never rounded to cents and never "$0.00" for a cost that is not there.
@@ -9972,6 +10191,11 @@
 
   function signedMoney_(n) {
     n = Number(n) || 0;
+    // Operations app: thousands separated, as money() prints them; a figure that rounds to nothing is "+$0.00".
+    const parts = typeof isOpsApp_ === 'function' && isOpsApp_() ? Math.abs(n).toFixed(2).split('.') : null;
+    if (parts && parts.length === 2) {
+      return (n < 0 && Number(parts.join('.')) !== 0 ? '-' : '+') + '$' + parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '.' + parts[1];
+    }
     return (n < 0 ? '-' : '+') + '$' + Math.abs(n).toFixed(2);
   }
 
@@ -10383,7 +10607,9 @@
               '</span><strong>' + money(r.total) + '</strong></div>' +
             // A session is entirely one shape, so no coverage note is needed at
             // row level — it either split its cards or it didn't.
-            '<div class="ds-sub"' + miscTitle + '>cash ' + money(r.cash) +
+            '<div class="ds-sub"' + miscTitle + '>cash ' +
+              // Operations app: a till corrected with the cash sales left blank says so, as the correction sheet does.
+              (typeof isOpsApp_ === 'function' && isOpsApp_() && r.cashEntered === false ? 'not entered' : money(r.cash)) +
               (r.card != null
                 ? ' · card ' + money(r.card)
                 : ' · cr ' + money(r.credit) + ' · db ' + money(r.debit)) +

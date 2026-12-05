@@ -393,6 +393,38 @@ describe("through the Worker", () => {
   });
 });
 
+// ── The lotto count's day, through the Worker (review item A5) ─
+// The old app filed each count under the day BEFORE the one it was counted on, and with two counts on a day
+// showed the earlier. The Worker files it under its own Toronto day and shows the later (declared in
+// ops/parity/lotto-day.ts; the module's own cases are in public-report.test.ts).
+describe("through the Worker: the lotto reserve's days", () => {
+  beforeEach(async () => {
+    await plantHostile();
+    await owner.query("update ops.till_sessions set lotto_reserve_note = null");
+  });
+
+  it("a count made yesterday is yesterday's row, and the page's current count is dated that day", async () => {
+    const data = dataOf(await (await get("/?v=recon&days=7")).text());
+    const rows = data.reserve.rows as Array<{ dateStr: string; counted: number | null; traded: boolean }>;
+    expect(rows.map((r) => r.dateStr)).toEqual([6, 5, 4, 3, 2, 1, 0].map(daysAgo));
+    expect(rows.filter((r) => r.traded).map((r) => [r.dateStr, r.counted])).toEqual([[daysAgo(1), 450]]);
+    expect(data.reserve.currentDate).toBe(daysAgo(1));
+  });
+
+  it("two counts on one day: the later one is the day's", async () => {
+    const d = daysAgo(1);
+    await owner.query("insert into ops.attendance (attendance_id, staff_id, date, status) values ('A_M', 'S_M', $1, 'worked')", [d]);
+    await owner.query(
+      `insert into ops.till_sessions (session_id, attendance_id, staff_id, company, date, status, start_time, end_time, cash_removed_at_close, lotto_reserve_counted, lotto_topup_from_till)
+       values ('CST-M', 'A_M', 'S_M', 'cstore', $1, 'closed', now() - interval '25 hours', now() - interval '20 hours', 100, 480, 0)`,
+      [d],
+    );
+    const data = dataOf(await (await get("/?v=recon&days=7")).text());
+    expect(data.reserve.rows.filter((r: any) => r.traded).map((r: any) => [r.dateStr, r.counted])).toEqual([[d, 480]]);
+    expect(data.reserve.current).toBe(480);
+  });
+});
+
 // ── handlePublic: the transaction, the connection, the fallback ─
 
 describe("handlePublic", () => {

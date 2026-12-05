@@ -84,12 +84,12 @@ H.uiScripts().forEach(([label, js]) => {
   // ── The Sales screen: unchanged outside the Operations app ──
   {
     const sales = {
-      totals: { total: 4123.5, cash: 1750, credit: 300, debit: 200, cardAll: 2373.5, misc: 0 },
+      totals: { total: 912.5, cash: 750, credit: 300, debit: 200, cardAll: 162.5, misc: 0 },
       companies: ['cstore', 'vape'],
-      daily: [{ dateStr: '2026-09-12', total: 4123.5, sessionCount: 2, byCompany: { cstore: 2473.5, vape: 1650 } }],
+      daily: [{ dateStr: '2026-09-12', total: 912.5, sessionCount: 2, byCompany: { cstore: 262.5, vape: 650 } }],
       rows: [
-        { sessionId: 'CST-20260912-S_003', staffName: 'Cleo Marsh', company: 'cstore', date: '2026-09-12', cash: 600, credit: null, debit: null, card: 1873.5, misc: 0, total: 2473.5, miscNotes: '' },
-        { sessionId: 'VAP-20260912-S_004', staffName: 'Dara <Vance>', company: 'vape', date: '2026-09-12', cash: 1150, credit: 300, debit: 200, card: null, misc: 0, total: 1650, miscNotes: '' },
+        { sessionId: 'CST-20260912-S_003', staffName: 'Cleo Marsh', company: 'cstore', date: '2026-09-12', cash: 100, credit: null, debit: null, card: 162.5, misc: 0, total: 262.5, miscNotes: '' },
+        { sessionId: 'VAP-20260912-S_004', staffName: 'Dara <Vance>', company: 'vape', date: '2026-09-12', cash: 150, credit: 300, debit: 200, card: null, misc: 0, total: 650, miscNotes: '' },
       ],
       rowCount: 2,
     };
@@ -205,15 +205,15 @@ H.uiScripts().forEach(([label, js]) => {
       t.eq('it loads the till first', w.calls[0], ['rpcGetTillCorrection', 'tok', 'VAP-20260912-S_004']);
       const s = w.sheets[w.sheets.length - 1];
       t.ok('it says who, which till and the day', s.title === 'Correct VAPE till: Dara Vance' && s.subtitle === '2026-09-12');
-      t.ok('it shows what is recorded now', ['Cash counted $1520.00', 'Expected cash $1250.00', 'Variance +$270.00 (investigate)', 'Cash removed $1420.00', 'Total $1650.00'].every(x => s.bodyHTML.indexOf(x) !== -1));
+      t.ok('it shows what is recorded now', ['Cash counted $1,520.00', 'Expected cash $1,250.00', 'Variance +$270.00 (investigate)', 'Cash removed $1,420.00', 'Total $1,650.00'].every(x => s.bodyHTML.indexOf(x) !== -1));
       t.ok('the cash handed over, the reconcile and the commission runs', s.bodyHTML.indexOf('already handed over: <strong>$300.00</strong>') !== -1 &&
         s.bodyHTML.indexOf('This day has been reconciled.') !== -1 && s.bodyHTML.indexOf('week ending 2026-09-13 (proposed)') !== -1);
       const d = w.dom();
       t.ok('the preview starts from the record', /\+\$270\.00 \(investigate\)/.test(d.get('tcSummary').innerHTML));
       d.type('tcCount', '1250');
-      t.ok('and follows the count as it is typed', /\+\$0\.00 \(OK\)/.test(d.get('tcSummary').innerHTML) && /Cash removed:<\/span> <strong>\$1150\.00/.test(d.get('tcSummary').innerHTML));
+      t.ok('and follows the count as it is typed', /\+\$0\.00 \(OK\)/.test(d.get('tcSummary').innerHTML) && /Cash removed:<\/span> <strong>\$1,150\.00/.test(d.get('tcSummary').innerHTML));
       d.type('tcCredit', '310');
-      t.ok('and the total as a card figure is typed', /id="tcTotal">\$1660\.00/.test(d.get('tcSummary').innerHTML));
+      t.ok('and the total as a card figure is typed', /id="tcTotal">\$1,660\.00/.test(d.get('tcSummary').innerHTML));
       d.type('tcCredit', '300');
       d.type('tcMiscDebit', '');
       d.get('tcReason').value = 'x';
@@ -228,7 +228,7 @@ H.uiScripts().forEach(([label, js]) => {
         miscNotes: '', notes: '', reason: 'Count typed as 1,520.00; it was 1,250.00',
         creditCardSales: 300, debitCardSales: 200, miscCreditSales: 0, miscDebitSales: null }]);
       const done = w.sheets[w.sheets.length - 1].bodyHTML;
-      t.ok('then shows the server\'s figures, before and after', done.indexOf('Variance $270.00 → $0.00. Cash removed $1420.00 → $1150.00. Day\'s total $1650.00 → $1650.00.') !== -1);
+      t.ok('then shows the server\'s figures, before and after', done.indexOf('Variance $270.00 → $0.00. Cash removed $1,420.00 → $1,150.00. Day\'s total $1,650.00 → $1,650.00.') !== -1);
       t.ok('says the day must be reconciled again', done.indexOf('This day was reconciled on the old figures: run the reconcile for it again.') !== -1);
       t.ok('and that the commission run was not recalculated', done.indexOf('Commission run for the week ending 2026-09-13 used the old sales figures and has not been recalculated.') !== -1);
       t.eq('and reloads the Sales screen', w.reloads, 1);

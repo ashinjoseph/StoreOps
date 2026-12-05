@@ -56,7 +56,7 @@ import { rpcGetSalesByChannel } from "./handlers/sales-channels";
 import { rpcGetSalesDashboard } from "./handlers/sales-dashboard";
 import { rpcGetSettings, rpcMakeReportLink, rpcUpdateSetting } from "./handlers/settings";
 import { rpcAllowSignIn, rpcCreateStaff, rpcGetStaffAdmin, rpcPreviewRateChange, rpcSetStaffPin, rpcUpdateStaff } from "./handlers/staff-admin";
-import { rpcCloseShift, rpcNotifyShiftOpen, rpcOpenShift } from "./handlers/shifts";
+import { rpcCloseShift, rpcCloseTillFor, rpcGetOpenTillsToClose, rpcNotifyShiftOpen, rpcOpenShift } from "./handlers/shifts";
 import { rpcCorrectTillSession, rpcGetTillCorrection } from "./handlers/till-corrections";
 import { rpcGetTillLink, rpcLinkTillStaff, rpcSetTillStore, rpcUnlinkTillStaff } from "./handlers/till-link";
 import { rpcEnterMissedShift, rpcPreviewMissedShift } from "./handlers/missed-shifts";
@@ -90,6 +90,8 @@ export const handlers: RpcHandlers = {
   rpcRunCommissionEngine,
   rpcOpenShift,
   rpcCloseShift,
+  rpcCloseTillFor,
+  rpcGetOpenTillsToClose,
   rpcNotifyShiftOpen,
   rpcGetPayrollOverview,
   rpcGetOwedSummary,

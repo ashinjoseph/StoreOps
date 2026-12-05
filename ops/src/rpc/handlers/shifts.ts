@@ -12,6 +12,8 @@ import { DbError } from "../../db/client";
 import { wallClock } from "../../lib/dates";
 import * as audit from "../../lib/audit";
 import * as notifier from "../../modules/notifier";
+import * as staff from "../../modules/staff";
+import { checkReason } from "../../modules/till-corrections";
 import * as tillSessions from "../../modules/till-sessions";
 import type { RpcContext, RpcHandler } from "../types";
 import type { Session } from "../../auth/types";
@@ -69,32 +71,71 @@ export const rpcCloseShift: RpcHandler = async (ctx, input) => {
   if (target.staffId !== session.staffId && session.role !== "admin" && session.role !== "manager") {
     throw new Error("FORBIDDEN: only the cashier who opened, or an admin/manager, can close this shift");
   }
+  return closeAnswer(await tillSessions.close(ctx.db, closeInputOf(input as Record<string, unknown>, session.staffId), { config: await ctx.config(), now: ctx.now }), input as Record<string, unknown>);
+};
+
+/**
+ * Admin or manager: close someone else's open till, with a reason (3 to 300 characters, the till
+ * corrections' check). The till stays theirs: the cash counted and the day's hours are recorded
+ * against them; the caller is the actor on the audit row, which carries the reason. Own tills close
+ * through rpcCloseShift, which never asks for a reason.
+ */
+export const rpcCloseTillFor: RpcHandler = async (ctx, input) => {
+  const session = who(ctx);
+  if (session.role !== "admin" && session.role !== "manager") throw new Error("FORBIDDEN: only an admin or manager can close someone else's till");
+  const sessionId = field(input, "sessionId");
+  const target = await tillSessions.getById(ctx.db, sessionId);
+  if (!target) throw new Error("Session not found: " + String(sessionId));
+  if (target.staffId === session.staffId) throw new Error("This is your own till: close it from My Shift.");
   const i = input as Record<string, unknown>;
-  const result = await tillSessions.close(
-    ctx.db,
-    {
-      sessionId: i["sessionId"],
-      cashSales: Number(i["cashSales"]) || 0,
-      // null, not 0, when the page did not send it: the row's card shape follows presence.
-      creditCard: num(i["creditCardSales"]),
-      debitCard: num(i["debitCardSales"]),
-      cashback: Number(i["cashbackPaid"]) || 0,
-      miscCash: Number(i["miscCashSales"]) || 0,
-      miscCredit: num(i["miscCreditSales"]),
-      miscDebit: num(i["miscDebitSales"]),
-      cardTotal: num(i["cardTotalSales"]),
-      miscCard: num(i["miscCardSales"]),
-      miscNotes: i["miscNotes"] || "",
-      physicalCount: Number(i["physicalCount"]),
-      // null means "the page didn't ask", read as "still at the expected balance".
-      lottoCounted: i["lottoCounted"] == null ? null : Number(i["lottoCounted"]),
-      lottoTopupFromTill: Number(i["lottoTopupFromTill"]) || 0,
-      lottoNote: i["lottoNote"] || "",
-      notes: i["closingNote"] || "",
-      actorId: session.staffId,
-    },
-    { config: await ctx.config(), now: ctx.now },
-  );
+  const reason = checkReason(i["reason"]);
+  return closeAnswer(await tillSessions.close(ctx.db, { ...closeInputOf(i, session.staffId), reason }, { config: await ctx.config(), now: ctx.now }), i);
+};
+
+/**
+ * Admin or manager: the tills that someone other than the caller left open, with whose they are and
+ * since when, so the page can offer "Close for <name>". Nothing is changed.
+ */
+export const rpcGetOpenTillsToClose: RpcHandler = async (ctx) => {
+  const session = who(ctx);
+  if (session.role !== "admin" && session.role !== "manager") throw new Error("FORBIDDEN: only an admin or manager can close someone else's till");
+  const out: Array<{ company: string; sessionId: string; staffId: string; staffName: string; startTime: string | null; openingFloat: number }> = [];
+  for (const company of ["cstore", "vape"]) {
+    const open = await tillSessions.getOpenForCompany(ctx.db, company);
+    if (!open || open.staffId === session.staffId) continue;
+    const owner = await staff.getById(ctx.db, open.staffId);
+    out.push({ company, sessionId: open.sessionId, staffId: open.staffId, staffName: owner ? owner.name : open.staffId, startTime: open.startTime ? open.startTime.toISOString() : null, openingFloat: Number(open.openingFloat) || 0 });
+  }
+  return out;
+};
+
+/** What the page's close sheet sends, as the module is given it (the actor is the session, never the payload). */
+function closeInputOf(i: Record<string, unknown>, actorId: string): tillSessions.CloseInput {
+  return {
+    sessionId: i["sessionId"],
+    cashSales: Number(i["cashSales"]) || 0,
+    // null, not 0, when the page did not send it: the row's card shape follows presence.
+    creditCard: num(i["creditCardSales"]),
+    debitCard: num(i["debitCardSales"]),
+    cashback: Number(i["cashbackPaid"]) || 0,
+    miscCash: Number(i["miscCashSales"]) || 0,
+    miscCredit: num(i["miscCreditSales"]),
+    miscDebit: num(i["miscDebitSales"]),
+    cardTotal: num(i["cardTotalSales"]),
+    miscCard: num(i["miscCardSales"]),
+    miscNotes: i["miscNotes"] || "",
+    physicalCount: Number(i["physicalCount"]),
+    // null means "the page didn't ask", read as "still at the expected balance".
+    lottoCounted: i["lottoCounted"] == null ? null : Number(i["lottoCounted"]),
+    lottoTopupFromTill: Number(i["lottoTopupFromTill"]) || 0,
+    lottoNote: i["lottoNote"] || "",
+    notes: i["closingNote"] || "",
+    actorId,
+  };
+}
+
+/** The close's answer, as the old rpcCloseShift sent it. */
+function closeAnswer(result: tillSessions.CloseResult, i: Record<string, unknown>) {
   return {
     sessionId: result.session ? result.session.sessionId : i["sessionId"],
     expectedCash: Number(result.expectedCash) || 0,
@@ -106,7 +147,7 @@ export const rpcCloseShift: RpcHandler = async (ctx, input) => {
     lottoReserveCounted: result.lottoReserveCounted,
     lottoReserveShort: Number(result.lottoReserveShort) || 0,
   };
-};
+}
 
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

@@ -13,6 +13,8 @@
     { "name": "rpcSetStaffPin", "params": ["token", "input"], "roles": ["admin"], "needs_session": true },
     { "name": "rpcGetTillCorrection", "params": ["token", "sessionId"], "roles": ["admin"], "needs_session": true },
     { "name": "rpcCorrectTillSession", "params": ["token", "input"], "roles": ["admin"], "needs_session": true },
+    { "name": "rpcCloseTillFor", "params": ["token", "input"], "roles": ["admin", "manager"], "needs_session": true },
+    { "name": "rpcGetOpenTillsToClose", "params": ["token"], "roles": ["admin", "manager"], "needs_session": true },
     { "name": "rpcGetAssistantKeys", "params": ["token"], "roles": ["admin"], "needs_session": true },
     { "name": "rpcCreateAssistantKey", "params": ["token", "input"], "roles": ["admin"], "needs_session": true },
     { "name": "rpcRevokeAssistantKey", "params": ["token", "input"], "roles": ["admin"], "needs_session": true },

@@ -41,6 +41,7 @@ import * as attendance from "./attendance";
 import * as notifier from "./notifier";
 import * as sales from "./sales";
 import * as staff from "./staff";
+import { checkReason } from "./till-corrections";
 
 /** Only the convenience store sells lotto, so only its close asks about the reserve. */
 export const LOTTO_COMPANY = "cstore";
@@ -369,6 +370,8 @@ export interface CloseInput {
   lottoTopupFromTill?: unknown;
   lottoNote?: unknown;
   notes?: unknown;
+  /** Why a manager or admin closes someone else's till (3 to 300 characters; checked when given, kept on the audit row). */
+  reason?: unknown;
 }
 
 export interface CloseResult {
@@ -554,6 +557,9 @@ export async function close(db: Tx, input: CloseInput, deps: TillDeps): Promise<
       throw new Error("Only " + session.staffId + " or an admin/manager can close this session");
     }
   }
+  // A reason (the one till corrections ask for), when the caller gives one: the audit row carries it.
+  // rpcCloseTillFor, the screen's way to close someone else's till, always gives one.
+  const closedForReason = input.reason === undefined || input.reason === null ? null : checkReason(input.reason);
 
   const floatAmount = getExpectedFloat(deps.config, session.company);
 
@@ -632,7 +638,9 @@ export async function close(db: Tx, input: CloseInput, deps: TillDeps): Promise<
         lottoReserveCounted: lottoOn ? roundMoney(lottoCounted) : null,
         lottoTopupFromTill: lottoOn ? roundMoney(lottoTopup) : null,
         lottoReserveNote: lottoNote,
+        ...(closedForReason === null || session.staffId === actorId ? {} : { closedForStaffId: session.staffId }),
       },
+      ...(closedForReason === null ? {} : { details: closedForReason }),
     },
     { now },
   );

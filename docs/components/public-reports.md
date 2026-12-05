@@ -93,6 +93,14 @@ Reads `sales`, `validation_results`, `till_sessions`, `cash_handovers`,
 - **The window** is clamped as before: recon 1 to 31 days (default 7), sales 1
   to 365 (default 60). A year of takings on a link that travels in a chat is a
   question for the owner (see ADR-0035); the secret is what protects it now.
+- **The lotto section files each count under its own Toronto day and shows the
+  day's latest count** (Operations app). The port had copied a quirk of the
+  comparison fixtures (a day read through `new Date("2026-11-19")`, which is
+  the day before in Toronto) and showed the earliest close of a day. This is
+  the one deliberate difference from the old app's page: the comparison harness
+  declares it once (`ops/parity/lotto-day.ts`) and prints it with every run. The
+  new side's behaviour is pinned by `ops/test/public-report.test.ts` and, through
+  the Worker, `ops/test/public-pages.test.ts`.
 
 ## Code map
 
@@ -118,14 +126,17 @@ Reads `sales`, `validation_results`, `till_sessions`, `cash_handovers`,
 | `ops/test/review-r2.test.ts` | card R2 through the Worker's own fetch: closed by default; no `k`, a wrong `k`, a `k` one character short or long, and the old `k` after a new link are the closed page (404, the same headers, no data); both new links open; only an admin makes a link, for the request's own address; 32 random bytes; the settings list, a settings change, the audit log view and the audit rows never hold the secret; `k` compared only by `sameSecret` |
 | `ops/test/reconcile.test.ts` | the message's link: the old address as imported, a wrong key, an old key or no secret send no link and nothing false; the button's link is carried as made |
 | `ui-review-r2` | Settings: the warning, the key set / not set, the button for an admin only, the confirm step, the two links shown once with Copy, escaped |
+| `ops/test/public-report.test.ts`, `ops/test/public-pages.test.ts` | the lotto section's days in the Operations app: a count on its own day, the latest of several on a day, today's count, the page's current-count date; `ops/parity/lotto-day.test.ts` the declared rule |
 
 ## History
 
+- **Dec 2026 (card R3, review item A5):** in the Operations app a lotto count is
+  filed under its own day, not the day before, and a day with several counts
+  shows the latest.
 - **Dec 2026 (card R2, review A4 with A12):** in the Operations app the two
   pages answer only a link with the report secret; an admin makes it with
   **Make a new report link**, and a message carries a report link only while it
   is this app's ([ADR-0035](../adr/0035-the-report-pages-need-a-secret-in-the-link.md)).
-
 - **Oct 2026:** inlined data escapes `<`; unmeasured card figures are no
   longer published as a $0 measurement.
 - **#17 (Sep 2026):** the sales page rendered blank; the whole render is now
