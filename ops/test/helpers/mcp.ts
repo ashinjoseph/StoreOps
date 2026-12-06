@@ -100,7 +100,7 @@ export async function makeKey(
   const made = await withTransaction(w.db, (tx) =>
     keys.createKey(
       tx,
-      { staffId: input.staffId ?? "S_003", label: input.label ?? `Key ${Math.random().toString(36).slice(2, 8)}`, right: input.right ?? "read", personalDetails: input.personalDetails ?? false, days: input.days ?? 90, actorId: "S_001" },
+      { staffId: input.staffId ?? "S_001", label: input.label ?? `Key ${Math.random().toString(36).slice(2, 8)}`, right: input.right ?? "read", personalDetails: input.personalDetails ?? false, days: input.days ?? 90, actorId: "S_001" },
       { now: w.clock.now },
     ),
   );

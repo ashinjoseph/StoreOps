@@ -19,7 +19,16 @@
 //
 // One text block per answer. Only the tools in FILE_TOOLS may add ONE file block after it (the door
 // refuses a file from any other tool): receipt_original, which shows a stored original.
+//
+// A key sees what its person sees in the app (ADR-0042), by the person's role as it is at each call:
+//   screen  the call of the app's contract (ops/contracts/rpc-ops.json) whose screen shows what the tool
+//           answers; a key whose person's role may not make that call is refused the tool (and is not
+//           listed it). The roles are read from the contract, never written here a second time.
+//   and a tool that answers receipt originals asks the page's own rule (originals.seeWindow / maySee)
+//   for each one: an original its person may not see answers exactly as one that does not exist, and
+//   the door records that call as refused, not_yours.
 import { z } from "zod";
+import rpcOpsJson from "../../contracts/rpc-ops.json";
 import type { Tx } from "../db/tx";
 import type { Config } from "../lib/config";
 import { formatDate, formatDateTime } from "../lib/dates";
@@ -54,7 +63,11 @@ export interface ToolFile {
   uri: string;
 }
 
-export type ToolAnswer = { summary: string; data: unknown; file?: ToolFile } | { error: string };
+/**
+ * `refusal: "not_yours"`: the answer is the same words as for something that does not exist, but the
+ * thing exists and the key's person may not see it (ADR-0042); the door records the call as refused.
+ */
+export type ToolAnswer = { summary: string; data: unknown; file?: ToolFile } | { error: string; refusal?: "not_yours" };
 
 export interface ToolDef {
   name: string;
@@ -62,11 +75,33 @@ export interface ToolDef {
   title: string;
   description: string;
   input: z.ZodObject;
+  /** The app's call whose screen shows what this tool answers (its roles decide who may use the tool); absent: every role. */
+  screen?: string;
   run(ctx: ToolContext, input: Record<string, unknown>): Promise<ToolAnswer>;
 }
 
 /** The only tools whose answer may carry a file block. */
 export const FILE_TOOLS: readonly string[] = Object.freeze(["receipt_original"]);
+
+/** Each call of the app's own contract and its roles (null: any signed-in person), as the router applies them. */
+const CONTRACT_ROLES: ReadonlyMap<string, readonly string[] | null> = new Map(
+  (rpcOpsJson as { rpcs: Array<{ name: string; roles?: string[] }> }).rpcs.map((r) => [r.name, r.roles ?? null] as const),
+);
+
+/** Whether a key whose person has `role` (now) may use `tool`: the roles of the tool's screen in the contract. */
+export function roleAllows(tool: ToolDef, role: string): boolean {
+  if (tool.screen === undefined) return true;
+  const roles = CONTRACT_ROLES.get(tool.screen);
+  if (roles === undefined) throw new TypeError(`${tool.name}: its screen ${tool.screen} is not a call of the contract`);
+  return roles === null || roles.includes(role);
+}
+
+/** The words a key gets for a tool its person's role may not use in the app. */
+export const notForRoleWords = (tool: ToolDef, staffName: string): string =>
+  `${tool.name} answers what the app shows only to some roles, and ${staffName} cannot see it in the app, so this key cannot either. A key sees what its person sees.`;
+
+/** The key's person as the page's rules take a viewer: the id and the role as it is now. */
+const viewerOf = (ctx: ToolContext): originals.Viewer => ({ staffId: ctx.key.staffId, role: ctx.key.role });
 
 const NOTHING = z.object({}).strict();
 const textOrNull = (v: string | null, max?: number): string | null => (v === null ? null : asData(v, max));
@@ -100,6 +135,7 @@ const businesses: ToolDef = {
     "The store's two businesses (separate companies with separate books), each with its key (cstore or vape), its display name, its legal name and HST number (null until recorded), and its signs: what printed on a receipt says it is that business's (kind name, hst_number, supplier_account with the supplier's name, or card_last4). Every receipt and every proposal belongs to exactly one of them; when no sign settles it, the business is not known, never guessed. " +
     DATA_SENTENCE,
   input: NOTHING,
+  screen: "rpcGetBusinesses",
   async run(ctx) {
     const list = (await listBusinesses(ctx.db, ctx.config)).map((b) => ({
       key: b.key,
@@ -117,11 +153,11 @@ const myProposals: ToolDef = {
   right: "read",
   title: "What became of my proposals",
   description:
-    "This key's own proposals, newest first, each with its kind, its status: waiting (for a person, or an upload address still open), confirmed, or refused, and a note in plain words. Two kinds. receipt_upload: an upload address this key asked for with receipt_upload_start; confirmed means the file was kept or was already on file (the note names the original's id), refused means the file was refused (the note says why) or the address expired unused. receipt_draft: a draft this key proposed with receipt_propose; waiting while it waits for a person to review it (also while a person corrects it: a correction is a new reading that follows yours); confirmed when a person confirmed it onto the books of one business, with fields_changed, how many fields the reviewer changed compared with the first reading of that original (a number, never the values); refused when it was replaced by a later proposal of an assistant (the note says whose), when its receipt was confirmed and then voided by a person, or when its original was set aside. An assistant can never confirm, correct or void. Optional: status to see one kind, limit (1 to 50, default 20). " +
+    "This key's own proposals, newest first, each with its kind, its status: waiting (for a person, or an upload address still open), kept (an upload kept, waiting for a person to read and confirm it), confirmed (by a person), or refused, and a note in plain words. Two kinds. receipt_upload: an upload address this key asked for with receipt_upload_start; waiting while the address is open; kept means the file was kept, or was already on file, and now waits for a person (the note names the original's id): nothing about it is confirmed; refused means the file was refused (the note says why) or the address expired unused. receipt_draft (only for a key whose person may see drafts in the app): a draft this key proposed with receipt_propose; waiting while it waits for a person to review it (also while a person corrects it: a correction is a new reading that follows yours); confirmed when a person confirmed it onto the books of one business, with fields_changed, how many fields the reviewer changed compared with the first reading of that original (a number, never the values); refused when it was replaced by a later proposal of an assistant (the note says whose), when its receipt was confirmed and then voided by a person, or when its original was set aside. An assistant can never confirm, correct or void. Optional: status to see one kind, limit (1 to 50, default 20). " +
     DATA_SENTENCE,
   input: z
     .object({
-      status: z.enum(["waiting", "confirmed", "refused"]).optional(),
+      status: z.enum(["waiting", "kept", "confirmed", "refused"]).optional(),
       limit: z.number().int().min(1).max(50).optional(),
     })
     .strict(),
@@ -129,11 +165,12 @@ const myProposals: ToolDef = {
     const status = input["status"] as tickets.ProposalStatus | undefined;
     const limit = (input["limit"] as number | undefined) ?? 20;
     const uploads: Array<{ id: string; kind: string; status: string; made_at: string; decided_at: string | null; note: string }> = await tickets.proposals(ctx.db, ctx.key.keyId, ctx.now, { status, limit });
-    const read = await drafts.proposals(ctx.db, ctx.key.keyId, { status, limit });
+    // A draft's fate (on the books of which business, how much was changed) is what the review screen shows: only for a person who may see it there.
+    const read = roleAllows({ ...myProposals, screen: "rpcGetReceiptDraft" }, ctx.key.role) ? await drafts.proposals(ctx.db, ctx.key.keyId, { status, limit }) : [];
     // Newest first across both kinds (ISO instants sort as text), then by id, as each list is.
     const proposals = [...uploads, ...read].sort((a, b) => (a.made_at === b.made_at ? (a.id < b.id ? 1 : -1) : a.made_at < b.made_at ? 1 : -1)).slice(0, limit);
     if (proposals.length === 0) return { summary: "No proposals from this key yet.", data: { proposals } };
-    const counts = (["waiting", "confirmed", "refused"] as const).map((s) => [s, proposals.filter((p) => p.status === s).length] as const).filter(([, n]) => n > 0);
+    const counts = (["waiting", "kept", "confirmed", "refused"] as const).map((s) => [s, proposals.filter((p) => p.status === s).length] as const).filter(([, n]) => n > 0);
     return { summary: `${proposals.length} proposal${proposals.length === 1 ? "" : "s"}, newest first: ${counts.map(([s, n]) => `${n} ${s}`).join(", ")}.`, data: { proposals } };
   },
 };
@@ -154,12 +191,12 @@ const receiptsToRead: ToolDef = {
   right: "read",
   title: "Receipts waiting to be read",
   description:
-    "The receipt originals (photos and PDFs) waiting to be read, oldest first, a page at a time: each with its id, when it was added, its source (photo, upload, assistant, email), its type and size, the business if somebody said (else null: not known), its file name and note as sent, and for one from an email the sender, date and subject and which attachment it was (its name and position) or print: true when it is a print of the email's own text. Also how many are waiting in all. Optional: after (the next value of the previous page), limit (1 to 50, default 20). Use receipt_original to be shown one. " +
+    "The receipt originals (photos and PDFs) waiting to be read that this key's person may see in the app (an admin, a manager or a payroll admin every one; anyone else only their own, added in the last 7 days), oldest first, a page at a time: each with its id, when it was added, its source (photo, upload, assistant, email), its type and size, the business if somebody said (else null: not known), its file name and note as sent, and for one from an email the sender, date and subject and which attachment it was (its name and position) or print: true when it is a print of the email's own text. Also how many are waiting in all. Optional: after (the next value of the previous page), limit (1 to 50, default 20). Use receipt_original to be shown one. " +
     `Each carries archived (true or false): ${archive.TOOL_DESCRIPTION_WORDS} ` +
     DATA_SENTENCE,
   input: z.object({ after: RECEIPT_ID.optional(), limit: z.number().int().min(1).max(50).optional() }).strict(),
   async run(ctx, input) {
-    const page = await originals.toRead(ctx.db, { after: input["after"] as string | undefined, limit: (input["limit"] as number | undefined) ?? 20 });
+    const page = await originals.toRead(ctx.db, viewerOf(ctx), { after: input["after"] as string | undefined, limit: (input["limit"] as number | undefined) ?? 20 }, ctx.now);
     const days = archive.archiveAfterDays(ctx.config);
     const receipts = page.items.map((o) => ({
       id: o.id,
@@ -198,13 +235,15 @@ const receiptOriginal: ToolDef = {
   right: "read",
   title: "Be shown one receipt original",
   description:
-    "One receipt original that is waiting to be read (or was read already and its draft not yet reviewed, so a draft can be looked at again and corrected with receipt_propose), as it was received; one whose receipt a person has confirmed onto the books is not shown (nothing is left to do with it): a text block (a summary line, then JSON: id, type, size, added_at, source, business, file_name, note), then the file itself, byte for byte: an image block for a JPEG, PNG, WebP or HEIC photo, an embedded resource with a blob for a PDF. An original larger than the setting assistant_show_max_mb is not shortened or resized: the answer says too_large_to_show and its size, with no file. Input: id (from receipts_to_read). " +
+    "One receipt original this key's person may see in the app (as receipts_to_read lists them) that is waiting to be read (or was read already and its draft not yet reviewed, so a draft can be looked at again and corrected with receipt_propose), as it was received; one whose receipt a person has confirmed onto the books is not shown (nothing is left to do with it): a text block (a summary line, then JSON: id, type, size, added_at, source, business, file_name, note), then the file itself, byte for byte: an image block for a JPEG, PNG, WebP or HEIC photo, an embedded resource with a blob for a PDF. An original larger than the setting assistant_show_max_mb is not shortened or resized: the answer says too_large_to_show and its size, with no file. Input: id (from receipts_to_read). " +
     `An archived original (see archived in receipts_to_read) is shown as before, but its answer says so: ${archive.TOOL_DESCRIPTION_WORDS} ` +
     DATA_SENTENCE,
   input: z.object({ id: RECEIPT_ID }).strict(),
   async run(ctx, input) {
-    const found = await originals.forAssistant(ctx.db, input["id"]);
+    const found = await originals.forAssistant(ctx.db, viewerOf(ctx), input["id"], ctx.now);
     if (found === null) return { error: NO_SUCH_ORIGINAL };
+    // Someone else's original: the very same answer as for none (ADR-0042); the door records it as refused.
+    if (found === "not_yours") return { error: NO_SUCH_ORIGINAL, refusal: "not_yours" };
     const max = showMaxBytes(ctx.config);
     const tooLarge = found.size > max;
     const archived = archive.isArchived(found.addedAt, ctx.now, archive.archiveAfterDays(ctx.config));
@@ -349,6 +388,7 @@ const receiptsFromEmail: ToolDef = {
         if (emails.messageKey(m) === null) issue.addIssue({ code: "custom", path: ["message_ids", i], message: MESSAGE_ID_RULE });
       });
     }),
+  screen: "rpcGetReceiptEmails",
   async run(ctx, input) {
     const asked = [...new Set((input["message_ids"] as string[]).map((m) => emails.messageKey(m) as string))];
     const found = await emails.forMessageIds(ctx.db, asked, ctx.now);
@@ -405,6 +445,7 @@ const receiptEmailDone: ToolDef = {
       if (tickets.cleanEmailText(v.from, tickets.SENDER_MAX) === null) issue.addIssue({ code: "custom", path: ["from"], message: SENDER_RULE });
       if (tickets.parseEmailDate(v.date) === null) issue.addIssue({ code: "custom", path: ["date"], message: DATE_RULE });
     }),
+  screen: "rpcGetReceiptEmails",
   async run(ctx, input) {
     const made = await emails.record(
       ctx.db,
@@ -441,7 +482,13 @@ const receiptEmailDone: ToolDef = {
 
 // ── Receipt drafts (card P5-05a; ADR-0027) ────────────────
 
-const words = (r: boolean | null): string => (r === true ? "passed" : r === false ? "failed" : "not checked");
+/**
+ * A check in words (card S6): passed, not checked, failed (a reading can be wrong: look again), or "for a person
+ * to settle" (drafts.FOR_A_PERSON: the business, a duplicate, a statement, a currency, a credit note's sign; no
+ * new reading can change it, so it is never called a failure to retry).
+ */
+const words = (c: { check: drafts.CheckId; passed: boolean | null }): string =>
+  c.passed === true ? "passed" : c.passed === null ? "not checked" : drafts.FOR_A_PERSON.includes(c.check) ? "for a person to settle" : "failed";
 const textOr = (v: string | null, max?: number): string | null => (v === null ? null : asData(v, max));
 
 /** The draft as an assistant is answered it: snake_case, every outside text through asData. */
@@ -486,11 +533,12 @@ const receiptPropose: ToolDef = {
     "Propose the figures read off ONE stored receipt original (an id from receipts_to_read; be shown it with receipt_original). Four rules. 1. Read only what is printed: leave out any field the document does not print; never invent an invoice number, a date or a tax figure (a field left out is kept as blank, never as 0). " +
     "2. Report what the document prints about the BUYER (the sold-to or bill-to name, the buyer's HST number, an account or membership number, the last four digits of the card paid with) in buyer, and do not decide the business: the app decides it from those signs (suggested_business is kept as your guess and decides nothing). " +
     "3. Amounts exactly as printed: a number or a decimal string with at most two decimals (12.50, -3.10), no thousands separators or currency sign; a line's unit_price may have up to four decimals (1.459) and its quantity three; only the total is required. " +
-    "4. Every kind of document goes through this one tool, as printed: say what it is in document_kind (receipt, invoice, credit_note for a refund, return or credit from a supplier, statement for a summary of several invoices or of an account, other), the currency code if one is printed (USD; leave it out when none is), tax_included true only when the document says prices include HST and prints no HST amount, and for each extra charge its kind (deposit, eco_fee, tobacco_tax, duty, delivery, tip, discount, other) and taxed when it is marked; leave out what the document does not say. Work nothing out: never convert a currency (amounts.total_cad is the Canadian amount a person saw leave the account, not a conversion: leave it out), never split a tax out of a tax-included price, never change a sign (a credit note printed 45.20 is reported as 45.20; a discount printed -3.00 as -3.00). " +
+    "4. Every kind of document goes through this one tool, as printed: say what it is in document_kind (receipt, invoice, credit_note for a refund, return or credit from a supplier, statement for a summary of several invoices or of an account, other), the currency code if one is printed (USD; leave it out when none is), tax_included true only when the document says its prices or total include HST (an HST it prints as included, such as 'of which HST 7.15', is given in amounts.hst too, as printed), and for each extra charge its kind (deposit, eco_fee, tobacco_tax, duty, delivery, tip, discount, other) and taxed when it is marked; leave out what the document does not say. Work nothing out: never convert a currency (amounts.total_cad is the Canadian amount a person saw leave the account, not a conversion: leave it out), never split a tax out of a tax-included price, never change a sign (a credit note printed 45.20 is reported as 45.20; a discount printed -3.00 as -3.00). " +
     "Input: original_id; optional supplier { name, hst_number } as printed; invoice_number; date (YYYY-MM-DD, the day printed); paid { how: cash, card, account or other; card_last4 for a card }; amounts { subtotal, hst, total, total_cad, other: [{ label, amount, kind, taxed }] for deposits, fees, duty, tips or discounts }; kind (stock, supplies, equipment, licences_fees, other: the kind of purchase); document_kind; currency (three letters); tax_included; buyer { name, hst_number, account_number, card_last4 }; lines [{ description, code, quantity, unit_price, total, taxed }] (up to 300; leave taxed out when not marked); where_read { field: where on the page, e.g. bottom right, under TOTAL }; note. " +
-    "The app checks the arithmetic (lines to subtotal, parts to total, HST against the rate with the taxed charges, the date, duplicates, the supplier's HST number, the business), and flags what does not fit the document's kind (a credit note with a positive total, a negative total on anything else, a statement, which is kept on file and not counted, another currency, which counts only once a person adds the Canadian amount paid) and keeps the draft even when a check fails, marked needs attention. The answer is the draft as stored, the business decision and why, and each check as passed, failed or not checked in words: look again once and propose a correction if a check shows a misreading (it replaces your draft, unless a person has started correcting it). Nothing counts until a person confirms it; an original whose receipt is confirmed (on the books) is refused. " +
+    "The app checks the arithmetic (lines to subtotal, parts to total, HST against the rate with the taxed charges, the date, duplicates, the supplier's HST number, the business), and flags what does not fit the document's kind (a credit note with a positive total, a negative total on anything else, a statement, which is kept on file and not counted, another currency, which counts only once a person adds the Canadian amount paid) and keeps the draft even when a check fails, marked needs attention. The answer is the draft as stored, the business decision and why, and each check as passed, not checked, failed, or for a person to settle, in words. Look again once and propose a correction only for a check that failed (look_again: it may be a misreading; the correction replaces your draft, unless a person has started correcting it). A check for a person to settle (for_a_person: the business not decided by what is printed, a possible duplicate, a statement, another currency, a credit note's sign) is not yours to fix: do not propose again for it. Nothing counts until a person confirms it; an original whose receipt is confirmed (on the books) is refused. " +
     DATA_SENTENCE,
   input: drafts.draftInputSchema(true),
+  screen: "rpcEnterReceiptDraft",
   async run(ctx, input) {
     let made: drafts.ProposeResult;
     try {
@@ -500,6 +548,9 @@ const receiptPropose: ToolDef = {
       throw err;
     }
     const d = made.draft;
+    const failed = d.checks.filter((c) => c.passed === false);
+    const forPerson = failed.filter((c) => drafts.FOR_A_PERSON.includes(c.check));
+    const lookAgain = failed.filter((c) => !drafts.FOR_A_PERSON.includes(c.check));
     const data = {
       draft: draftForAssistant(d),
       business: {
@@ -511,12 +562,22 @@ const receiptPropose: ToolDef = {
         agrees_with_person: d.business.agreesWithPerson,
         suggested_business: d.suggestedBusiness,
       },
-      checks: d.checks.map((c) => ({ check: c.check, result: words(c.passed), words: asData(c.words, 400) })),
+      checks: d.checks.map((c) => ({ check: c.check, result: words(c), words: asData(c.words, 400) })),
+      look_again: lookAgain.map((c) => c.check),
+      for_a_person: forPerson.map((c) => c.check),
       needs_attention: d.needsAttention,
       replaced: made.replaced,
     };
     const biz = d.business.key === null ? `business not known (${d.business.why})` : `business ${d.business.key} (${d.business.why})`;
-    const checks = d.failed === 0 ? "all checks passed" : `${d.failed} of ${d.checks.length} checks failed: needs attention`;
+    const checks =
+      failed.length === 0
+        ? "all checks passed"
+        : [
+            lookAgain.length === 0 ? "" : `${lookAgain.length} of ${d.checks.length} checks failed (${lookAgain.map((c) => c.check).join(", ")}): look again once`,
+            forPerson.length === 0 ? "" : `${forPerson.length} for a person to settle (${forPerson.map((c) => c.check).join(", ")}), not to retry`,
+          ]
+            .filter((x) => x !== "")
+            .join("; ");
     return { summary: `Draft ${d.id} kept for receipt original ${d.originalId}: ${biz}; ${checks}. Nothing counts until a person confirms it.`, data };
   },
 };

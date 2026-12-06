@@ -216,9 +216,11 @@ describe("the whole flow", () => {
     expect(mine).toHaveLength(3);
     for (const p of mine) {
       expect(Object.keys(p).sort()).toEqual(["decided_at", "id", "kind", "made_at", "note", "status"]);
-      expect(p).toMatchObject({ kind: "receipt_upload", status: "confirmed" });
+      // Card S6: a kept upload waits for a person; nothing about it is confirmed.
+      expect(p).toMatchObject({ kind: "receipt_upload", status: "kept" });
     }
-    expect(mine.map((p) => p.note)).toEqual([`Kept as receipt original ${ids["heic"]}.`, `Kept as receipt original ${ids["pdf"]}.`, `Kept as receipt original ${ids["jpeg"]}.`]);
+    const kept = (id: string) => `Kept, waiting for a person: receipt original ${id}. Nothing counts until a person reads and confirms it.`;
+    expect(mine.map((p) => p.note)).toEqual([kept(ids["heic"] as string), kept(ids["pdf"] as string), kept(ids["jpeg"] as string)]);
 
     // The audit rows: the ticket asked (no ticket, no hash, no name), and the existing receipt_original.add with the key id.
     const a = await audits();
@@ -510,7 +512,7 @@ describe("the file rules are the page's", () => {
   }
 
   it("the same bytes as an existing original: already on file, nothing stored, confirmed naming the original", async () => {
-    const client = await sdkClient(w, (await makeKey(w, { right: "propose" })).key);
+    const client = await sdkClient(w, (await makeKey(w, { right: "propose", staffId: "S_003" })).key);
     const bytes = FILES.pdf();
     const first = await put((await startUpload(client)).url, bytes);
     const t = await startUpload(client, { source: "email", email: EMAIL("dup") });
@@ -522,8 +524,10 @@ describe("the file rules are the page's", () => {
     expect(w.bucket.puts()).toBe(puts);
     expect((await originalRows()).length).toBe(1);
     expect(await ticketRow(t.ticketId)).toMatchObject({ outcome: "duplicate", receipt_id: first.body.result.id });
-    const [p] = await proposals(client, { status: "confirmed", limit: 1 });
-    expect(p.note).toBe(`Already on file as receipt original ${first.body.result.id}: the same bytes were sent before, so nothing new was stored.`);
+    // Card S6: kept (waiting for a person), never "confirmed".
+    expect(await proposals(client, { status: "confirmed", limit: 1 })).toEqual([]);
+    const [p] = await proposals(client, { status: "kept", limit: 1 });
+    expect(p.note).toBe(`Already on file as receipt original ${first.body.result.id}: the same bytes were sent before, so nothing new was stored; what becomes of it is for a person.`);
     await client.close();
   });
 });
@@ -848,7 +852,7 @@ describe("my_proposals and a flood of bad tickets", () => {
     await put(kept.url, FILES.png());
     const all = await proposals(client);
     expect(all.map((p) => [p.id, p.status])).toEqual([
-      [kept.ticketId, "confirmed"],
+      [kept.ticketId, "kept"],
       [open.ticketId, "waiting"],
     ]);
     expect(all[1]).toMatchObject({ kind: "receipt_upload", decided_at: null, made_at: (await ticketRow(open.ticketId)).asked_at.toISOString() });

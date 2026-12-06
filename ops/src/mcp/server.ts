@@ -16,11 +16,13 @@
 //      key's right allows) and tools/call (everything a call must pass, recorded).
 //
 // A tool call, inside one transaction that holds the key's row lock: the key is still usable; the
-// per-minute limit; the tool is on the allowlist; the key's right covers it; the arguments fit its
+// per-minute limit; the tool is on the allowlist; the key's right covers it; the key's person's role, as
+// it is now, may see the tool's screen in the app (ADR-0042; refused not_for_role); the arguments fit its
 // schema; a proposal's daily cap; then the tool runs, the call is recorded and the key marked used, all
 // committed together. The answer is one text block, and for the one tool that shows a receipt original
 // (FILE_TOOLS in tools.ts) one file block after it; a tool's own error ("no such original") is a tool
-// error, recorded as allowed. A handler is given the request's origin (to build an upload address) and
+// error, recorded as allowed, except someone else's original, answered with the same words and recorded
+// as refused, not_yours (ADR-0042). A handler is given the request's origin (to build an upload address) and
 // the receipt storage, never the request itself. A refusal is recorded and answered as a tool error with a readable message (an
 // unknown tool as the protocol's "invalid params" error). A tool that throws is rolled back, answered
 // with a fixed message, and recorded as failed in a transaction of its own.
@@ -37,7 +39,7 @@ import { loadConfig, type Config } from "../lib/config";
 import { asData, toolText } from "./data";
 import * as keys from "./keys";
 import { callerHash, callsPerMinute, checkCallLimit, checkProposalLimit, floodAllows, proposalsPerDay, recordCall, type Refusal } from "./limits";
-import { DATA_SENTENCE, FILE_TOOLS, TOOLS, rightAllows, type ToolDef, type ToolFile } from "./tools";
+import { DATA_SENTENCE, FILE_TOOLS, TOOLS, notForRoleWords, rightAllows, roleAllows, type ToolDef, type ToolFile } from "./tools";
 import type { ReceiptStorage } from "../receipts/storage";
 
 export interface McpDeps {
@@ -189,6 +191,8 @@ async function callTool(scope: CallScope, name: string, rawArgs: unknown): Promi
       if (!rightAllows(locked.key.right, tool.right)) {
         return refuse("no_right", `This key may only read; ${tool.name} makes a proposal. Ask an admin for a key that may propose.`);
       }
+      // ADR-0042: the key sees what its person sees, by the person's role now (read with the key's row).
+      if (!roleAllows(tool, locked.key.role)) return refuse("not_for_role", notForRoleWords(tool, locked.key.staffName));
       const parsed = tool.input.safeParse(rawArgs ?? {});
       if (!parsed.success) return refuse("bad_input", badInputMessage(tool.name, parsed.error));
       if (proposal) {
@@ -208,6 +212,8 @@ async function callTool(scope: CallScope, name: string, rawArgs: unknown): Promi
         // Leave the transaction by throwing, so everything the tool wrote is rolled back.
         throw new ToolFailed(tool, err);
       }
+      // Someone else's receipt (ADR-0042): the same answer as for one that does not exist, recorded as refused.
+      if ("error" in answer && answer.refusal === "not_yours") return refuse("not_yours", asData(answer.error, 400));
       await recordCall(tx, { keyId, tool: tool.name, at: started, allowed: true, refusal: null, tookMs: elapsed(), proposal, callerHash: caller });
       await keys.markUsed(tx, keyId, started);
       if ("error" in answer) return { kind: "result", result: toolError(asData(answer.error, 400)) };
@@ -247,7 +253,7 @@ function buildServer(scope: CallScope): Server {
   const server = new Server({ name: SERVER_NAME, version: "1.0.0" }, { capabilities: { tools: { listChanged: false } }, instructions: INSTRUCTIONS, jsonSchemaValidator: NO_VALIDATOR });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [...scope.tools.values()]
-      .filter((t) => rightAllows(scope.key.right, t.right))
+      .filter((t) => rightAllows(scope.key.right, t.right) && roleAllows(t, scope.key.role))
       .map((t) => {
         const { $schema: _drop, ...schema } = z.toJSONSchema(t.input) as Record<string, unknown>;
         return { name: t.name, title: t.title, description: t.description, inputSchema: { ...schema, type: "object" as const } };

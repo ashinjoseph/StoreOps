@@ -8,6 +8,9 @@
 //     (drafts.writeReading, mode correct), and the checks and the business decision are run again by the
 //     same pure functions. As often as the person likes before confirming.
 //   - Confirm needs a total, a receipt date that is a real day, a kind, a business and an active supplier.
+//     Card S6: a statement (kept on file, never counted; ADR-0032) is FILED, not counted, in one step: it
+//     needs no kind and no reason (its failed checks are kept with their words in confirm_checks, and none
+//     is "confirmed anyway": nothing of it counts), and it is never a duplicate only an admin may confirm.
 //     The checks are re-run on the figures confirmed; when any fails, a reason (3 to 300 characters, one
 //     line) is stored with the ids of the failing checks. A duplicate of a receipt already CONFIRMED (the
 //     same supplier and invoice number, either business) is confirmed only by an admin.
@@ -38,6 +41,7 @@ import { type Business, type SignKind, type SignView, SIGN_KINDS, addSign, check
 import * as costs from "./costs";
 import * as drafts from "./drafts";
 import * as originals from "./originals";
+import { companiesOf } from "../auth/sessions";
 
 export const REVIEW_ROLES: readonly string[] = ["admin", "manager"];
 export const READ_ROLES: readonly string[] = ["admin", "manager", "payroll_admin"];
@@ -116,6 +120,12 @@ export const COMPARED_FIELDS = [
   "supplier",
 ] as const;
 const MONEY_FIELDS: readonly string[] = ["amounts.subtotal", "amounts.hst", "amounts.total", "amounts.total_cad"];
+/**
+ * Card S6: choosing the business, the supplier on the list or the kind of purchase is a choice a person makes at
+ * review, not a correction of what was read: listed in `fields` like the rest, never counted in `count`
+ * ("N changed at review" and an assistant's fields_changed count only what a person corrected).
+ */
+export const CHOSEN_FIELDS: readonly string[] = ["kind", "business", "supplier"];
 const CHARGE_TAXED = (t: boolean | null | undefined): string => (t === true ? " taxed" : t === false ? " not taxed" : "");
 
 export interface Changes {
@@ -123,7 +133,7 @@ export interface Changes {
   comparedWith: string;
   fields: Array<{ field: string; before: string | null; after: string | null }>;
   lines: { added: number; removed: number; changed: number };
-  /** fields + lines added + removed + changed. */
+  /** The fields a person CORRECTED (not CHOSEN_FIELDS) + lines added + removed + changed. */
   count: number;
 }
 
@@ -179,7 +189,8 @@ function valueOf(d: drafts.DraftView, field: (typeof COMPARED_FIELDS)[number]): 
     case "business":
       return d.business.key;
     case "supplier":
-      return d.supplier.id;
+      // Card S6: shown by its name on the list (compared by its id, below); the id stays in the audit log.
+      return d.supplier.id === null ? null : (d.supplier.listedName ?? d.supplier.id);
   }
 }
 
@@ -191,7 +202,7 @@ export function compareReadings(first: drafts.DraftView, last: drafts.DraftView)
   for (const f of COMPARED_FIELDS) {
     const before = valueOf(first, f);
     const after = valueOf(last, f);
-    const same = MONEY_FIELDS.includes(f) ? sameNumber(before, after, drafts.parseMoney) : before === after;
+    const same = f === "supplier" ? first.supplier.id === last.supplier.id : MONEY_FIELDS.includes(f) ? sameNumber(before, after, drafts.parseMoney) : before === after;
     if (!same) fields.push({ field: f, before, after });
   }
   const a = first.lines;
@@ -210,7 +221,8 @@ export function compareReadings(first: drafts.DraftView, last: drafts.DraftView)
     if (!same) changed++;
   }
   const lines = { added: Math.max(b.length - a.length, 0), removed: Math.max(a.length - b.length, 0), changed };
-  return { comparedWith: first.id, fields, lines, count: fields.length + lines.added + lines.removed + lines.changed };
+  const corrected = fields.filter((x) => !CHOSEN_FIELDS.includes(x.field)).length;
+  return { comparedWith: first.id, fields, lines, count: corrected + lines.added + lines.removed + lines.changed };
 }
 
 // ── Suppliers ─────────────────────────────────────────────
@@ -398,9 +410,10 @@ export async function signOffers(db: Db, d: drafts.DraftView, business: Business
   for (const e of evidenceOf(d)) {
     const what = describeSign(e.kind, e.value, e.supplier);
     const sign = live.find((s) => s.kind === e.kind && s.valueKey === e.key);
-    if (sign !== undefined && sign.business === business) result.known.push({ kind: e.kind, value: e.value, supplier: e.supplier, words: `${capital(what)} is already a sign of ${business}.` });
-    else if (sign !== undefined) result.warnings.push({ kind: e.kind, value: e.value, supplier: e.supplier, business: sign.business, words: `${capital(what)} is a sign of ${sign.business}: it cannot be added to ${business}.` });
-    else result.offers.push({ id: `${e.kind}:${e.key}`, kind: e.kind, value: e.value, supplier: e.supplier, words: `Remember ${what} as a sign of ${business}`, ticked: false });
+    // Card S6: "identifying detail" in what a person reads (the stored name, a sign, does not change).
+    if (sign !== undefined && sign.business === business) result.known.push({ kind: e.kind, value: e.value, supplier: e.supplier, words: `${capital(what)} is already an identifying detail of ${business}.` });
+    else if (sign !== undefined) result.warnings.push({ kind: e.kind, value: e.value, supplier: e.supplier, business: sign.business, words: `${capital(what)} is an identifying detail of ${sign.business}: it cannot be added to ${business}.` });
+    else result.offers.push({ id: `${e.kind}:${e.key}`, kind: e.kind, value: e.value, supplier: e.supplier, words: `Remember ${what} as an identifying detail of ${business}`, ticked: false });
   }
   return result;
 }
@@ -448,6 +461,8 @@ export interface ConfirmState {
   revision: Revision | null;
   /** Card R2 (review A8): the refusal when this is a copy of a receipt on the books (then nobody may confirm it; set it aside), else null. */
   copyOnBooks: string | null;
+  /** Card S6: a statement, filed and not counted in one step: no kind of purchase, no reason, no failed checks to answer. */
+  fileNotCounted: boolean;
 }
 
 /**
@@ -516,9 +531,10 @@ async function prepare(db: Db, d: drafts.DraftView, actor: Actor, config: Config
   const chosen = d.business.decidedBy[0] === "person" ? d.business.key : null;
   const supplier = d.supplier.id === null ? null : await drafts.supplierById(db, d.supplier.id);
   const checked = await drafts.runChecks(db, f, d.originalId ?? "", d.business.personSaid, chosen, supplier, config, now);
+  const statement = d.document.kind === "statement";
   const missing: string[] = [];
   if (checked.day === null) missing.push("the receipt date");
-  if (d.kind === null) missing.push("the kind of purchase");
+  if (d.kind === null && !statement) missing.push("the kind of purchase");
   if (d.business.key === null) missing.push("the business");
   if (supplier === null) missing.push("the supplier");
   const why: string[] = [];
@@ -526,7 +542,7 @@ async function prepare(db: Db, d: drafts.DraftView, actor: Actor, config: Config
   if (supplier !== null && !supplier.active) why.push(`${supplier.displayName} is no longer an active supplier: choose another, or make it active again on the supplier list.`);
   if (d.business.key !== null && checked.business !== d.business.key) why.push(DRIFT);
   const failed = checked.checks.filter((c) => c.passed === false);
-  const adminOnly = failed.some((c) => c.check === "duplicate") && checked.duplicates.some((m) => m.sameInvoice && m.status === "confirmed");
+  const adminOnly = !statement && failed.some((c) => c.check === "duplicate") && checked.duplicates.some((m) => m.sameInvoice && m.status === "confirmed");
   if (adminOnly && actor.role !== "admin") why.push(DUPLICATE_WHY);
   const counts = countsView(d, d.business.key === null ? "the business not chosen yet" : displayName(config, d.business.key), true);
   const revision = await revisionOf(db, d, checked, failed, missing, why, config);
@@ -535,7 +551,7 @@ async function prepare(db: Db, d: drafts.DraftView, actor: Actor, config: Config
   // then a copy of a receipt on the books.)
   const copy = copyOnBooks(revision);
   if (copy !== null) why.unshift(copy);
-  const state: ConfirmState = { allowed: missing.length === 0 && why.length === 0, why, missing, checks: checked.checks, failed, reasonNeeded: failed.length > 0, adminOnly, counts, revision, copyOnBooks: copy };
+  const state: ConfirmState = { allowed: missing.length === 0 && why.length === 0, why, missing, checks: checked.checks, failed, reasonNeeded: failed.length > 0 && !statement, adminOnly, counts, revision, copyOnBooks: copy, fileNotCounted: statement };
   return { state, checked, offers: await signOffers(db, d, d.business.key), spelling: await spellingOffer(db, d), supplier };
 }
 
@@ -592,14 +608,15 @@ async function revisionOf(db: Db, d: drafts.DraftView, checked: drafts.Checked, 
 }
 
 /** Take the receipt an update replaces off the books, inside the confirm's transaction (card P5-18). */
-async function replaceOld(tx: Tx, rv: Revision, newId: string, actor: Actor, now: Date): Promise<costs.CostSummary | null> {
+async function replaceOld(tx: Tx, rv: Revision, newId: string, by: drafts.DraftView, actor: Actor, now: Date): Promise<costs.CostSummary | null> {
   const old = await tx.maybeOne<{ status: string; original_id: string | null; total: string; business: Business | null }>(
     "select status, original_id, total::text as total, business from ops.purchase_receipts where purchase_id = $1 for update",
     [rv.purchaseId],
   );
   if (old === null || old.status !== rv.status) throw notConfirmed("The receipt it would replace changed since you opened it: open it again.");
   if (old.status === "confirmed") {
-    const reason = `Replaced by an updated invoice (receipt ${newId}).`;
+    // Card S6: what a person reads names the update by its supplier, date and total; its id is in the audit row.
+    const reason = `Replaced by an updated invoice: ${by.supplier.listedName ?? by.supplier.name ?? "the same supplier"}, ${by.date ?? "no date"}, ${drafts.moneyText(drafts.parseMoney(by.amounts.total) as number)}.`;
     await tx.query("update ops.purchase_receipts set status = 'voided', voided_by = $2, voided_at = $3, void_reason = $4 where purchase_id = $1", [rv.purchaseId, actor.staffId, now, reason]);
     if (old.original_id !== null) {
       await tx.query("select 1 from ops.receipt_originals where receipt_id = $1 for update", [old.original_id]);
@@ -651,9 +668,66 @@ export interface ReviewView {
   /** The receipt on the books of a confirmed original. */
   onBooks: { id: string; business: Business | null } | null;
   businessNames: Record<Business, string>;
+  /**
+   * Card S6: what the review selects for the person when the draft has not settled it, each marked "chosen for
+   * you: check it" until touched. Nothing is stored: it becomes the person's choice only when the form is saved.
+   */
+  preChosen: PreChosen;
+}
+
+export interface PreChosen {
+  /** The one active supplier whose name, or a live spelling of it, is exactly the printed name (case and spaces ignored). */
+  supplier: { id: string; displayName: string } | null;
+  business: { key: Business; why: string } | null;
 }
 
 const businessNames = (config: Config): Record<Business, string> => ({ cstore: displayName(config, "cstore"), vape: displayName(config, "vape") });
+
+/**
+ * Card S6: the pre-choices of the review (pure but for its reads; never stored). Only for what the draft leaves
+ * open, and never when two candidates tie:
+ *   supplier  the draft names no supplier on the list and exactly ONE active supplier's name or live spelling
+ *             is the printed name (two: none).
+ *   business  the signs did not decide it and no person chose it; the signs pointing at both is a tie (none).
+ *             Then the uploader's business when they work for exactly one, or the business a person said when
+ *             the original was added (the two disagreeing is a tie: none); else the business of the last
+ *             receipt the uploader added that is on the books (two at the same instant disagreeing: none).
+ */
+export async function preChoices(db: Db, d: drafts.DraftView, o: { business: Business | null; added_by: string }, config: Config): Promise<PreChosen> {
+  let supplier: PreChosen["supplier"] = null;
+  const key = d.supplier.id === null && d.supplier.name !== null ? normalise(d.supplier.name) : "";
+  if (key !== "") {
+    const rows = await db.query<{ supplier_id: string; display_name: string }>(
+      `select distinct s.supplier_id, s.display_name
+         from ops.suppliers s left join ops.supplier_names n on n.supplier_id = s.supplier_id and n.removed_at is null
+        where s.active and (s.display_key = $1 or n.name_key = $1)`,
+      [key],
+    );
+    if (rows.length === 1) supplier = { id: (rows[0] as { supplier_id: string }).supplier_id, displayName: (rows[0] as { display_name: string }).display_name };
+  }
+  let business: PreChosen["business"] = null;
+  const open = d.business.key === null && d.business.decidedBy[0] !== "person" && d.business.decidedBy[0] !== "conflict";
+  if (open) {
+    const staff = await db.maybeOne<{ name: string; companies_authorized: string | null }>("select name, companies_authorized from ops.staff where staff_id = $1", [o.added_by]);
+    const works = [...new Set(companiesOf(staff?.companies_authorized ?? null))].filter(isBusiness);
+    const only = works.length === 1 ? (works[0] as Business) : null;
+    const who = (staff?.name ?? o.added_by).trim();
+    if (only !== null && o.business !== null && only !== o.business) business = null;
+    else if (only !== null) business = { key: only, why: `${who}, who added it, works for ${displayName(config, only)} only` };
+    else if (o.business !== null) business = { key: o.business, why: `${who} said ${displayName(config, o.business)} when it was added` };
+    else {
+      const last = await db.query<{ business: Business; confirmed_at: Date }>(
+        `select p.business, p.confirmed_at from ops.purchase_receipts p join ops.receipt_originals r on r.receipt_id = p.original_id
+          where r.added_by = $1 and p.status = 'confirmed' and p.business is not null order by p.confirmed_at desc limit 2`,
+        [o.added_by],
+      );
+      const [a, b] = last;
+      const tie = a !== undefined && b !== undefined && a.confirmed_at.getTime() === b.confirmed_at.getTime() && a.business !== b.business;
+      if (a !== undefined && !tie) business = { key: a.business, why: `the last receipt ${who} added that is on the books is ${displayName(config, a.business)}'s` };
+    }
+  }
+  return { supplier, business };
+}
 
 /** Everything the review sheet shows for one original (admin, manager, payroll admin). */
 export async function getReview(db: Db, originalId: unknown, actor: Actor, config: Config, now: Date): Promise<ReviewView> {
@@ -688,6 +762,7 @@ export async function getReview(db: Db, originalId: unknown, actor: Actor, confi
     canLearnSigns: actor.role === "admin",
     onBooks: onBooks === null ? null : { id: onBooks.purchase_id, business: onBooks.business },
     businessNames: businessNames(config),
+    preChosen: draft === null || !REVIEW_ROLES.includes(actor.role) ? { supplier: null, business: null } : await preChoices(db, draft, o, config),
   };
 }
 
@@ -865,9 +940,10 @@ export async function confirm(tx: Tx, input: ConfirmInput, actor: Actor, config:
   // Replacing resolves the duplicate it was offered for (every match is the one replaced): that check is
   // kept in confirm_checks with its words, and is not a failure confirmed with a reason.
   const resolvedDuplicate = replacing && rv !== null && p.checked.duplicates.every((x) => x.purchaseId === rv.purchaseId);
-  const failed = p.state.failed.map((c) => c.check).filter((c) => !(resolvedDuplicate && c === "duplicate"));
+  // A statement is filed, not counted: none of its failed checks is confirmed anyway (they stay in confirm_checks).
+  const failed = p.state.fileNotCounted ? [] : p.state.failed.map((c) => c.check).filter((c) => !(resolvedDuplicate && c === "duplicate"));
   // The old one comes off the books first, so the cost history compares the update with what was there before.
-  const replacedCosts = replacing && rv !== null ? await replaceOld(tx, rv, draft.id, actor, now) : null;
+  const replacedCosts = replacing && rv !== null ? await replaceOld(tx, rv, draft.id, draft, actor, now) : null;
   await tx.query(
     `update ops.purchase_receipts set status = 'confirmed', confirmed_by = $2, confirmed_at = $3, confirm_checks = $4, confirm_failed = $5, confirm_reason = $6, review_changes = $7, compared_with = $8, replaces = $9
       where purchase_id = $1`,
@@ -917,7 +993,9 @@ export async function confirm(tx: Tx, input: ConfirmInput, actor: Actor, config:
   const message =
     replacing && rv !== null
       ? `On the books of ${displayName(config, business)}. It replaces invoice ${rv.invoiceNumber ?? ""} (${drafts.moneyText(drafts.parseMoney(rv.total) as number)}), which is ${rv.status === "confirmed" ? "off the books: voided and kept on file" : "set aside"}.`
-      : `On the books of ${displayName(config, business)}.`;
+      : p.state.fileNotCounted
+        ? `Filed with ${displayName(config, business)}'s receipts, not counted: a statement.`
+        : `On the books of ${displayName(config, business)}.`;
   return { receipt: await receiptDetail(tx, draft.id, config, now), message, learnt: { signs, spelling }, next: next === null ? null : { originalId: next.receipt_id }, costs: observed };
 }
 

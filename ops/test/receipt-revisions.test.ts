@@ -168,7 +168,11 @@ describe("an updated invoice replaces the one it updates (card P5-18)", () => {
     expect(rv).toMatchObject({ purchaseId: old.receipt.id, originalId: old.originalId, status: "confirmed", invoiceNumber: "FW-2001", total: "113.00", sameFigures: false, allowed: true, reasonNeeded: false });
     expect(rv.words).toMatch(/updated invoice/);
     // The duplicate check names a receipt on the books as one, not as a draft.
-    expect(neu.review.confirm.failed.find((c: any) => c.check === "duplicate").words).toContain(`(on the books as receipt ${old.receipt.id}, cstore,`);
+    // Card S6: in plain words (where, the supplier, the date and the total); the id is the check's reference only.
+    const dup = neu.review.confirm.failed.find((c: any) => c.check === "duplicate");
+    expect(dup.words).toContain("(on the books of cstore: ");
+    expect(dup.words).not.toContain(old.receipt.id);
+    expect(dup.ref).toBe(old.receipt.id);
     // Without replacing, a manager still may not confirm a duplicate of a receipt on the books (as before).
     expect(neu.review.confirm.allowed).toBe(false);
     const c = await confirmReplacing(neu.id, old.receipt.id);
@@ -178,7 +182,9 @@ describe("an updated invoice replaces the one it updates (card P5-18)", () => {
     const o = all.find((r: any) => r.purchase_id === old.receipt.id);
     const n = all.find((r: any) => r.purchase_id === c.result.receipt.id);
     expect(o).toMatchObject({ status: "voided", voided_by: MANAGER });
-    expect(o.void_reason).toBe(`Replaced by an updated invoice (receipt ${n.purchase_id}).`);
+    // Card S6: the void reason a person reads names the update by its supplier, date and total.
+    expect(o.void_reason).toMatch(/^Replaced by an updated invoice: Fictional Wholesale[^,]*, \d{4}-\d{2}-\d{2}, \$[\d,]+\.\d{2}\.$/);
+    expect(o.void_reason).not.toContain(n.purchase_id);
     expect(n).toMatchObject({ status: "confirmed", replaces: old.receipt.id, confirm_reason: null });
     const origs = await w.owner.query<any>("select receipt_id, status, set_aside_reason, set_aside_by from ops.receipt_originals order by added_at");
     expect(origs.find((x: any) => x.receipt_id === old.originalId)).toMatchObject({ status: "set_aside", set_aside_reason: "Replaced by an updated invoice", set_aside_by: MANAGER });

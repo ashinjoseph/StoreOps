@@ -207,10 +207,32 @@ function view(r: Row, viewer: Viewer, now: Date, days: number): OriginalView {
   };
 }
 
-/** Whether `viewer` may see this original (list it, view it). */
+/**
+ * THE rule of who may see which original (rule 5 of the card), the one place it is written: admin, manager
+ * and payroll admin see every original; anyone else only the originals they added in the last
+ * EMPLOYEE_DAYS days (added strictly after `since`). The page's list, its file route and the assistants'
+ * tools (ADR-0042: a key sees what its person sees) all ask this, never a copy of it.
+ */
+export function seeWindow(viewer: Viewer, now: Date): { all: true } | { all: false; staffId: string; since: Date } {
+  if (SEE_ALL.includes(viewer.role)) return { all: true };
+  return { all: false, staffId: viewer.staffId, since: new Date(now.getTime() - EMPLOYEE_DAYS * DAY_MS) };
+}
+
+/** Whether `viewer` may see this original (list it, view it): seeWindow, for one row. */
 export function maySee(viewer: Viewer, row: { added_by: string; added_at: Date }, now: Date): boolean {
-  if (SEE_ALL.includes(viewer.role)) return true;
-  return row.added_by === viewer.staffId && now.getTime() - row.added_at.getTime() < EMPLOYEE_DAYS * DAY_MS;
+  const w = seeWindow(viewer, now);
+  return w.all || (row.added_by === w.staffId && row.added_at.getTime() > w.since.getTime());
+}
+
+/**
+ * seeWindow as a SQL condition on `ops.receipt_originals <alias>`, its values appended to `params` (so they
+ * are parameters, never text): "true" for a viewer who sees every original.
+ */
+function seeSql(viewer: Viewer, now: Date, params: unknown[], alias = "o"): string {
+  const w = seeWindow(viewer, now);
+  if (w.all) return "true";
+  params.push(w.staffId, w.since);
+  return `(${alias}.added_by = $${params.length - 1} and ${alias}.added_at > $${params.length})`;
 }
 
 // ── Adding ─────────────────────────────────────────────────
@@ -305,9 +327,9 @@ export type Inbox =
 
 /** The inbox as `viewer` may see it. Never a storage key, never a URL. */
 export async function inbox(db: Db, viewer: Viewer, input: InboxInput, now: Date, days: number = DEFAULT_DAYS): Promise<Inbox> {
-  if (!SEE_ALL.includes(viewer.role)) {
-    const since = new Date(now.getTime() - EMPLOYEE_DAYS * DAY_MS);
-    const rows = await db.query<Row>(`${SELECT} where o.added_by = $1 and o.added_at > $2 order by o.added_at desc, o.receipt_id desc limit $3`, [viewer.staffId, since, PAGE_MAX]);
+  if (!seeWindow(viewer, now).all) {
+    const params: unknown[] = [PAGE_MAX];
+    const rows = await db.query<Row>(`${SELECT} where ${seeSql(viewer, now, params)} order by o.added_at desc, o.receipt_id desc limit $1`, params);
     return { scope: "own", days: EMPLOYEE_DAYS, items: rows.map((r) => view(r, viewer, now, days)) };
   }
   const status: Status = input.status === "set_aside" ? "set_aside" : input.status === "drafted" ? "drafted" : input.status === "confirmed" ? "confirmed" : "waiting";
@@ -366,9 +388,11 @@ export async function forView(db: Db, viewer: Viewer, id: unknown, now: Date): P
   return { id: row.receipt_id, storageKey: row.storage_key, contentType: row.content_type, size: row.size_bytes, addedAt: row.added_at };
 }
 
-// ── What an assistant reads (card P5-12b) ─────────────────
-// An assistant reads for the business, not for one person: a key may list and be shown any original
-// that is waiting (not set aside). Never a storage key, a URL or who set something aside.
+// ── What an assistant reads (card P5-12b; ADR-0042) ───────
+// A key reads what its person may see in the app (seeWindow, the page's own rule, by the person's role
+// at the call): admin, manager and payroll admin every original; anyone else only their own uploads of
+// the last EMPLOYEE_DAYS days. Of those, the waiting ones (and, to look again, the drafted ones). Never
+// a storage key, a URL or who set something aside.
 
 export interface ToReadItem {
   id: string;
@@ -403,32 +427,43 @@ const toReadItem = (r: Row): ToReadItem => ({
       : null,
 });
 
-/** The waiting originals, oldest first, a page at a time after the id `after`; and how many are waiting. */
-export async function toRead(db: Db, input: { after?: string | undefined; limit: number }): Promise<{ waiting: number; items: ToReadItem[]; next: string | null }> {
+/**
+ * The waiting originals `viewer` may see, oldest first, a page at a time after the id `after`; and how many
+ * of them are waiting. An `after` the viewer may not see is treated as one that does not exist (an empty
+ * page), so the cursor tells nothing about anyone else's originals.
+ */
+export async function toRead(db: Db, viewer: Viewer, input: { after?: string | undefined; limit: number }, now: Date): Promise<{ waiting: number; items: ToReadItem[]; next: string | null }> {
   const limit = Math.min(Math.max(Math.floor(input.limit), 1), PAGE_MAX);
   const after = typeof input.after === "string" && ID.test(input.after) ? input.after : null;
+  const params: unknown[] = [after, limit + 1];
+  const visible = seeSql(viewer, now, params);
+  const cursor = seeSql(viewer, now, params, "c");
   const rows = await db.query<Row>(
     `${SELECT}
-      where o.status = 'waiting'
-        and ($1::text is null or (o.added_at, o.receipt_id) > (select added_at, receipt_id from ops.receipt_originals where receipt_id = $1))
+      where o.status = 'waiting' and ${visible}
+        and ($1::text is null or (o.added_at, o.receipt_id) > (select c.added_at, c.receipt_id from ops.receipt_originals c where c.receipt_id = $1 and ${cursor}))
       order by o.added_at, o.receipt_id
       limit $2`,
-    [after, limit + 1],
+    params,
   );
-  const waiting = (await db.one<{ n: number }>("select count(*)::int as n from ops.receipt_originals where status = 'waiting'")).n;
+  const countParams: unknown[] = [];
+  const waiting = (await db.one<{ n: number }>(`select count(*)::int as n from ops.receipt_originals o where o.status = 'waiting' and ${seeSql(viewer, now, countParams)}`, countParams)).n;
   const page = rows.slice(0, limit);
   return { waiting, items: page.map(toReadItem), next: rows.length > limit ? (page[page.length - 1]?.receipt_id ?? null) : null };
 }
 
 /**
  * One original for an assistant, with its storage key: waiting, or drafted (card P5-05a: so a reader can
- * look again and propose a correction); null for a malformed id, an unknown one or one set aside (the
- * same answer).
+ * look again and propose a correction). null for a malformed id, an unknown one, or one set aside or on
+ * the books; "not_yours" for one that is there but that `viewer` may not see (maySee). The tools answer
+ * the two the same (ADR-0042); only the door's record of the call tells them apart.
  */
-export async function forAssistant(db: Db, id: unknown): Promise<(ToReadItem & { storageKey: string }) | null> {
+export async function forAssistant(db: Db, viewer: Viewer, id: unknown, now: Date): Promise<(ToReadItem & { storageKey: string }) | null | "not_yours"> {
   if (typeof id !== "string" || !ID.test(id)) return null;
   const row = await db.maybeOne<Row>(`${SELECT} where o.receipt_id = $1 and o.status in ('waiting', 'drafted')`, [id]);
-  return row === null ? null : { ...toReadItem(row), storageKey: row.storage_key };
+  if (row === null) return null;
+  if (!maySee(viewer, row, now)) return "not_yours";
+  return { ...toReadItem(row), storageKey: row.storage_key };
 }
 
 // ── Changing ───────────────────────────────────────────────

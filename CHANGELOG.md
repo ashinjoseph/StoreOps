@@ -2556,3 +2556,58 @@ New: `tests/suites/ui-phone.js` (with the frozen `tests/suites/_lib/sheet-before
 stub elements `setAttribute`. Written first and seen failing, and against ten deliberate mutations. A dated
 section "Changed (Dec 6): forms on a phone" in
 [ADR-0040](docs/adr/0040-a-tap-is-answered-by-the-page-before-the-server.md); no new decision.
+
+### An assistant's key sees only what its person may see; filing a receipt by hand takes fewer steps and reads in plain words (card S6; the review of Dec 5, items B7, B8 and the receipts' part of B10)
+
+- **An assistant's key sees what its person sees in the app**
+  ([ADR-0042](docs/adr/0042-an-assistants-key-sees-what-its-person-sees.md)),
+  by the person's role and on/off switch as they are at each call. A key made
+  for an employee lists and is shown only that employee's own receipts of the
+  last 7 days, as the Receipts screen does (the same function decides both);
+  a colleague's receipt answers exactly as one that does not exist, and the call
+  is recorded as refused (`not_yours`). The businesses' identifying details,
+  the emails checked and proposing drafts are for the roles whose screens show
+  them; another key is not offered those tools and is refused them
+  (`not_for_role`). A person switched off, or a role changed during the day,
+  counts from the next call.
+- **The assistant is told the truth**: a check it cannot fix (the business, a
+  duplicate, a statement, another currency, a credit note's sign) is *for a
+  person to settle*, not a failure to propose again for; an upload kept is
+  *kept, waiting for a person*, never *confirmed*.
+- **Filing by hand** ([ADR-0032, Changed (Dec 6)](docs/adr/0032-one-receipt-form-for-every-kind.md)):
+  the by-hand sheet shows the 7 fields nearly every receipt needs (supplier,
+  date, total, HST, tax inside, what it is, kind of purchase) and folds the
+  other 16 under *More details*; the date and the kind are marked required and
+  refused at their field before anything is sent. The review pre-chooses the
+  supplier whose name matches exactly and the business (the uploader's only
+  business, what was said when it was added, or the uploader's last receipt on
+  the books), never on a tie, each marked *Chosen for you: check it*; it marks
+  what confirming needs and says what is missing at its field; it opens at its
+  top after *Keep the draft*.
+- **A statement is filed, not counted, in one step**: *File, not counted*, with
+  no kind of purchase, no reason and no failed-checks list. It is not in the
+  books' totals or the cost history.
+- **Tax inside the total**: a receipt that prints *of which HST 7.15* is entered
+  as it reads (HST 7.15, tax inside: yes) and passes; its HST is in the books'
+  HST total to the cent. Before, the check said *one of the two is a
+  misreading*, and deleting the HST to get round it dropped it from the books.
+- **Plain words**: the duplicate check, *What was changed at review* and a
+  replaced invoice's void reason name a receipt by its supplier, date and total,
+  never an id; *N changed at review* counts what a person corrected, not
+  choosing the business, the supplier or the kind; *Signs* reads *Identifying
+  details* on the confirm sheet and on Businesses; the old purchase list's empty
+  state says what the list is and names no file.
+- **Receipt uploads and views fail in plain words**, through the same path as
+  every call: no code or status text; an ended session goes to sign-in as
+  everywhere else; a connection cut before an answer says so, and that a file
+  over the limit may be why.
+
+Migration 0025 (two refusal reasons; a confirmed statement needs no kind). New:
+`ops/test/mcp-person-sees.test.ts`, `ops/test/receipt-by-hand.test.ts`, and
+card S6 assertions in `tests/suites/ui-receipts.js`. Changed (each now says
+what this card changed): the assistants' test keys are an admin's by default
+(`ops/test/helpers/mcp.ts`), the email scans run on a manager's key; the
+expectations of `mcp-receipts`, `receipt-drafts`, `receipt-kinds`,
+`receipt-review`, `receipt-revisions` and `receipt-emails` for the words and
+counts above; two by-hand saves in `ui-receipts.js` now give the kind and the
+date. Written first and seen failing, and against ten deliberate mutations.

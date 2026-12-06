@@ -54,6 +54,7 @@ requests and the code. Their dates are when the decision took effect.
 | [0039](0039-the-app-role-may-update-only-the-columns-it-updates.md) | The app's database role may update only the columns the app's code updates; amounts, people and days of money records are refused by the database | Accepted | 2026-12 |
 | [0040](0040-a-tap-is-answered-by-the-page-before-the-server.md) | A tap is answered by the page before the server, and the Worker runs next to its database | Accepted | 2026-12 |
 | [0041](0041-reconcile-reports-each-cashier-and-uses-the-closes-thresholds.md) | Reconcile reports each cashier, by the close's own thresholds: a till's status is the worst of its cashiers', minor is a status, the message keeps its parameter count, the no-login page shows a day's latest result once | Accepted | 2026-12 |
+| [0042](0042-an-assistants-key-sees-what-its-person-sees.md) | An assistant's key sees what its person sees in the app, by the person's role at each call; someone else's receipt answers as one that does not exist | Accepted | 2026-12 |
 
 ## When to write one
 

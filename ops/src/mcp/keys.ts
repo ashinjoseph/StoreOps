@@ -11,7 +11,8 @@
 // answers every refusal with the same 401. The reason goes only into the call record.
 //
 // A key belongs to one active person. It stops working at once when it expires, is withdrawn, or its
-// person is deactivated (the staff row is read on every call, as sessions do).
+// person is deactivated (the staff row is read on every call, as sessions do). It sees what its person
+// may see in the app, by the person's role as it is at each call (ADR-0042): `role` is that role.
 //
 // Time is the caller's `now`; SQL takes values as parameters only; nothing is deleted.
 import type { Db } from "../db/client";
@@ -29,6 +30,8 @@ export interface KeyInfo {
   keyId: string;
   staffId: string;
   staffName: string;
+  /** The person's role AS IT IS NOW (read on every call with the key's row; ADR-0042): what the key may see follows it. */
+  role: string;
   label: string;
   right: Right;
   personalDetails: boolean;
@@ -116,6 +119,7 @@ interface AuthRow {
   staff_id: string;
   name: string;
   active: boolean;
+  role: string;
   label: string;
   key_right: string;
   personal_details: boolean;
@@ -124,7 +128,7 @@ interface AuthRow {
   withdrawn_at: Date | null;
 }
 
-const AUTH_SQL = `select k.key_id, k.staff_id, s.name, s.active, k.label, k.key_right, k.personal_details, k.key_hash, k.expires_at, k.withdrawn_at
+const AUTH_SQL = `select k.key_id, k.staff_id, s.name, s.active, s.role, k.label, k.key_right, k.personal_details, k.key_hash, k.expires_at, k.withdrawn_at
                     from ops.assistant_keys k join ops.staff s on s.staff_id = k.staff_id
                    where k.key_id = $1`;
 
@@ -141,6 +145,7 @@ function toInfo(row: AuthRow): KeyInfo {
     keyId: row.key_id,
     staffId: row.staff_id.trim(),
     staffName: row.name.trim(),
+    role: row.role,
     label: row.label,
     right: row.key_right === "propose" ? "propose" : "read",
     personalDetails: row.personal_details === true,

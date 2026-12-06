@@ -403,8 +403,9 @@ describe("learning signs from a confirmed receipt (the owner's answer 5)", () =>
       ["hst_number", "123456789RT0001", false],
       ["card_last4", "4821", false],
     ]);
-    expect(o.warnings.map((x: any) => x.words)).toEqual(["The card ending 9999 is a sign of vape: it cannot be added to cstore."]);
-    expect(o.known.map((x: any) => x.words)).toEqual(['The name "Fictional Corner Store" is already a sign of cstore.']);
+    // Card S6: "identifying detail" in the words a person reads (the stored name, a sign, is unchanged).
+    expect(o.warnings.map((x: any) => x.words)).toEqual(["The card ending 9999 is an identifying detail of vape: it cannot be added to cstore."]);
+    expect(o.known.map((x: any) => x.words)).toEqual(['The name "Fictional Corner Store" is already an identifying detail of cstore.']);
     expect(r.review.canLearnSigns).toBe(true);
     // A forged offer for the other business's card: refused.
     const forged = await confirmIt(id, { by: ADMIN, reason: "the person overruled", learnSigns: ["card_last4:9999"] });
@@ -621,7 +622,8 @@ describe("what was changed at review (decision 8)", () => {
     ["a value to blank", edit((d) => (d.amounts.hst = null)), [{ field: "amounts.hst", before: "1.30", after: null }], { added: 0, removed: 0, changed: 0 }],
     ["12.5 and 12.50 are equal", edit((d) => (d.amounts.subtotal = "10.0")), [], { added: 0, removed: 0, changed: 0 }],
     ["the business", edit((d) => (d.business = { ...d.business, key: "vape", decidedBy: ["person"] })), [{ field: "business", before: "cstore", after: "vape" }], { added: 0, removed: 0, changed: 0 }],
-    ["the supplier", edit((d) => (d.supplier = { ...d.supplier, id: "sp" + "2".repeat(20) })), [{ field: "supplier", before: null, after: "sp" + "2".repeat(20) }], { added: 0, removed: 0, changed: 0 }],
+    // Card S6: the supplier on the list is shown by its name (its id stays in the audit log).
+    ["the supplier", edit((d) => (d.supplier = { ...d.supplier, id: "sp" + "2".repeat(20), listedName: "Fictional Grocer Ltd" })), [{ field: "supplier", before: null, after: "Fictional Grocer Ltd" }], { added: 0, removed: 0, changed: 0 }],
     ["a line added", edit((d) => d.lines.push({ line: 3, description: "Bread", code: null, quantity: null, unitPrice: null, total: "3.00", taxed: null })), [], { added: 1, removed: 0, changed: 0 }],
     ["a line removed", edit((d) => d.lines.pop()), [], { added: 0, removed: 1, changed: 0 }],
     ["a line changed (one cell), and 2.5 is 2.50", edit((d) => (d.lines[0] = { ...(d.lines[0] as any), unitPrice: "2.5000", total: "5.01" })), [], { added: 0, removed: 0, changed: 1 }],
@@ -632,7 +634,8 @@ describe("what was changed at review (decision 8)", () => {
       const c = review.compareReadings(base(), after);
       expect(c.fields).toEqual(fields);
       expect(c.lines).toEqual(lines);
-      expect(c.count).toBe(fields.length + lines.added + lines.removed + lines.changed);
+      // Card S6: choosing the business, the supplier on the list or the kind is listed, never counted as a correction.
+      expect(c.count).toBe(fields.filter((f) => !review.CHOSEN_FIELDS.includes(f.field)).length + lines.added + lines.removed + lines.changed);
       expect(c.comparedWith).toBe(base().id);
     });
   }
@@ -872,8 +875,8 @@ describe("an assistant", () => {
     expect((jsonOf(await client.callTool({ name: "my_proposals", arguments: {} })) as any).proposals[0]).toMatchObject({ status: "waiting", note: expect.stringMatching(/A person corrected it/) });
     const c = await confirmIt(id);
     const conf = (jsonOf(await client.callTool({ name: "my_proposals", arguments: { status: "confirmed" } })) as any).proposals;
-    // The supplier was matched already; the business was settled by the person: one field.
-    expect(conf).toEqual([{ id: made.draft.id, kind: "receipt_draft", status: "confirmed", made_at: made.draft.read_at, decided_at: expect.any(String), fields_changed: 1, note: "Confirmed by a person onto the books of cstore, from receipt original " + id + ": 1 field was changed at review, compared with the first reading of the original." }]);
+    // The supplier was matched already; the business was settled by the person: a choice, not a correction (card S6), so none.
+    expect(conf).toEqual([{ id: made.draft.id, kind: "receipt_draft", status: "confirmed", made_at: made.draft.read_at, decided_at: expect.any(String), fields_changed: 0, note: "Confirmed by a person onto the books of cstore, from receipt original " + id + ": nothing was changed at review, compared with the first reading of the original." }]);
     await ok("rpcVoidReceipt", [T[ADMIN], { receiptId: c.result.receipt.id, reason: "wrong business after all" }]);
     expect((jsonOf(await client.callTool({ name: "my_proposals", arguments: {} })) as any).proposals[0]).toMatchObject({ status: "refused", note: expect.stringMatching(/^Confirmed, then voided by a person/) });
     await client.close();
@@ -1008,7 +1011,7 @@ describe("audited, nothing else moved, copied and restored", () => {
       "supplier.update",
     ]);
     const confirm = JSON.parse(all.find((a) => a.action === "receipt.confirm").after);
-    expect(confirm).toMatchObject({ originalId: id, business: "cstore", supplierId: sp, total: "11.30", subtotal: "10.00", hst: "1.30", date: "2026-11-20", reason: null, failed: [], changed: 2, learntSigns: [expect.any(String)], spellingLearnt: "FG Ltd" });
+    expect(confirm).toMatchObject({ originalId: id, business: "cstore", supplierId: sp, total: "11.30", subtotal: "10.00", hst: "1.30", date: "2026-11-20", reason: null, failed: [], changed: 0, learntSigns: [expect.any(String)], spellingLearnt: "FG Ltd" });
     const voided = all.find((a) => a.action === "receipt.void");
     expect(JSON.parse(voided.after)).toMatchObject({ status: "voided", reason: "audit test", redo: expect.stringMatching(/^pr/) });
     expect(JSON.stringify(all.filter((a) => a.action !== "receipt_original.add"))).not.toMatch(/PDF-1\.4|sha256|storage_key/i);

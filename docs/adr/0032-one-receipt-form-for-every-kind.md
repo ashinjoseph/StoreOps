@@ -98,3 +98,43 @@ right whatever it is, and what the app does not know must be said, not guessed
 - **Storing a credit note's amounts with the sign flipped.** Rejected: the
   original prints what it prints, and the stored row is checked against it;
   the sign is decided where it counts, in one function.
+
+## Changed (Dec 6): filing by hand (card S6, review item B8)
+
+The decision stands: one form, the same fields for every kind, nothing stored
+differently. What changed is how the form is asked and answered.
+
+- **The by-hand sheet is shorter in view.** The fields nearly every receipt
+  needs come first (the supplier, the date, the total, the HST, whether it is
+  inside the total, what the document is, the kind of purchase): 7 of its 23
+  fields. The other 16 are under **More details**, folded while empty. None is
+  gone and what is sent is unchanged.
+- **What confirming needs is said where it is asked.** The date and the kind of
+  purchase are marked required on the by-hand sheet, and saving without them is
+  refused at the field; the review marks the supplier, the date, the kind and
+  the business, and Confirm says what is missing at its field, not on the
+  confirm sheet.
+- **A statement is filed, not counted, in one step.** It needs no kind of
+  purchase and no reason; the review offers **File, not counted** in place of
+  Confirm, with no "This goes on the books of …" and no failed-checks list. Its
+  failed checks stay in `confirm_checks` with their words; `confirm_failed` is
+  empty, since nothing of it is confirmed anyway. The database's confirm record
+  allows a confirmed statement without a kind (migration 0025).
+- **Tax inside the total, as printed.** A receipt that prints "of which HST
+  7.15" is entered as it reads: HST 7.15 and *tax inside: yes*. The check
+  accepts an HST between nothing and the rate's share of the total (every line
+  taxed), plus the 2-cent rounding allowance, and refuses more; before, any HST
+  given with *tax inside* was "one of the two is a misreading", and the way
+  round it (deleting the HST) dropped it from the books' HST total. A subtotal
+  printed with the HST already in it adds up to the total without it.
+- **Pre-chosen when it can be.** The review selects the supplier whose name (or
+  a live spelling of it) is exactly the printed one, and the business the
+  uploader works for when they work for one only, else the one said when the
+  original was added, else the business of the uploader's last receipt on the
+  books; never when two candidates tie. Each is marked *Chosen for you: check
+  it*, and is the person's choice only once the form is saved.
+- **Plain words.** The duplicate check names where the other receipt is, its
+  supplier, date and total (its id only in the check's `ref`); "What was changed
+  at review" shows the supplier by its name; "N changed at review" counts what a
+  person corrected, not choosing the business, the supplier or the kind; a
+  "sign" is an *identifying detail* in what a person reads.

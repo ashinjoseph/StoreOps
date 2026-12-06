@@ -8138,27 +8138,52 @@
     return h;
   }
 
-  // PUT the file as it is. Answers { ok, status, result } or { ok: false, status, message }.
+  // Card S6: a failed upload or view goes through the same plain-words path as every call (plainRpcMessage_):
+  // never a raw code or status text; an ended session is handled as everywhere else (the sign-in page, once).
+  // `raw` is the server's message when it sent one (its words for a refused or too large file pass as they are).
+  function receiptFetchFailed_(status, raw, what) {
+    const text = String(raw == null ? '' : raw);
+    const code = status === 401 ? 'NOT_LOGGED_IN' : (rpcCodeOf_(text) || (status >= 500 ? 'SERVER_ERROR' : ''));
+    if (code === 'NOT_LOGGED_IN') {
+      if (state.me) handleRpcError(new Error('NOT_LOGGED_IN'));
+      return { message: plainRpcMessage_(text, code, false), ended: true };
+    }
+    if (code === 'SERVER_ERROR') return { message: what + ' The server hit a problem. Try again.', ended: false };
+    if (code) return { message: plainRpcMessage_(text, code, false), ended: false };
+    return { message: text || what + ' Try again.', ended: false };
+  }
+
+  // PUT the file as it is. Answers { ok, status, result } or { ok: false, status, message, ended }: the message in plain words.
   async function sendReceiptOriginal_(file, opts) {
     let res;
     try {
       res = await fetch('/files/receipt-original', { method: 'PUT', headers: receiptUploadHeaders_(state.token, file, opts), body: file, credentials: 'same-origin' });
     } catch (e) {
-      return { ok: false, status: 0, message: 'The receipt could not be sent (no connection). Try again.' };
+      // No answer at all: no connection, or the connection was cut (a server can cut a file larger than it takes before answering).
+      return { ok: false, status: 0, ended: false, message: 'The receipt could not be sent: the connection was lost before the server answered. Try again; if it fails again, the file may be larger than the ' + (receiptState_.maxMb || 10) + ' MB the app keeps.' };
     }
     let body = null;
     try { body = await res.json(); } catch (e) { body = null; }
     if (body && body.ok === true) return { ok: true, status: res.status, result: body.result };
-    return { ok: false, status: res.status, message: (body && body.error && body.error.message) || 'The receipt could not be sent. Try again.' };
+    const f = receiptFetchFailed_(res.status, body && body.error && body.error.message, 'The receipt could not be sent.');
+    return { ok: false, status: res.status, message: f.message, ended: f.ended };
   }
 
   // GET an original with the session in a header; a blob URL, remembered so it is revoked later.
   async function fetchReceiptOriginal_(id) {
-    const res = await fetch('/files/receipt-original/' + encodeURIComponent(id), { headers: { authorization: 'Bearer ' + state.token }, credentials: 'same-origin' });
+    let res;
+    try {
+      res = await fetch('/files/receipt-original/' + encodeURIComponent(id), { headers: { authorization: 'Bearer ' + state.token }, credentials: 'same-origin' });
+    } catch (e) {
+      throw new Error('This original could not be shown: could not reach the server. Try again.');
+    }
     if (!res.ok) {
-      let msg = 'This original could not be shown.';
-      try { const b = await res.json(); if (b && b.error && b.error.message) msg = b.error.message; } catch (e) { /* not JSON */ }
-      throw new Error(msg);
+      let raw = '';
+      try { const b = await res.json(); if (b && b.error && b.error.message) raw = b.error.message; } catch (e) { /* not JSON */ }
+      const f = receiptFetchFailed_(res.status, raw, 'This original could not be shown.');
+      const err = new Error(f.message);
+      if (f.ended) err.handled = true;
+      throw err;
     }
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
@@ -8568,7 +8593,7 @@
     const out = await sendReceiptOriginal_(file, { source: receiptState_.source, business: $('rcptBusiness').value, note: $('rcptNote').value });
     send.textContent = 'Send';
     if (!out.ok) {
-      if (out.status === 401 || out.message === 'NOT_LOGGED_IN') { handleRpcError(new Error('NOT_LOGGED_IN')); return; }
+      if (out.ended) return; // the session ended: handled as everywhere else
       msg.style.color = '#b91c1c';
       msg.textContent = out.message;
       send.disabled = false;
@@ -8752,17 +8777,22 @@
 
   // The four facts about the document: the same four controls on every document, whatever it is. The
   // Canadian amount paid is offered only when another currency is given (it means nothing otherwise).
-  function receiptFactsHTML_(doc, totalCad) {
+  // Card S6: `part` draws one of them alone, for the shorter by-hand sheet: 'kind' (what it is), 'tax' (tax
+  // inside the price) or 'currency' (the currency and the Canadian amount); without it, all four as before.
+  function receiptFactsHTML_(doc, totalCad, part) {
     const d = doc || {};
     const opt = (v, label, sel) => '<option value="' + esc(v) + '"' + (sel ? ' selected' : '') + '>' + esc(label) + '</option>';
     const ti = d.taxIncluded === true ? 'yes' : d.taxIncluded === false ? 'no' : '';
+    const kindHTML = '<div class="sheet-field" style="flex:1 1 150px"><label>What it is</label><select id="rdDocKind">' + opt('', 'Not said', !d.kind) + Object.keys(RECEIPT_DOC_KINDS).map(k => opt(k, RECEIPT_DOC_KINDS[k], d.kind === k)).join('') + '</select></div>';
+    const curHTML = '<div class="sheet-field" style="flex:1 1 80px"><label>Currency printed</label><input type="text" id="rdCurrency" maxlength="3" autocomplete="off" autocapitalize="characters" placeholder="CAD" value="' + esc(d.currency || '') + '"></div>';
+    // Card S6: "of which HST 7.15" is a Yes with the HST typed as printed; a Yes with no HST printed is a Yes too.
+    const taxHTML = '<div class="sheet-field" style="flex:1 1 150px"><label>Tax inside the price</label><select id="rdTaxIncluded">' + opt('', 'Not said', ti === '') + opt('yes', 'Yes: the total includes the HST (printed or not)', ti === 'yes') + opt('no', 'No', ti === 'no') + '</select></div>';
+    const cadHTML = '<div class="sheet-field" id="rdTotalCadBox" style="display:' + (receiptForeign_(d.currency) ? 'block' : 'none') + '"><label>Canadian amount paid (from the card or bank statement)</label><input type="text" inputmode="decimal" id="rdTotalCad" autocomplete="off" placeholder="blank until known" value="' + esc(totalCad == null ? '' : totalCad) + '"></div>';
+    if (part === 'kind') return kindHTML;
+    if (part === 'tax') return taxHTML;
+    if (part === 'currency') return curHTML + cadHTML;
     return '<div style="font-size:12px;font-weight:700;margin:8px 0 4px">About the document <span style="font-weight:400;color:#6a6e79">(leave what it does not say)</span></div>' +
-      '<div style="display:flex;flex-wrap:wrap;gap:0 6px">' +
-        '<div class="sheet-field" style="flex:1 1 150px"><label>What it is</label><select id="rdDocKind">' + opt('', 'Not said', !d.kind) + Object.keys(RECEIPT_DOC_KINDS).map(k => opt(k, RECEIPT_DOC_KINDS[k], d.kind === k)).join('') + '</select></div>' +
-        '<div class="sheet-field" style="flex:1 1 80px"><label>Currency printed</label><input type="text" id="rdCurrency" maxlength="3" autocomplete="off" autocapitalize="characters" placeholder="CAD" value="' + esc(d.currency || '') + '"></div>' +
-        '<div class="sheet-field" style="flex:1 1 150px"><label>Tax inside the price</label><select id="rdTaxIncluded">' + opt('', 'Not said', ti === '') + opt('yes', 'Yes: prices include HST, none printed', ti === 'yes') + opt('no', 'No', ti === 'no') + '</select></div>' +
-      '</div>' +
-      '<div class="sheet-field" id="rdTotalCadBox" style="display:' + (receiptForeign_(d.currency) ? 'block' : 'none') + '"><label>Canadian amount paid (from the card or bank statement)</label><input type="text" inputmode="decimal" id="rdTotalCad" autocomplete="off" placeholder="blank until known" value="' + esc(totalCad == null ? '' : totalCad) + '"></div>';
+      '<div style="display:flex;flex-wrap:wrap;gap:0 6px">' + kindHTML + curHTML + taxHTML + '</div>' + cadHTML;
   }
 
   function wireReceiptFacts_() {
@@ -8930,29 +8960,51 @@
       '<div class="sheet-field"><label>Taxed</label><select id="rdLineTaxed' + i + '"><option value="">Not marked</option><option value="yes"' + sel('yes') + '>Yes</option><option value="no"' + sel('no') + '>No</option></select></div></div>';
   }
 
+  // Card S6: what confirming needs, said where it is asked (the by-hand sheet and the review): the mark under a field's label.
+  const RECEIPT_REQUIRED_WORDS = 'Required to confirm';
+  function receiptRequiredHTML_(extra) {
+    return '<div data-required="1" style="font-size:11px;font-weight:700;color:#b91c1c;margin:-2px 0 4px">' + esc(RECEIPT_REQUIRED_WORDS + (extra || '')) + '</div>';
+  }
+  // A refusal said at its field (card S6); empty when there is nothing to say.
+  function receiptFieldErrHTML_(id, words) {
+    return '<div id="' + id + '" data-field-err="1" style="color:#b91c1c;font-size:12px;font-weight:600;margin:-6px 0 8px">' + esc(words || '') + '</div>';
+  }
+
   // Admin and manager, on a waiting original: the same fields as an assistant's proposal, typed by hand.
+  // Card S6: the fields nearly every receipt needs come first (the supplier, the date, the total, the HST and
+  // whether it is inside, what the document is and the kind of purchase); every other field is under "More
+  // details", folded, and opened when any of them holds a value. No field is gone and nothing sent changes.
   function openReceiptDraftEntry_(it) {
     let lineCount = 0;
     const field = (label, id, attrs) => '<div class="sheet-field"><label>' + label + '</label><input type="text" id="' + id + '" autocomplete="off"' + (attrs || '') + '></div>';
     const money2 = ' inputmode="decimal" placeholder="as printed, e.g. 12.50"';
     const bodyHTML =
       '<div style="font-size:12px;color:#4a4e59;margin-bottom:10px">Type only what the receipt prints; leave the rest blank. The app checks the arithmetic and decides the business from what is printed about the buyer.</div>' +
-      field('Supplier, as printed', 'rdSupplier', ' maxlength="120"') + field('Supplier\'s HST number', 'rdSupplierHst', ' maxlength="40"') +
-      field('Invoice or receipt number', 'rdInvoice', ' maxlength="60"') + field('Date (YYYY-MM-DD)', 'rdDate', ' maxlength="40" placeholder="2026-11-27"') +
-      '<div class="sheet-field"><label>How it was paid</label><select id="rdPaidHow"><option value="">Not on the receipt</option><option value="cash">Cash</option><option value="card">Card</option><option value="account">On account</option><option value="other">Other</option></select></div>' +
-      field('Card ending (four digits)', 'rdCard', ' maxlength="4" inputmode="numeric"') +
-      field('Subtotal', 'rdSubtotal', money2) + field('HST', 'rdHst', money2) +
-      field('Other charge: as printed', 'rdOtherLabel', ' maxlength="80" placeholder="bottle deposit"') + field('Other charge: amount', 'rdOtherAmount', money2) +
-      receiptChargeFieldsHTML_('rdOtherKind', 'rdOtherTaxed', null) +
+      field('Supplier, as printed', 'rdSupplier', ' maxlength="120"') +
+      '<div class="sheet-field"><label>Date (YYYY-MM-DD)</label>' + receiptRequiredHTML_() + '<input type="text" id="rdDate" autocomplete="off" maxlength="40" placeholder="2026-11-27"></div>' + receiptFieldErrHTML_('rdDateErr') +
       field('Total (required)', 'rdTotal', money2) +
-      receiptFactsHTML_(null, null) +
-      '<div class="sheet-field"><label>Kind of purchase</label><select id="rdKind"><option value="">Not chosen</option><option value="stock">Stock for resale</option><option value="supplies">Supplies</option><option value="equipment">Equipment</option><option value="licences_fees">Licences and fees</option><option value="other">Other</option></select></div>' +
-      '<div style="font-size:12px;font-weight:700;margin:8px 0 4px">What it prints about the buyer</div>' +
-      field('Name (sold to, bill to)', 'rdBuyerName', ' maxlength="120"') + field('Buyer\'s HST number', 'rdBuyerHst', ' maxlength="40"') +
-      field('Account or membership number', 'rdBuyerAccount', ' maxlength="60"') + field('Card ending', 'rdBuyerCard', ' maxlength="4" inputmode="numeric"') +
-      '<div style="font-size:12px;font-weight:700;margin:8px 0 4px">Lines (optional)</div><div id="rdLines"></div>' +
-      '<button class="payroll-btn payroll-btn-secondary" id="rdAddLine" style="margin-bottom:8px">+ Add a line</button>' +
-      field('Note', 'rdNote', ' maxlength="500"') +
+      field('HST', 'rdHst', money2) +
+      receiptFactsHTML_(null, null, 'tax') +
+      receiptFactsHTML_(null, null, 'kind') +
+      '<div class="sheet-field"><label>Kind of purchase</label>' + receiptRequiredHTML_(' (not for a statement)') + '<select id="rdKind"><option value="">Not chosen</option><option value="stock">Stock for resale</option><option value="supplies">Supplies</option><option value="equipment">Equipment</option><option value="licences_fees">Licences and fees</option><option value="other">Other</option></select></div>' +
+      receiptFieldErrHTML_('rdKindErr') +
+      '<div class="payroll-rate" style="margin:2px 0 10px">The business and the supplier on the list are settled in the review, next: chosen for you there when they can be.</div>' +
+      '<details id="rdMore" style="margin-bottom:10px"><summary style="font-size:13px;font-weight:700;cursor:pointer;padding:6px 0">More details</summary>' +
+        field('Supplier\'s HST number', 'rdSupplierHst', ' maxlength="40"') +
+        field('Invoice or receipt number', 'rdInvoice', ' maxlength="60"') +
+        '<div class="sheet-field"><label>How it was paid</label><select id="rdPaidHow"><option value="">Not on the receipt</option><option value="cash">Cash</option><option value="card">Card</option><option value="account">On account</option><option value="other">Other</option></select></div>' +
+        field('Card ending (four digits)', 'rdCard', ' maxlength="4" inputmode="numeric"') +
+        field('Subtotal', 'rdSubtotal', money2) +
+        field('Other charge: as printed', 'rdOtherLabel', ' maxlength="80" placeholder="bottle deposit"') + field('Other charge: amount', 'rdOtherAmount', money2) +
+        receiptChargeFieldsHTML_('rdOtherKind', 'rdOtherTaxed', null) +
+        receiptFactsHTML_(null, null, 'currency') +
+        '<div style="font-size:12px;font-weight:700;margin:8px 0 4px">What it prints about the buyer</div>' +
+        field('Name (sold to, bill to)', 'rdBuyerName', ' maxlength="120"') + field('Buyer\'s HST number', 'rdBuyerHst', ' maxlength="40"') +
+        field('Account or membership number', 'rdBuyerAccount', ' maxlength="60"') + field('Card ending', 'rdBuyerCard', ' maxlength="4" inputmode="numeric"') +
+        '<div style="font-size:12px;font-weight:700;margin:8px 0 4px">Lines (optional)</div><div id="rdLines"></div>' +
+        '<button class="payroll-btn payroll-btn-secondary" id="rdAddLine" style="margin-bottom:8px">+ Add a line</button>' +
+        field('Note', 'rdNote', ' maxlength="500"') +
+      '</details>' +
       '<div id="rdErr" style="color:#b91c1c;font-size:12px;font-weight:600;min-height:16px"></div>';
     const actionsHTML = '<button class="sheet-cancel" onclick="closeSheet()">Cancel</button><button class="sheet-submit" id="rdSave">Keep the draft</button>';
     openSheet({ title: 'Enter the figures by hand', subtitle: it.fileName || 'Receipt original', bodyHTML, actionsHTML });
@@ -8973,10 +9025,16 @@
     $('rdSave').onclick = async () => {
       haptic();
       const btn = $('rdSave');
-      btn.disabled = true;
       $('rdErr').textContent = '';
+      // Card S6: what confirming will need is refused here, at its field, not three screens later.
+      const input = receiptDraftInput_(it.id, lineCount);
+      const errs = receiptEntryMissing_(input);
+      $('rdDateErr').textContent = errs.date || '';
+      $('rdKindErr').textContent = errs.kind || '';
+      if (errs.date || errs.kind) { $('rdErr').textContent = 'Fill in what is marked above: it is needed to confirm the receipt.'; return; }
+      btn.disabled = true;
       try {
-        const r = await call('rpcEnterReceiptDraft', state.token, receiptDraftInput_(it.id, lineCount));
+        const r = await call('rpcEnterReceiptDraft', state.token, input);
         closeSheet();
         toast(r && r.draft && r.draft.needsAttention ? 'Draft kept: it needs attention' : '✓ Draft kept', r && r.draft && r.draft.needsAttention ? 'warning' : 'success');
         // Straight into the review (card P5-05b).
@@ -8988,6 +9046,15 @@
         btn.disabled = false;
       }
     };
+  }
+
+  // Card S6: what the by-hand sheet refuses before sending, from what it would send: a receipt date, and a kind of
+  // purchase unless the document is a statement (filed, not counted). The server's own rule is the review's `missing`.
+  function receiptEntryMissing_(input) {
+    const out = {};
+    if (!input.date) out.date = 'The receipt date: as printed, YYYY-MM-DD.';
+    if (!input.kind && input.document_kind !== 'statement') out.kind = 'Choose the kind of purchase (not needed for a statement).';
+    return out;
   }
 
   // ── Review, confirm, void, the books (card P5-05b; ADR-0029) ──
@@ -9072,15 +9139,23 @@
     const b = d.business || {};
     const buyer = d.buyer || {};
     const paid = d.paid || {};
-    const chosen = b.decidedBy && b.decidedBy[0] === 'person' ? b.key : '';
+    // Card S6: the pre-choices the server offers for what the draft leaves open, each marked until the person touches it.
+    const pre = st.pre || {};
+    const chosen = b.decidedBy && b.decidedBy[0] === 'person' ? b.key : (pre.business ? pre.business.key : '');
     const signsWord = b.signsSaid ? (b.signsSaid.business ? receiptBusinessName_(rv, b.signsSaid.business) : 'not known') : (b.key ? receiptBusinessName_(rv, b.key) : 'not known');
-    const cands = rv.supplierCandidates || [];
+    const preSupplier = !(d.supplier || {}).id && pre.supplier ? pre.supplier : null;
+    const cands = (rv.supplierCandidates || []).concat(preSupplier && !(rv.supplierCandidates || []).some(x => x.id === preSupplier.id) ? [{ id: preSupplier.id, displayName: preSupplier.displayName, active: true }] : []);
+    const missing = st.missing || [];
+    const statement = !!(rv.confirm && rv.confirm.fileNotCounted);
+    const errAt = what => (missing.indexOf(what) !== -1 ? '<div data-field-err="1" style="color:#b91c1c;font-size:12px;font-weight:600;margin:-6px 0 8px">Needed to confirm: ' + esc(what) + '.</div>' : '');
+    const preMark = what => '<div data-prechosen="' + what + '" style="font-size:11px;font-weight:700;color:#b45309;margin:-2px 0 4px">Chosen for you: check it</div>';
     const rb = d.readBy || {};
     let html = receiptFailedHTML_(d.checks);
     html += '<div class="payroll-rate" style="margin-bottom:8px">Read by ' + (rb.kind === 'assistant' ? esc(rb.name) + '\'s assistant (' + esc(rb.keyLabel) + ')' : esc(rb.name)) + ' · ' + esc(receiptWhen_(d.readAt)) + '. A blank field is "not on the receipt" and stays blank.</div>';
     html += field('Supplier, as printed', 'rdSupplier', (d.supplier || {}).name, ' maxlength="120"');
-    html += '<div class="sheet-field"><label>Supplier on the list</label><select id="rvSupplierPick">' + opt('', 'Not chosen yet', !(d.supplier || {}).id) +
-      cands.map(s => opt(s.id, s.displayName + (s.active ? '' : ' (inactive)'), s.id === (d.supplier || {}).id)).join('') + '</select></div>';
+    const pickedSupplier = (d.supplier || {}).id || (preSupplier ? preSupplier.id : '');
+    html += '<div class="sheet-field"><label>Supplier on the list</label>' + receiptRequiredHTML_() + (preSupplier ? preMark('supplier') : '') + '<select id="rvSupplierPick">' + opt('', 'Not chosen yet', !pickedSupplier) +
+      cands.map(s => opt(s.id, s.displayName + (s.active ? '' : ' (inactive)'), s.id === pickedSupplier)).join('') + '</select></div>' + errAt('the supplier');
     html += '<div style="display:flex;gap:6px;margin:-4px 0 10px"><input type="text" id="rvSupplierQ" placeholder="Find a supplier by any spelling" autocomplete="off" style="flex:1;min-width:0;padding:8px;border:1px solid #d7dbe4;border-radius:8px">' +
       '<button class="payroll-btn payroll-btn-secondary" id="rvSupplierFind">Find</button><button class="payroll-btn payroll-btn-secondary" id="rvSupplierNew">New supplier</button></div>';
     html += '<div id="rvNewSupplier" style="display:none;border:1px solid #e5e7eb;border-radius:8px;padding:8px;margin-bottom:10px">' +
@@ -9088,21 +9163,21 @@
       '<button class="payroll-btn payroll-btn-secondary" id="rvNewSave">Add to the supplier list</button></div>';
     html += field('Supplier\'s HST number', 'rdSupplierHst', (d.supplier || {}).hstNumber, ' maxlength="40"');
     html += field('Invoice or receipt number', 'rdInvoice', d.invoiceNumber, ' maxlength="60"');
-    html += field('Date (YYYY-MM-DD)', 'rdDate', d.dateAsRead, ' maxlength="40" placeholder="2026-11-27"');
+    html += '<div class="sheet-field"><label>Date (YYYY-MM-DD)</label>' + receiptRequiredHTML_() + '<input type="text" id="rdDate" autocomplete="off" value="' + esc(d.dateAsRead == null ? '' : d.dateAsRead) + '" maxlength="40" placeholder="2026-11-27"></div>' + errAt('the receipt date');
     html += '<div class="sheet-field"><label>How it was paid</label><select id="rdPaidHow">' + opt('', 'Not on the receipt', !paid.how) + opt('cash', 'Cash', paid.how === 'cash') + opt('card', 'Card', paid.how === 'card') + opt('account', 'On account', paid.how === 'account') + opt('other', 'Other', paid.how === 'other') + '</select></div>';
     html += field('Card ending (four digits)', 'rdCard', paid.cardLast4, ' maxlength="4" inputmode="numeric"');
     html += '<div class="rv-pair">' + field('Subtotal', 'rdSubtotal', a.subtotal, money2) + field('HST', 'rdHst', a.hst, money2) + '</div>';
     html += '<div id="rvOther">' + receiptReviewOtherHTML_(st.other) + '</div><button class="payroll-btn payroll-btn-secondary" id="rvOtherAdd" style="margin-bottom:10px">+ Add an other charge</button>';
     html += field('Total (required)', 'rdTotal', a.total, money2);
     html += receiptFactsHTML_(d.document, a.totalCad);
-    html += '<div class="sheet-field"><label>Kind of purchase</label><select id="rdKind">' + opt('', 'Not chosen', !d.kind) + Object.keys(RECEIPT_KINDS).map(k => opt(k, RECEIPT_KINDS[k], d.kind === k)).join('') + '</select></div>';
+    html += '<div class="sheet-field"><label>Kind of purchase</label>' + (statement ? '<div style="font-size:11px;color:#6a6e79;margin:-2px 0 4px">Not needed for a statement</div>' : receiptRequiredHTML_()) + '<select id="rdKind">' + opt('', 'Not chosen', !d.kind) + Object.keys(RECEIPT_KINDS).map(k => opt(k, RECEIPT_KINDS[k], d.kind === k)).join('') + '</select></div>' + errAt('the kind of purchase');
     html += '<div style="font-size:12px;font-weight:700;margin:8px 0 4px">What it prints about the buyer</div>';
     html += field('Name (sold to, bill to)', 'rdBuyerName', buyer.name, ' maxlength="120"') + field('Buyer\'s HST number', 'rdBuyerHst', buyer.hstNumber, ' maxlength="40"');
     html += field('Account or membership number', 'rdBuyerAccount', buyer.accountNumber, ' maxlength="60"') + field('Card ending', 'rdBuyerCard', buyer.cardLast4, ' maxlength="4" inputmode="numeric"');
     html += '<div style="font-size:12px;font-weight:700;margin:8px 0 4px">Business</div>';
     html += '<div class="payroll-rate" style="margin-bottom:6px">' + (b.key ? '<b>' + esc(receiptBusinessName_(rv, b.key)) + '</b>, ' : '<b>not known</b>: ') + esc(b.why) + (b.personSaid ? '; a person said ' + esc(b.personSaid) + ' when it was added' : '') + '</div>';
-    html += '<div class="sheet-field"><label>Which business</label><select id="rvBusiness">' + opt('', 'As the signs say (' + signsWord + ')', !chosen) +
-      opt('cstore', receiptBusinessName_(rv, 'cstore') + ' (cstore)', chosen === 'cstore') + opt('vape', receiptBusinessName_(rv, 'vape') + ' (vape)', chosen === 'vape') + '</select></div>';
+    html += '<div class="sheet-field"><label>Which business</label>' + receiptRequiredHTML_() + (pre.business && !(b.decidedBy && b.decidedBy[0] === 'person') ? preMark('business') + '<div class="payroll-rate" style="margin:-2px 0 4px">' + esc(pre.business.why) + '</div>' : '') + '<select id="rvBusiness">' + opt('', 'As the signs say (' + signsWord + ')', !chosen) +
+      opt('cstore', receiptBusinessName_(rv, 'cstore') + ' (cstore)', chosen === 'cstore') + opt('vape', receiptBusinessName_(rv, 'vape') + ' (vape)', chosen === 'vape') + '</select></div>' + errAt('the business');
     html += '<div style="font-size:12px;font-weight:700;margin:8px 0 4px">Lines</div><div id="rdLines">' + receiptReviewLinesHTML_(st.lines) + '</div>';
     html += '<button class="payroll-btn payroll-btn-secondary" id="rdAddLine" style="margin-bottom:8px">+ Add a line</button>';
     const where = d.whereRead || {};
@@ -9128,12 +9203,23 @@
     // A review still open (never closed, a "next" opened over it) lets go of its original first.
     if (receiptState_.review) { receiptState_.review.open = false; revokeReceiptUrl_(receiptState_.review.url); receiptState_.review.url = null; }
     // On a wide screen the original sits beside the fields, as tall as the screen allows.
-    const st = { it, rv, url: null, open: true, large: !!(window.innerWidth && window.innerWidth >= 760), lines: [], other: [] };
+    const st = { it, rv, url: null, open: true, large: !!(window.innerWidth && window.innerWidth >= 760), lines: [], other: [], pre: receiptPreChosen_(rv) };
     receiptState_.review = st;
     drawReceiptReview_(st);
+    // Card S6: the review opens at its top, with "Needs attention" in view (the by-hand sheet before it was scrolled down to its button).
+    receiptSheetToTop_();
     // An archived file is not loaded until asked (card P5-12c): the tile is drawn by showReceiptReviewOriginal_.
     if (receiptReviewArchived_(st)) return;
     await loadReceiptReviewOriginal_(st);
+  }
+
+  // Card S6: what the server pre-chose for the review (supplier, business), kept only for what the draft leaves open.
+  function receiptPreChosen_(rv) {
+    const p = (rv && rv.preChosen) || {};
+    return { supplier: p.supplier || null, business: p.business || null };
+  }
+  function receiptSheetToTop_() {
+    ['sheetBody', 'sheet'].forEach(id => { const el = $(id); if (el) el.scrollTop = 0; });
   }
 
   // The server's word on the original (the review's own answer), not the list's.
@@ -9188,7 +9274,9 @@
         '</div>' +
         '<div style="flex:1 1 340px;min-width:0" id="rvFields">' + receiptReviewHTML_(st) + '</div>' +
       '</div>';
-    const actionsHTML = '<button class="sheet-cancel" id="rvClose">Close</button><button class="sheet-cancel" id="rvAside">Set aside</button><button class="sheet-cancel" id="rvSave">Save corrections</button><button class="sheet-submit" id="rvConfirm">Confirm…</button>';
+    // Card S6: a statement is filed, not counted, in one step (no confirm sheet, no reason, no kind of purchase).
+    const fileIt = !!(rv.confirm && rv.confirm.fileNotCounted);
+    const actionsHTML = '<button class="sheet-cancel" id="rvClose">Close</button><button class="sheet-cancel" id="rvAside">Set aside</button><button class="sheet-cancel" id="rvSave">Save corrections</button><button class="sheet-submit" id="rvConfirm">' + (fileIt ? 'File, not counted' : 'Confirm…') + '</button>';
     openSheet({ title: 'Review: ' + (st.it.fileName || 'Receipt original'), subtitle: 'Correct what was read, then confirm it onto the books', bodyHTML, actionsHTML });
     wireReceiptReview_(st);
     showReceiptReviewOriginal_(st);
@@ -9265,9 +9353,49 @@
       haptic();
       // What is typed is saved first, so what is confirmed is exactly what the server checked.
       if (JSON.stringify(receiptReviewInput_(st)) !== st.saved) { if (!(await saveReceiptReview_(st))) return; }
+      // Card S6: what confirming needs is said at its field, in the review, not on the confirm sheet.
+      const missing = (st.rv.confirm && st.rv.confirm.missing) || [];
+      if (missing.length) { st.missing = missing; drawReceiptReview_(st); $('rvErr').textContent = 'Fill in what is marked: it is needed to confirm.'; return; }
+      st.missing = [];
+      if (st.rv.confirm && st.rv.confirm.fileNotCounted) return fileReceiptNotCounted_(st);
       openReceiptConfirmSheet_(st);
     };
-    st.saved = JSON.stringify(receiptReviewInput_(st));
+    // Card S6: a pre-choice is the person's only once saved: until then the form differs from what the server holds,
+    // so Confirm saves it first. Touching a pre-chosen field takes its mark away.
+    st.saved = st.pre && ((st.pre.supplier && !(st.rv.draft.supplier || {}).id) || (st.pre.business && !(st.rv.draft.business.decidedBy && st.rv.draft.business.decidedBy[0] === 'person'))) ? null : JSON.stringify(receiptReviewInput_(st));
+    [['rvSupplierPick', 'supplier'], ['rvBusiness', 'business']].forEach(([id, what]) => {
+      const el = $(id);
+      if (el) el.onchange = () => { if (st.pre) st.pre[what] = null; const fields = $('rvFields'); const mark = fields && fields.querySelector ? fields.querySelector('[data-prechosen="' + what + '"]') : null; if (mark) mark.remove(); };
+    });
+  }
+
+  // Card S6: a statement is filed, not counted, in one step: confirmed with nothing to learn and nothing to explain.
+  async function fileReceiptNotCounted_(st) {
+    const d = st.rv.draft;
+    const btn = $('rvConfirm');
+    btn.disabled = true;
+    $('rvErr').textContent = '';
+    try {
+      const r = await call('rpcConfirmReceipt', state.token, { originalId: st.it.id, draftId: d.id, learnSigns: [], rememberSpelling: false });
+      revokeReceiptUrl_(st.url);
+      st.url = null;
+      st.open = false;
+      $('sheetClose').onclick = closeSheet;
+      toast('✓ ' + r.message, 'success');
+      openSheet({
+        title: 'Filed, not counted', subtitle: st.it.fileName || 'Receipt original',
+        bodyHTML: '<div style="font-size:18px;font-weight:800;color:#15803d;margin-bottom:8px">' + esc(r.message) + '</div><div class="payroll-rate">A statement stays on file; the invoices on it are counted themselves.</div>' +
+          (r.costs && r.costs.message ? '<div class="payroll-rate">' + esc(r.costs.message) + '</div>' : ''),
+        actionsHTML: '<button class="sheet-cancel" onclick="closeSheet()">Close</button>' + (r.next ? '<button class="sheet-submit" id="rvNext">Review the next one</button>' : ''),
+      });
+      const nx = $('rvNext');
+      if (nx && r.next) nx.onclick = () => { haptic(); closeSheet(); openReceiptReview_({ id: r.next.originalId, fileName: '', contentType: '' }); };
+      loadReceiptsTab(true);
+    } catch (e) {
+      if (e.message && e.message.indexOf('NOT_LOGGED_IN') !== -1) { handleRpcError(e); return; }
+      $('rvErr').textContent = e.message;
+      btn.disabled = false;
+    }
   }
 
   function wireReceiptReviewRows_(st, relines) {
@@ -9283,6 +9411,8 @@
     try {
       const r = await call('rpcSaveReceiptCorrection', state.token, receiptReviewInput_(st));
       st.rv = r.review;
+      st.pre = receiptPreChosen_(r.review);
+      st.missing = [];
       drawReceiptReview_(st);
       toast(r.review.draft.needsAttention ? 'Saved: it still needs attention' : '✓ Corrections saved', r.review.draft.needsAttention ? 'warning' : 'success');
       return true;
@@ -9304,6 +9434,8 @@
     const name = receiptBusinessName_(rv, d.business.key);
     // A copy of an invoice already on the books cannot be confirmed by anyone: the sheet says so and offers Set aside.
     if (c.copyOnBooks) { openReceiptCopySheet_(st, c.copyOnBooks); return; }
+    // Card S6: a statement is filed, not counted, in one step: never "This goes on the books of …".
+    if (c.fileNotCounted) { fileReceiptNotCounted_(st); return; }
     let html = d.business.key
       ? '<div style="font-size:20px;font-weight:800;color:#1a2540;margin-bottom:8px">This goes on the books of ' + esc(name) + '</div>'
       : '<div style="font-size:18px;font-weight:800;color:#b91c1c;margin-bottom:8px">No business chosen yet</div>';
@@ -9321,7 +9453,8 @@
     (c.why || []).forEach(w => { html += '<div style="color:#b91c1c;font-size:12px;font-weight:600;margin-bottom:8px">' + esc(w) + '</div>'; });
     html += '</div>';
     if (offers.offers.length || offers.warnings.length || offers.known.length) {
-      html += '<div style="font-size:12px;font-weight:700;margin:10px 0 4px">Signs printed on it</div>';
+      // Card S6: a "sign" in plain words (the stored name does not change).
+      html += '<div style="font-size:12px;font-weight:700;margin:10px 0 4px">Identifying details printed on it</div>';
       offers.offers.forEach((o, i) => {
         html += '<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin-bottom:6px' + (rv.canLearnSigns ? '' : ';opacity:.5') + '"><input type="checkbox" id="rvSign' + i + '"' + (rv.canLearnSigns ? '' : ' disabled') + '> ' + esc(o.words) + '</label>';
       });
@@ -9467,7 +9600,7 @@
         '<div style="display:flex;gap:8px;font-size:13px"><div style="flex:1;min-width:0;overflow-wrap:anywhere' + (v ? ';text-decoration:line-through' : '') + '"><b>' + esc(x.supplier || x.supplierPrinted || 'supplier') + '</b> · ' + esc(x.date || '') + (x.invoiceNumber ? ' · ' + esc(x.invoiceNumber) : '') + '</div>' +
         '<div style="font-weight:700;text-align:right' + (v ? ';text-decoration:line-through' : '') + '">' + esc(receiptAmount_(x.total, x.currency)) + '</div></div>' +
         receiptBooksMark_(x) +
-        '<div class="payroll-rate">' + esc(RECEIPT_KINDS[x.kind] || x.kind || '') + ' · confirmed by ' + esc(x.confirmedBy) + (x.fieldsChanged ? ' · ' + esc(x.fieldsChanged) + ' changed at review' : '') + (x.reason ? ' · checks failed, confirmed with a reason' : '') + '</div>' +
+        '<div class="payroll-rate">' + (x.kind ? esc(RECEIPT_KINDS[x.kind] || x.kind) + ' · ' : '') + 'confirmed by ' + esc(x.confirmedBy) + (x.fieldsChanged ? ' · ' + esc(x.fieldsChanged) + ' changed at review' : '') + (x.reason ? ' · checks failed, confirmed with a reason' : '') + '</div>' +
         (v ? '<div class="payroll-rate" style="color:#b91c1c">VOIDED by ' + esc(x.voided.by) + ': ' + esc(x.voided.reason) + '</div>' : '') + '</div>';
     });
     if (r.next) html += '<button class="payroll-btn payroll-btn-secondary" id="rbMore" style="width:100%">More</button>';
@@ -9543,7 +9676,8 @@
 
   function legacyHTML_(sp, page, items) {
     if (!sp || !sp.imported) {
-      return '<div class="payroll-card card-pad" style="font-size:12px;color:#4a4e59">Nothing has been imported from the old list yet. The guide “Import the old purchase list” (docs/guides/import-the-old-purchase-list.md) says how.</div>';
+      // Card S6: what the list is and what to do in the app; never a file of the repository.
+      return '<div class="payroll-card card-pad" style="font-size:12px;color:#4a4e59">Empty for now. This list will show the purchases written in the old spreadsheet, for reference: they are brought in once, when the store moves to this app. New receipts are added with "Add a receipt" at the top of this screen.</div>';
     }
     const st = legacyState_;
     const canEdit = !!page.canEdit;
@@ -9704,11 +9838,16 @@
     if (!ch) return '';
     const words = { 'supplier.name': 'Supplier as printed', 'supplier.hst_number': 'Supplier\'s HST number', invoice_number: 'Invoice number', date: 'Date', 'paid.how': 'How paid', 'paid.card_last4': 'Card ending', 'amounts.subtotal': 'Subtotal', 'amounts.hst': 'HST', 'amounts.other': 'Other charges', 'amounts.total': 'Total', kind: 'Kind', 'buyer.name': 'Buyer\'s name', 'buyer.hst_number': 'Buyer\'s HST number', 'buyer.account_number': 'Account number', 'buyer.card_last4': 'Buyer\'s card', business: 'Business', supplier: 'Supplier on the list', 'amounts.total_cad': 'Canadian amount paid', document_kind: 'What it is', currency: 'Currency', tax_included: 'Tax inside the price' };
     const show = v => (v === null || v === undefined ? '<i>blank</i>' : esc(v));
-    let html = '<div style="font-size:12px;font-weight:700;color:#1f2330;margin:10px 0 4px">What was changed at review (' + esc(ch.count) + ', compared with the first reading)</div>';
-    if (!ch.count) return html + '<div style="font-size:12px;color:#6a6e79">Nothing: confirmed as first read.</div>';
-    html += (ch.fields || []).map(x => '<div style="font-size:12px">' + esc(words[x.field] || x.field) + ': ' + show(x.before) + ' → ' + show(x.after) + '</div>').join('');
+    // Card S6: the count is what a person corrected; choosing the business, the supplier or the kind is listed apart, never counted.
+    const chosen = ['kind', 'business', 'supplier'];
+    const fixed = (ch.fields || []).filter(x => chosen.indexOf(x.field) === -1);
+    const picked = (ch.fields || []).filter(x => chosen.indexOf(x.field) !== -1);
+    let html = '<div style="font-size:12px;font-weight:700;color:#1f2330;margin:10px 0 4px">What was changed at review (' + esc(ch.count) + ' corrected, compared with the first reading)</div>';
     const l = ch.lines || {};
+    if (!fixed.length && !(l.added || l.removed || l.changed)) html += '<div style="font-size:12px;color:#6a6e79">Nothing corrected: confirmed as first read.</div>';
+    html += fixed.map(x => '<div style="font-size:12px">' + esc(words[x.field] || x.field) + ': ' + show(x.before) + ' → ' + show(x.after) + '</div>').join('');
     if (l.added || l.removed || l.changed) html += '<div style="font-size:12px">Lines: ' + esc(l.added) + ' added, ' + esc(l.removed) + ' removed, ' + esc(l.changed) + ' changed</div>';
+    if (picked.length) html += '<div style="font-size:12px;color:#4a4e59;margin-top:4px">Chosen at review: ' + picked.map(x => esc(words[x.field] || x.field) + ' ' + show(x.after)).join('; ') + '</div>';
     return html;
   }
 
@@ -10262,7 +10401,7 @@
       '<div class="payroll-rate">HST number: ' + (b.hstNumber ? esc(b.hstNumber) : '<i>not recorded</i>') + '</div>' +
       (b.notes ? '<div class="payroll-rate">' + esc(b.notes) + '</div>' : '') +
       (canEdit ? '<button class="payroll-btn payroll-btn-secondary" style="margin:8px 0" data-business-edit="' + esc(b.key) + '">Change</button>' : '') +
-      '<div style="font-size:12px;font-weight:700;margin:8px 0 4px">Signs on a receipt that it is ' + esc(b.key) + '\'s</div>';
+      '<div style="font-size:12px;font-weight:700;margin:8px 0 4px">Identifying details: what on a receipt shows it is ' + esc(b.key) + '\'s</div>';
     if (!b.signs.length) html += '<div style="font-size:12px;color:#6a6e79">None yet.</div>';
     b.signs.forEach(s => {
       html += '<div style="display:flex;align-items:center;gap:8px;padding:4px 0;border-top:1px solid #eef0f4" data-sign-id="' + esc(s.id) + '">' +

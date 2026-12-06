@@ -358,7 +358,8 @@ export async function markOutcome(db: Db, ticketId: string, outcome: { kind: "ke
 
 // ── What the tools read ────────────────────────────────────
 
-export type ProposalStatus = "waiting" | "confirmed" | "refused";
+/** Card S6: an upload kept (or already on file) is `kept`, waiting for a person: nothing about it is confirmed. */
+export type ProposalStatus = "waiting" | "kept" | "confirmed" | "refused";
 
 export interface ProposalView {
   id: string;
@@ -395,8 +396,8 @@ function proposalOf(r: ProposalRow, now: Date): ProposalView {
   const base = { id: r.ticket_id, kind: "receipt_upload" as const, made_at: r.asked_at.toISOString() };
   if (lapsed) return { ...base, status: "refused", decided_at: (r.decided_at ?? r.expires_at).toISOString(), note: "The upload address expired unused. Nothing was received." };
   if (r.outcome === "waiting") return { ...base, status: "waiting", decided_at: null, note: `The upload address is open until ${when(r.expires_at)} (Toronto). Nothing received yet.` };
-  if (r.outcome === "kept") return { ...base, status: "confirmed", decided_at: r.decided_at?.toISOString() ?? null, note: `Kept as receipt original ${r.receipt_id}.` };
-  if (r.outcome === "duplicate") return { ...base, status: "confirmed", decided_at: r.decided_at?.toISOString() ?? null, note: `Already on file as receipt original ${r.receipt_id}: the same bytes were sent before, so nothing new was stored.` };
+  if (r.outcome === "kept") return { ...base, status: "kept", decided_at: r.decided_at?.toISOString() ?? null, note: `Kept, waiting for a person: receipt original ${r.receipt_id}. Nothing counts until a person reads and confirms it.` };
+  if (r.outcome === "duplicate") return { ...base, status: "kept", decided_at: r.decided_at?.toISOString() ?? null, note: `Already on file as receipt original ${r.receipt_id}: the same bytes were sent before, so nothing new was stored; what becomes of it is for a person.` };
   return { ...base, status: "refused", decided_at: r.decided_at?.toISOString() ?? null, note: REFUSAL_WORDS[r.refusal ?? ""] ?? "The file was refused. Nothing was stored." };
 }
 
@@ -407,9 +408,11 @@ export async function proposals(db: Db, keyId: string, now: Date, opts: { status
       ? ""
       : opts.status === "waiting"
         ? "and outcome = 'waiting' and expires_at > $2"
-        : opts.status === "confirmed"
+        : opts.status === "kept"
           ? "and outcome in ('kept', 'duplicate')"
-          : "and (outcome in ('refused', 'expired') or (outcome = 'waiting' and expires_at <= $2))";
+          : opts.status === "confirmed"
+            ? "and false"
+            : "and (outcome in ('refused', 'expired') or (outcome = 'waiting' and expires_at <= $2))";
   const rows = await db.query<ProposalRow>(
     `select ticket_id, outcome, refusal, receipt_id, asked_at, expires_at, decided_at
        from ops.receipt_upload_tickets

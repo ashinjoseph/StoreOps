@@ -309,7 +309,8 @@ async function scan(client: Client, mails: Mail[]): Promise<ScanLog> {
 
 describe("a whole scan over five emails", () => {
   it("files what is an invoice, tells the attachments apart, prints the one that is only text, records the rest; and a second scan is a no-op", async () => {
-    const { key, keyId } = await makeKey(w, { right: "propose", staffId: "S_003", label: "Cleo's Muse" });
+    // Card S6: a key sees what its person sees; the emails checked are a manager's screen, so a manager's key scans.
+    const { key, keyId } = await makeKey(w, { right: "propose", staffId: "S_002", label: "Bram's Muse" });
     const client = await sdkClient(w, key);
     const first = await scan(client, FIVE);
     expect(first).toEqual({ skipped: [], uploads: 4, dones: 5 });
@@ -326,7 +327,7 @@ describe("a whole scan over five emails", () => {
     expect(by(FIVE[2]!.id).map((r) => [r.email_attachment_name, r.email_attachment_position, r.email_print, r.content_type])).toEqual([[null, null, true, "application/pdf"]]);
     expect(by(FIVE[3]!.id)).toEqual([]);
     expect(by(FIVE[4]!.id)).toEqual([]);
-    for (const r of rows) expect(r).toMatchObject({ source: "email", assistant_key_id: keyId, added_by: "S_003", status: "waiting" });
+    for (const r of rows) expect(r).toMatchObject({ source: "email", assistant_key_id: keyId, added_by: "S_002", status: "waiting" });
     expect(rows.find((r) => r.email_print === true).email_subject).toBe("Your invoice 1003 is below");
 
     // receipts_from_email: the whole picture for all five.
@@ -361,7 +362,7 @@ describe("a whole scan over five emails", () => {
     ]);
     expect(list.result.counts).toEqual({ filed: 3, nothing_to_file: 1, could_not_read: 1, already_on_file: 0, waiting_for_person: 0 });
     expect(list.result.next).toBeNull();
-    expect(list.result.items[1]).toMatchObject({ from: FROM, date: "2026-11-26T14:14:00.000Z", subject: "Invoice 1001 for November", note: null, recordedBy: { name: "Cleo Marsh", keyLabel: "Cleo's Muse" } });
+    expect(list.result.items[1]).toMatchObject({ from: FROM, date: "2026-11-26T14:14:00.000Z", subject: "Invoice 1001 for November", note: null, recordedBy: { name: "Bram Hale", keyLabel: "Bram's Muse" } });
     // The inbox list's rows for emailed originals carry the attachment fields.
     const inbox = await rpc("rpcGetReceiptInbox", [tokens["S_001"], {}]);
     const emails = inbox.result.items.map((i: any) => i.email).sort((a: any, b: any) => (a.attachment?.name ?? "zzz").localeCompare(b.attachment?.name ?? "zzz"));
@@ -450,7 +451,7 @@ describe("receipt_email_done", () => {
   });
 
   it("recording again updates the outcome, the count and the note, keeps the first-seen time, and each change is an audit row", async () => {
-    const { key, keyId } = await makeKey(w, { right: "propose", staffId: "S_003" });
+    const { key, keyId } = await makeKey(w, { right: "propose", staffId: "S_001" });
     const second = await makeKey(w, { right: "propose", staffId: "S_002", label: "Bram's assistant" });
     const client = await sdkClient(w, key);
     const other = await sdkClient(w, second.key);
@@ -472,7 +473,7 @@ describe("receipt_email_done", () => {
     expect(row.recorded_at.toISOString()).toBe(t1.toISOString());
     const logged = (await audits()).filter((x: any) => x.action.startsWith("receipt_email."));
     expect(logged.map((x: any) => [x.action, x.actor_id, x.target_type, x.target_id])).toEqual([
-      ["receipt_email.record", "S_003", "receipt_emails", row.email_id],
+      ["receipt_email.record", "S_001", "receipt_emails", row.email_id],
       ["receipt_email.update", "S_002", "receipt_emails", row.email_id],
     ]);
     expect(JSON.parse(logged[0].after)).toEqual({ id: row.email_id, assistantKeyId: keyId, outcome: "could_not_read", originals: 0, tries: 1 });

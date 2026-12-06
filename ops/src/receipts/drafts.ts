@@ -489,11 +489,19 @@ export type CheckId = "lines_add_up" | "parts_add_up" | "hst_plausible" | "credi
  * other than CAD), so a plain receipt's checks are exactly what they were before.
  */
 export const CHECK_ORDER: readonly CheckId[] = ["lines_add_up", "parts_add_up", "hst_plausible", "credit_note", "statement", "currency", "date", "duplicate", "supplier_hst_number", "business"];
+/**
+ * Card S6: the checks no new reading can settle, because they are about what IS printed, not about reading
+ * it (the business the buyer's signs point at, a duplicate on file, a statement, another currency, a credit
+ * note's printed sign). A person settles them at review; an assistant is never told to propose again for one.
+ */
+export const FOR_A_PERSON: readonly CheckId[] = ["business", "duplicate", "statement", "currency", "credit_note"];
 export interface CheckResult {
   check: CheckId;
   /** true passed, false failed (needs attention), null not checked (nothing to check). */
   passed: boolean | null;
   words: string;
+  /** Card S6: the id of the receipt a check names (a duplicate), for a small reference a person may quote; never in `words`. */
+  ref?: string;
 }
 const result = (check: CheckId, passed: boolean | null, words: string): CheckResult => ({ check, passed, words });
 const apart = (a: number, b: number): string => moneyText(Math.abs(a - b));
@@ -510,8 +518,12 @@ export function checkLinesAddUp(lines: ReadonlyArray<{ total: number | null }>, 
 }
 
 /** subtotal + HST + other charges = total, to the cent. Only with a subtotal; a blank HST or other charges count as nothing, and the words say so. */
-export function checkPartsAddUp(a: { subtotal: number | null; hst: number | null; otherTotal: number | null; total: number }): CheckResult {
+export function checkPartsAddUp(a: { subtotal: number | null; hst: number | null; otherTotal: number | null; total: number; taxIncluded?: boolean | null }): CheckResult {
   if (a.subtotal === null) return result("parts_add_up", null, "No subtotal on the receipt, so the total cannot be checked against its parts.");
+  // Card S6: with the tax inside the prices, the subtotal may already hold the HST printed "of which".
+  if (a.taxIncluded === true && a.hst !== null && a.subtotal + (a.otherTotal ?? 0) === a.total) {
+    return result("parts_add_up", true, `Subtotal ${moneyText(a.subtotal)}${a.otherTotal === null ? "" : ` + other charges ${moneyText(a.otherTotal)}`} = ${moneyText(a.total)}, the total; the HST ${moneyText(a.hst)} is inside it.`);
+  }
   const sum = a.subtotal + (a.hst ?? 0) + (a.otherTotal ?? 0);
   const said = `Subtotal ${moneyText(a.subtotal)}${a.hst === null ? " (no HST on the receipt)" : ` + HST ${moneyText(a.hst)}`}${a.otherTotal === null ? "" : ` + other charges ${moneyText(a.otherTotal)}`} = ${moneyText(sum)}`;
   if (sum === a.total) return result("parts_add_up", true, `${said}, the total.`);
@@ -544,10 +556,15 @@ export function checkHstPlausible(
   const rate = `${rateText(rateMilli)}%`;
   if (isForeign(a.currency)) return result("hst_plausible", null, `Not checked: the amounts are in ${a.currency}, and the HST rate (${rate}) is for Canadian dollars.`);
   if (a.taxIncluded === true) {
-    if (a.hst !== null) return result("hst_plausible", false, `The document says prices include HST, but an HST of ${moneyText(a.hst)} is also given: one of the two is a misreading.`);
-    if (a.total === undefined) return result("hst_plausible", null, "Prices include HST and no HST is printed: nothing to check.");
+    if (a.total === undefined) return result("hst_plausible", null, a.hst === null ? "Prices include HST and no HST is printed: nothing to check." : "Prices include HST: no total to check the HST against.");
     const inside = hstInside(a.total, rateMilli);
-    return result("hst_plausible", true, `Prices include HST and no HST is printed: the HST inside the total (${moneyText(a.total)}) is at most about ${moneyText(inside)}, if every line is taxed (${rate}).`);
+    if (a.hst === null) return result("hst_plausible", true, `Prices include HST and no HST is printed: the HST inside the total (${moneyText(a.total)}) is at most about ${moneyText(inside)}, if every line is taxed (${rate}).`);
+    // Card S6: a receipt printing "of which HST 7.15" is entered as it reads (HST 7.15, tax inside: yes). The HST
+    // inside a total is between nothing and the rate's share of it (every line taxed), on the total's side of zero.
+    const said = `the most HST inside the total (${moneyText(a.total)}) can be is about ${moneyText(inside)} (${rate}, every line taxed), plus ${moneyText(HST_ALLOWANCE_CENTS)} for rounding`;
+    const within = a.total >= 0 ? a.hst >= 0 && a.hst <= inside + HST_ALLOWANCE_CENTS : a.hst <= 0 && a.hst >= inside - HST_ALLOWANCE_CENTS;
+    if (within) return result("hst_plausible", true, `HST ${moneyText(a.hst)} is inside the total, as printed: ${said}.`);
+    return result("hst_plausible", false, `HST ${moneyText(a.hst)} cannot be inside the total: ${said}.`);
   }
   if (a.hst === null) return result("hst_plausible", null, "No HST on the receipt: nothing to check.");
   const allow = moneyText(HST_ALLOWANCE_CENTS);
@@ -751,12 +768,14 @@ export interface DuplicateMatch {
 export function checkDuplicates(f: { supplierName: string | null; invoiceNumber: string | null; date: string | null; total: number; supplierKnown: boolean }, matches: readonly DuplicateMatch[]): CheckResult {
   if (!f.supplierKnown) return result("duplicate", null, "No supplier name to compare with the receipts on file.");
   if (f.invoiceNumber === null && f.date === null) return result("duplicate", null, "No invoice number and no date to compare with the receipts on file.");
-  const where = (m: DuplicateMatch) => `${m.status === "confirmed" ? "on the books as receipt" : "draft"} ${m.purchaseId}, ${m.business ?? "business not known"}${m.originalId === null ? "" : `, receipt original ${m.originalId}`}`;
+  // Card S6: in plain words (the supplier, the date and the total, where it is); the receipt's id only in `ref`.
+  const where = (m: DuplicateMatch) =>
+    `${m.status === "confirmed" ? `on the books of ${m.business ?? "a business not known"}` : "waiting for review"}: ${m.supplierName ?? "supplier not on it"}, ${m.date ?? "no date"}, ${moneyText(m.total)}`;
   const same = matches.find((m) => m.sameInvoice);
-  if (same !== undefined) return result("duplicate", false, `Duplicate: invoice ${f.invoiceNumber} from ${f.supplierName ?? same.supplierName ?? "this supplier"} is already on file (${where(same)}).`);
+  if (same !== undefined) return { ...result("duplicate", false, `Duplicate: invoice ${f.invoiceNumber} from ${f.supplierName ?? same.supplierName ?? "this supplier"} is already on file (${where(same)}).`), ref: same.purchaseId };
   const possible = matches[0];
   if (possible !== undefined) {
-    return result("duplicate", false, `Possible duplicate: ${f.supplierName ?? possible.supplierName ?? "this supplier"}, ${f.date}, ${moneyText(f.total)} is already on file with no invoice number to tell them apart (${where(possible)}).`);
+    return { ...result("duplicate", false, `Possible duplicate: ${f.supplierName ?? possible.supplierName ?? "this supplier"}, ${f.date}, ${moneyText(f.total)} is already on file with no invoice number to tell them apart (${where(possible)}).`), ref: possible.purchaseId };
   }
   return result("duplicate", true, "No other receipt on file from this supplier with the same invoice number, or the same date and total.");
 }
@@ -1090,7 +1109,7 @@ export async function runChecks(db: Db, f: Fields, originalId: string, personSai
   const rateMilli = hstRateMilli(config);
   const checks: CheckResult[] = [
     checkLinesAddUp(f.lines, f.subtotal),
-    checkPartsAddUp({ subtotal: f.subtotal, hst: f.hst, otherTotal, total: f.total }),
+    checkPartsAddUp({ subtotal: f.subtotal, hst: f.hst, otherTotal, total: f.total, taxIncluded: f.taxIncluded }),
     checkHstPlausible({ lines: f.lines, subtotal: f.subtotal, hst: f.hst, charges: f.other, taxIncluded: f.taxIncluded, currency: f.currency, total: f.total }, rateMilli),
     ...[checkCreditNote(f), checkStatement(f.documentKind), checkCurrency(f)].filter((c): c is CheckResult => c !== null),
     checkDate(f.dateText, now),
@@ -1347,7 +1366,8 @@ export async function restore(tx: Tx, originalId: string, actorId: string, now: 
 
 // ── What a key's drafts became (my_proposals) ─────────────
 
-export type ProposalStatus = "waiting" | "confirmed" | "refused";
+/** Card S6: `kept` is an upload kept and waiting for a person (tickets.ts); a draft is never kept. */
+export type ProposalStatus = "waiting" | "kept" | "confirmed" | "refused";
 export interface DraftProposal {
   id: string;
   kind: "receipt_draft";

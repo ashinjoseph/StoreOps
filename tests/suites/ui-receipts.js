@@ -107,7 +107,9 @@ const SCREEN = ['receiptSizeText_', 'receiptBusinessLabel_', 'receiptWhen_', 're
   'receiptEmailLines_', 'receiptPrintNotice_', 'receiptEmailRowHTML_', 'receiptEmailMoreHTML_', 'receiptEmailsHTML_', 'wireReceiptEmails_', 'receiptEmailCanSettle_', 'receiptEmailStepHTML_', 'openReceiptEmailDoneSheet_', 'settleReceiptEmail_',
   'receiptForeign_', 'receiptAmount_', 'receiptFactsHTML_', 'wireReceiptFacts_', 'receiptChargeFieldsHTML_', 'receiptFactsInput_', 'receiptBooksMark_', 'openReceiptCadSheet_',
   'loadBusinessesTab', 'businessSignText_', 'businessCardHTML_', 'renderBusinessesTab', 'openBusinessEditSheet_', 'openBusinessSignSheet_',
-  'legacyCents_', 'legacySupplierHTML_', 'legacySortedWords_', 'legacySpellingHTML_', 'legacyRowHTML_', 'legacyHTML_', 'legacyLoad_', 'legacyToggle_', 'legacyWire_', 'openLegacySpellingSheet_'];
+  'legacyCents_', 'legacySupplierHTML_', 'legacySortedWords_', 'legacySpellingHTML_', 'legacyRowHTML_', 'legacyHTML_', 'legacyLoad_', 'legacyToggle_', 'legacyWire_', 'openLegacySpellingSheet_',
+  // Card S6: the plain-words path of the file routes, the required marks and the early refusal, the pre-choices, a statement filed in one step.
+  'receiptFetchFailed_', 'receiptRequiredHTML_', 'receiptFieldErrHTML_', 'receiptEntryMissing_', 'receiptPreChosen_', 'receiptSheetToTop_', 'fileReceiptNotCounted_'];
 const CALLS = ['rpcGetReceiptInbox', 'rpcSetReceiptAside', 'rpcSetReceiptBusiness', 'rpcGetBusinesses', 'rpcUpdateBusiness', 'rpcAddBusinessSign', 'rpcRemoveBusinessSign', 'rpcGetReceiptDraft', 'rpcEnterReceiptDraft',
   'rpcGetReceiptReview', 'rpcSaveReceiptCorrection', 'rpcConfirmReceipt', 'rpcVoidReceipt', 'rpcGetReceiptSuppliers', 'rpcCreateReceiptSupplier', 'rpcGetReceiptBooks',
   'rpcGetLegacyPurchases', 'rpcGetLegacySpellings', 'rpcSetLegacyBusiness', 'rpcLinkLegacySupplier', 'rpcGetReceiptEmails', 'rpcAddReceiptCanadianAmount', 'rpcSettleReceiptEmail'];
@@ -203,8 +205,9 @@ H.uiScripts().forEach(([label, js]) => {
       window: { open: (u, n, f) => { w.opened.push([u, n, f]); return null; } },
     };
     const names = Object.keys(deps);
-    const consts = ['RECEIPT_ACCEPT', 'RECEIPT_MB', 'RECEIPT_ARCHIVE_NOTICE', 'RECEIPT_PRINT_WORDS', 'RECEIPT_EMAIL_WORDS', 'receiptState_', 'BUSINESS_SIGN_KINDS', 'RECEIPT_KINDS', 'RECEIPT_DOC_KINDS', 'RECEIPT_CHARGE_KINDS', 'legacyState_', 'LEGACY_VIEWS'].map(n => new RegExp('  const ' + n + ' [^\\n]*').exec(js)[0]).join('\n');
-    w.fns = new Function(...names, consts + '\n' + H.fnSource(js, 'esc') + '\n' + H.fnSource(js, 'money') + '\n' + own + '; return { receiptState_, legacyState_, ' + SCREEN.join(', ') + ' };')(...names.map(n => deps[n]));
+    const consts = ['RECEIPT_ACCEPT', 'RECEIPT_MB', 'RECEIPT_ARCHIVE_NOTICE', 'RECEIPT_PRINT_WORDS', 'RECEIPT_EMAIL_WORDS', 'receiptState_', 'BUSINESS_SIGN_KINDS', 'RECEIPT_KINDS', 'RECEIPT_DOC_KINDS', 'RECEIPT_CHARGE_KINDS', 'legacyState_', 'LEGACY_VIEWS', 'RECEIPT_REQUIRED_WORDS'].map(n => new RegExp('  const ' + n + ' [^\\n]*').exec(js)[0]).join('\n');
+    // Card S6: the page's own plain-words functions (rpcCodeOf_, plainRpcMessage_), as the screens call them.
+    w.fns = new Function(...names, consts + '\n' + H.fnSource(js, 'esc') + '\n' + H.fnSource(js, 'money') + '\n' + H.fnSource(js, 'rpcCodeOf_') + '\n' + H.fnSource(js, 'plainRpcMessage_') + '\n' + own + '; return { receiptState_, legacyState_, ' + SCREEN.join(', ') + ' };')(...names.map(n => deps[n]));
     return w;
   }
   const tick = () => new Promise(r => setTimeout(r, 0));
@@ -541,6 +544,7 @@ H.uiScripts().forEach(([label, js]) => {
     m.els.rdPaidHow.value = 'cash';
     m.els.rdCard.value = '4821'; // ignored: not a card payment
     m.els.rdBuyerCard.value = '4821';
+    m.els.rdKind.value = 'supplies'; // card S6: what confirming needs is asked for here (see "by hand: refused early")
     m.els.rdAddLine.onclick();
     m.els.rdLineDesc0.value = 'Fictional <b>milk</b>';
     m.els.rdLineTaxed0.value = 'no';
@@ -551,7 +555,7 @@ H.uiScripts().forEach(([label, js]) => {
     await m.els.rdSave.onclick();
     const sent = (m.calls.find(c => c[0] === 'rpcEnterReceiptDraft') || [])[1];
     t.eq(label + ': by hand: exactly the fields typed are sent; the rest is left out (not 0, not "")', sent, [TOKEN, {
-      original_id: ALL.items[0].id, supplier: { name: 'Fictional Grocer' }, date: '2026-11-26', paid: { how: 'cash' }, amounts: { hst: '0', total: '12.00' }, buyer: { card_last4: '4821' },
+      original_id: ALL.items[0].id, supplier: { name: 'Fictional Grocer' }, date: '2026-11-26', paid: { how: 'cash' }, amounts: { hst: '0', total: '12.00' }, kind: 'supplies', buyer: { card_last4: '4821' },
       lines: [{ description: 'Fictional <b>milk</b>', taxed: false }, { unit_price: '1.459', total: '3.50' }],
     }]);
     t.eq(label + ': by hand: then straight into the review of that original (card P5-05b)', m.calls.filter(c => c[0] === 'rpcGetReceiptReview').map(c => c[1]), [[TOKEN, { id: ALL.items[0].id }]]);
@@ -1069,6 +1073,8 @@ H.uiScripts().forEach(([label, js]) => {
     const a = mk();
     a.fns.openReceiptDraftEntry_(ALL.items[0]);
     a.els.rdTotal.value = '12.00';
+    a.els.rdDate.value = '2026-11-26'; // card S6: the date and the kind are asked for on the by-hand sheet
+    a.els.rdKind.value = 'supplies';
     await a.els.rdSave.onclick();
     const url = shown(a);
     t.ok(P + 'by hand, then the review: the original is shown from a live blob URL', live(a, url));
@@ -1391,6 +1397,162 @@ H.uiScripts().forEach(([label, js]) => {
       t.ok(label + ': archive: nothing in it measures time (no Date.now, no new Date() with no argument)', !/Date\.now\(|new Date\(\)/.test(own));
     }
   })());
+
+  // ── Card S6: filing by hand takes fewer steps and reads in plain words ──
+  pending.push((async () => {
+    const S = label + ': S6: ';
+    const OID = 'ro' + 'd'.repeat(24);
+    const SP = 'sp' + '3'.repeat(20);
+    const ID_RE = /\b(?:ro[0-9a-f]{24}|pr[0-9a-f]{24}|sp[0-9a-f]{20}|sn[0-9a-f]{20}|ak[0-9a-f]{16}|S_\d{3})\b/;
+    const textOf = html => String(html).replace(/<[^>]*>/g, ' ');
+
+    // The by-hand sheet: seven fields in view, the rest folded under "More details"; nothing gone, nothing sent differently.
+    {
+      const m = world({ role: 'manager', answers: { rpcEnterReceiptDraft: { draft: { needsAttention: false } }, rpcGetReceiptReview: null } });
+      m.fns.openReceiptDraftEntry_(item({}));
+      const body = m.sheets[m.sheets.length - 1].bodyHTML;
+      const fieldIds = h => (String(h).match(/<(?:input|select)\b[^>]*\bid="([^"]+)"/g) || []).map(x => /id="([^"]+)"/.exec(x)[1]);
+      const at = body.indexOf('<details id="rdMore"');
+      const inView = fieldIds(body.slice(0, at));
+      const folded = fieldIds(body.slice(at));
+      t.eq(S + 'by hand: the fields in view, first', inView, ['rdSupplier', 'rdDate', 'rdTotal', 'rdHst', 'rdTaxIncluded', 'rdDocKind', 'rdKind']);
+      t.eq(S + 'by hand: 23 fields before, 23 now: none removed (7 in view, 16 under More details)', [inView.length + folded.length, folded.length], [23, 16]);
+      t.ok(S + 'by hand: More details is folded when the sheet opens empty', /<details id="rdMore"[^>]*>/.test(body) && !/<details id="rdMore"[^>]*\bopen\b/.test(body) && /<summary[^>]*>More details<\/summary>/.test(body));
+      t.ok(S + 'by hand: the date and the kind are marked required where they are asked', (body.match(/data-required="1"/g) || []).length === 2 && /Required to confirm \(not for a statement\)/.test(body));
+      // Saved empty: refused at the two fields, nothing sent.
+      m.els.rdTotal.value = '12.00';
+      await m.els.rdSave.onclick();
+      t.eq(S + 'by hand: refused early, at the fields, nothing sent', [m.els.rdDateErr.textContent, m.els.rdKindErr.textContent, m.calls.filter(c => c[0] === 'rpcEnterReceiptDraft').length],
+        ['The receipt date: as printed, YYYY-MM-DD.', 'Choose the kind of purchase (not needed for a statement).', 0]);
+      // A statement needs no kind.
+      m.els.rdDate.value = '2026-11-30';
+      m.els.rdDocKind.value = 'statement';
+      await m.els.rdSave.onclick();
+      const sent = (m.calls.find(c => c[0] === 'rpcEnterReceiptDraft') || [])[1];
+      t.eq(S + 'by hand: a statement is sent with no kind; the marks are cleared', [sent && sent[1], m.els.rdKindErr.textContent], [{ original_id: 'ro' + 'a'.repeat(24), date: '2026-11-30', amounts: { total: '12.00' }, document_kind: 'statement' }, '']);
+      t.ok(S + 'by hand: the tax-inside choice reads as the receipt does', /Yes: the total includes the HST \(printed or not\)/.test(body) && !/none printed/.test(body));
+    }
+
+    // The review: pre-chosen when it can be, marked until touched; saved before Confirm; required marks; opened at its top.
+    const RD = (over) => Object.assign({
+      id: 'pr' + '5'.repeat(24), originalId: OID, status: 'draft', readBy: { kind: 'person', name: 'Priya Nair' }, readAt: '2026-12-06T15:05:00.000Z',
+      supplier: { id: null, name: 'Fictional Grocer', hstNumber: null, onList: false, listedName: null }, invoiceNumber: null, date: '2026-12-01', dateAsRead: '2026-12-01', paid: null,
+      amounts: { subtotal: null, hst: null, otherTotal: null, other: [], total: '11.30', totalCad: null }, document: { kind: null, currency: null, taxIncluded: null }, kind: null,
+      buyer: { name: null, hstNumber: null, accountNumber: null, cardLast4: null }, suggestedBusiness: null,
+      business: { key: null, decidedBy: ['not_known'], why: 'not known: nothing printed matched', signs: [], personSaid: null, agreesWithPerson: null, signsSaid: null },
+      lines: [], needsAttention: true, failed: 1, checks: [{ check: 'business', passed: false, words: 'Business not known: nothing printed matched a sign of either business.' }], whereRead: null, note: null, supersedes: null, redoOf: null, hstRatePercent: '13',
+    }, over || {});
+    const RVX = (over) => Object.assign({
+      original: { id: OID, status: 'drafted', business: null, contentType: 'image/jpeg', fileName: 'IMG_0101.JPG', addedBy: 'Priya Nair', addedAt: '2026-12-06T15:00:00.000Z' },
+      draft: RD(), first: RD(), changes: null, readings: [], supplierCandidates: [], signOffers: { business: null, offers: [], warnings: [], known: [] }, spelling: null,
+      confirm: { allowed: false, why: [], missing: ['the kind of purchase', 'the business', 'the supplier'], checks: [], failed: [], reasonNeeded: false, adminOnly: false, fileNotCounted: false, counts: { words: 'Counts as $11.30 on the books of the business not chosen yet.' } },
+      canEdit: true, canLearnSigns: false, onBooks: null, businessNames: { cstore: 'Fictional Corner Mart', vape: 'Fictional Vape Co' },
+      preChosen: { supplier: { id: SP, displayName: 'Fictional Grocer' }, business: { key: 'cstore', why: 'Priya Nair, who added it, works for Fictional Corner Mart only' } },
+    }, over || {});
+    {
+      const saved = RVX({ draft: RD({ kind: null, supplier: { id: SP, name: 'Fictional Grocer', hstNumber: null, onList: true, listedName: 'Fictional Grocer' }, business: { key: 'cstore', decidedBy: ['person'], why: 'chosen by a person', signs: [], personSaid: null, agreesWithPerson: null, signsSaid: { business: null, decidedBy: ['not_known'] } } }), preChosen: { supplier: null, business: null } });
+      saved.confirm = Object.assign({}, saved.confirm, { missing: ['the kind of purchase'] });
+      const f = world({ role: 'admin', answers: { rpcGetReceiptReview: RVX(), rpcSaveReceiptCorrection: { replaced: null, review: saved }, rpcGetReceiptInbox: ALL } });
+      f.els.sheetBody.scrollTop = 640;
+      await f.fns.openReceiptReview_(item({ id: OID, status: 'drafted' }));
+      await tick();
+      const body = f.sheets[f.sheets.length - 1].bodyHTML;
+      t.eq(S + 'review: opened at its top, "Needs attention" in view', f.els.sheetBody.scrollTop, 0);
+      t.ok(S + 'review: the supplier whose name matches exactly is selected, not "Not chosen yet"', new RegExp('<option value="' + SP + '" selected>Fictional Grocer</option>').test(body) && !/<option value="" selected>Not chosen yet/.test(body));
+      t.ok(S + 'review: the business is pre-chosen, with why', /<option value="cstore" selected>/.test(body) && /works for Fictional Corner Mart only/.test(body));
+      t.eq(S + 'review: each pre-choice is marked "Chosen for you: check it"', (body.match(/data-prechosen="(supplier|business)"[^>]*>Chosen for you: check it</g) || []).length, 2);
+      t.eq(S + 'review: the supplier, the date, the kind and the business are marked required', (body.match(/data-required="1"/g) || []).length, 4);
+      // Untouched, Confirm saves first (the pre-choices are the person's once saved), then says what is missing at its field.
+      f.els.rvSupplierPick.value = SP;
+      f.els.rvBusiness.value = 'cstore';
+      f.els.rdTotal.value = '11.30';
+      f.els.rdDate.value = '2026-12-01';
+      f.els.rdSupplier.value = 'Fictional Grocer';
+      await f.els.rvConfirm.onclick();
+      await tick();
+      const sentSave = (f.calls.find(c => c[0] === 'rpcSaveReceiptCorrection') || [])[1];
+      t.eq(S + 'review: Confirm saves the untouched pre-choices first', sentSave && [sentSave[1].business, sentSave[1].supplier_id], ['cstore', SP]);
+      const after = f.sheets[f.sheets.length - 1];
+      t.ok(S + 'review: what is missing is said at its field, and the confirm sheet is not opened', after.title.indexOf('Review') === 0 && /Needed to confirm: the kind of purchase\./.test(after.bodyHTML) && !f.sheets.some(x => x.title === 'Confirm onto the books'));
+      t.ok(S + 'review: once saved, nothing is marked as chosen for you', !/data-prechosen=/.test(after.bodyHTML));
+      t.ok(S + 'review: no id in what a person reads', !ID_RE.test(textOf(body)) && !ID_RE.test(textOf(after.bodyHTML)));
+    }
+
+    // A statement: filed, not counted, in one step.
+    {
+      const st = RVX({ draft: RD({ document: { kind: 'statement', currency: null, taxIncluded: null }, supplier: { id: SP, name: 'Fictional Grocer', hstNumber: null, onList: true, listedName: 'Fictional Grocer' }, business: { key: 'cstore', decidedBy: ['person'], why: 'chosen by a person', signs: [], personSaid: null, agreesWithPerson: null, signsSaid: { business: null, decidedBy: ['not_known'] } } }), preChosen: { supplier: null, business: null } });
+      st.confirm = { allowed: true, why: [], missing: [], checks: [], failed: [{ check: 'statement', passed: false, words: 'A statement is a summary: the invoices on it should be on the books themselves, so this is kept on file and not counted.' }], reasonNeeded: false, adminOnly: false, fileNotCounted: true, counts: { words: 'Kept on file, not counted: a statement.' } };
+      const f = world({ role: 'manager', answers: { rpcGetReceiptReview: st, rpcConfirmReceipt: { message: 'Filed with Fictional Corner Mart\'s receipts, not counted: a statement.', next: null }, rpcGetReceiptInbox: ALL } });
+      await f.fns.openReceiptReview_(item({ id: OID, status: 'drafted' }));
+      await tick();
+      const sh = f.sheets[f.sheets.length - 1];
+      t.ok(S + 'statement: the review offers "File, not counted"; the kind is not asked for', />File, not counted</.test(sh.actionsHTML) && /Not needed for a statement/.test(sh.bodyHTML) && (sh.bodyHTML.match(/data-required="1"/g) || []).length === 3);
+      await f.els.rvConfirm.onclick();
+      await tick();
+      const sent = (f.calls.find(c => c[0] === 'rpcConfirmReceipt') || [])[1];
+      t.eq(S + 'statement: one step: confirmed with nothing to learn and no reason', sent, [TOKEN, { originalId: OID, draftId: 'pr' + '5'.repeat(24), learnSigns: [], rememberSpelling: false }]);
+      const all = f.sheets.map(x => x.title + ' ' + x.bodyHTML + ' ' + x.actionsHTML).join(' ');
+      t.ok(S + 'statement: never "This goes on the books of", no failed-checks list, no reason asked', !/This goes on the books of|Failed checks|Why it is right to confirm it anyway/.test(all) && f.sheets[f.sheets.length - 1].title === 'Filed, not counted');
+      // Reached through the confirm sheet's own door, it still files in one step.
+      const g = world({ role: 'manager', answers: { rpcConfirmReceipt: { message: 'Filed.', next: null }, rpcGetReceiptInbox: ALL } });
+      g.fns.openReceiptConfirmSheet_({ it: item({ id: OID }), rv: st, url: null, open: true });
+      await tick();
+      t.ok(S + 'statement: the confirm sheet never draws "This goes on the books of" for one', !g.sheets.some(x => /This goes on the books of/.test(x.bodyHTML)) && g.calls.some(c => c[0] === 'rpcConfirmReceipt'));
+    }
+
+    // Plain words: the changes at review, the confirm sheet's label, the Businesses label.
+    {
+      const m = world({ role: 'manager', answers: {} });
+      const ch = { comparedWith: 'pr' + '1'.repeat(24), fields: [{ field: 'amounts.total', before: '11.40', after: '11.30' }, { field: 'kind', before: null, after: 'supplies' }, { field: 'business', before: null, after: 'cstore' }, { field: 'supplier', before: null, after: 'Fictional Grocer' }], lines: { added: 0, removed: 0, changed: 0 }, count: 1 };
+      const h = m.fns.receiptChangesHTML_(ch);
+      t.ok(S + 'changes: the count is what was corrected; the choices are listed apart, by name', /What was changed at review \(1 corrected, compared with the first reading\)/.test(h) && /Total: 11\.40 → 11\.30/.test(h) && /Chosen at review: Kind supplies; Business cstore; Supplier on the list Fictional Grocer/.test(h) && !ID_RE.test(textOf(h)));
+      const none = m.fns.receiptChangesHTML_({ comparedWith: 'x', fields: [{ field: 'business', before: null, after: 'vape' }], lines: { added: 0, removed: 0, changed: 0 }, count: 0 });
+      t.ok(S + 'changes: a choice alone is "nothing corrected"', /\(0 corrected/.test(none) && /Nothing corrected: confirmed as first read\./.test(none) && /Chosen at review: Business vape/.test(none));
+      const conf = RVX({ draft: RD({ business: { key: 'cstore', decidedBy: ['person'], why: 'chosen', signs: [], personSaid: null, agreesWithPerson: null, signsSaid: null }, buyer: { name: 'Fictional Corner Mart', hstNumber: null, accountNumber: null, cardLast4: null } }) });
+      conf.confirm = { allowed: true, why: [], missing: [], checks: [], failed: [], reasonNeeded: false, adminOnly: false, fileNotCounted: false, counts: { words: 'Counts as $11.30 on the books of Fictional Corner Mart.' } };
+      conf.signOffers = { business: 'cstore', offers: [{ id: 'name:fictionalcornermart', kind: 'name', value: 'Fictional Corner Mart', supplier: null, words: 'Remember the name "Fictional Corner Mart" as an identifying detail of cstore', ticked: false }], warnings: [], known: [] };
+      m.fns.openReceiptConfirmSheet_({ it: item({ id: OID }), rv: conf, url: null, open: true });
+      const cs = m.sheets[m.sheets.length - 1].bodyHTML;
+      t.ok(S + 'confirm sheet: "Identifying details printed on it", not "Signs"', /Identifying details printed on it/.test(cs) && !/Signs printed on it/.test(cs) && !ID_RE.test(textOf(cs)));
+      const b = m.fns.businessCardHTML_({ key: 'cstore', displayName: 'Fictional Corner Mart', legalName: null, hstNumber: null, notes: null, signs: [] }, false);
+      t.ok(S + 'Businesses: the same plain label', /Identifying details: what on a receipt shows it is cstore's/.test(b) && !/Signs on a receipt/.test(b));
+      const dup = m.fns.receiptFailedHTML_([{ check: 'duplicate', passed: false, words: 'Duplicate: invoice FW-1 from Fictional Wholesale is already on file (on the books of cstore: Fictional Wholesale, 2026-11-30, $113.00).', ref: 'pr' + '9'.repeat(24) }]);
+      t.ok(S + 'the duplicate sentence as drawn: supplier, date and total; no id', /Fictional Wholesale, 2026-11-30, \$113\.00/.test(dup) && !ID_RE.test(textOf(dup)));
+    }
+
+    // The receipts fetch paths: plain words, never a raw code or status text; an ended session handled as everywhere else.
+    {
+      const plain = s => !/\b[A-Z]{2,}(?:_[A-Z]+)+\b|\bFORBIDDEN\b|\bHTTP\b|\b[45]\d\d\b|Internal Server Error|Failed to fetch|TypeError/.test(s);
+      const answer = (status, body) => () => ({ ok: status < 300, status, json: async () => { if (body === null) throw new Error('not JSON'); return body; }, blob: async () => ({ type: 'image/jpeg' }) });
+      const up = async (fetchFn) => { const w2 = world({ role: 'employee', answers: { rpcGetReceiptInbox: OWN }, fetch: fetchFn }); return { w2, out: await w2.fns.sendReceiptOriginal_({ name: 'a.jpg', type: 'image/jpeg', size: 10 }, { source: 'photo' }) }; };
+      const cases = [
+        ['an ended session (401)', answer(401, { ok: false, error: { message: 'NOT_LOGGED_IN' } }), 'Your session has ended. Please sign in again.'],
+        ['a server fault (500)', answer(500, { ok: false, error: { message: 'SERVER_ERROR', id: 'e1' } }), 'The receipt could not be sent. The server hit a problem. Try again.'],
+        ['a page not allowed (403)', answer(403, { ok: false, error: { message: 'FORBIDDEN: this address takes uploads from the app\'s own page only.' } }), 'You are not allowed to do that.'],
+        ['a gateway page that is not JSON (502)', answer(502, null), 'The receipt could not be sent. The server hit a problem. Try again.'],
+        ['too large (413): the server\'s size words', answer(413, { ok: false, error: { message: 'This file is more than the 10 MB the app keeps.' } }), 'This file is more than the 10 MB the app keeps.'],
+        ['a bare status with no words (400)', answer(400, null), 'The receipt could not be sent. Try again.'],
+        ['the connection reset before an answer', () => { throw new TypeError('Failed to fetch'); }, 'The receipt could not be sent: the connection was lost before the server answered. Try again; if it fails again, the file may be larger than the 10 MB the app keeps.'],
+      ];
+      for (const [name, fn, words] of cases) {
+        const { w2, out } = await up(fn);
+        t.eq(S + 'upload, ' + name, [out.ok, out.message], [false, words]);
+        t.ok(S + 'upload, ' + name + ': no code or status text', plain(out.message));
+        if (/401/.test(name)) t.ok(S + 'upload, an ended session: sent to sign in as everywhere else', out.ended === true && w2.toasts.indexOf('error:NOT_LOGGED_IN') !== -1);
+      }
+      for (const [name, fn, words] of [
+        ['a server fault', answer(500, { ok: false, error: { message: 'SERVER_ERROR' } }), 'This original could not be shown. The server hit a problem. Try again.'],
+        ['not found', answer(404, { ok: false, error: { message: 'No such receipt original.' } }), 'No such receipt original.'],
+        ['an ended session', answer(401, { ok: false, error: { message: 'NOT_LOGGED_IN' } }), 'Your session has ended. Please sign in again.'],
+        ['no connection', () => { throw new TypeError('Failed to fetch'); }, 'This original could not be shown: could not reach the server. Try again.'],
+      ]) {
+        const w3 = world({ role: 'manager', answers: {}, fetch: fn });
+        let msg = null;
+        try { await w3.fns.fetchReceiptOriginal_(OID); } catch (e) { msg = e.message; }
+        t.eq(S + 'view, ' + name, msg, words);
+      }
+    }
+  })());
 });
 
 
@@ -1454,8 +1616,9 @@ pending.push(...H.uiScripts().map(([label, js]) => ({ label, js })).map(async ({
       URL: { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} }, IntersectionObserver: undefined, window: { open: () => null },
     };
     const names = Object.keys(deps);
-    const consts = ['RECEIPT_ACCEPT', 'RECEIPT_MB', 'RECEIPT_ARCHIVE_NOTICE', 'RECEIPT_PRINT_WORDS', 'RECEIPT_EMAIL_WORDS', 'receiptState_', 'BUSINESS_SIGN_KINDS', 'RECEIPT_KINDS', 'RECEIPT_DOC_KINDS', 'RECEIPT_CHARGE_KINDS', 'legacyState_', 'LEGACY_VIEWS'].map(n => new RegExp('  const ' + n + ' [^\\n]*').exec(js)[0]).join('\n');
-    w.fns = new Function(...names, consts + '\n' + H.fnSource(js, 'esc') + '\n' + H.fnSource(js, 'money') + '\n' + own + '; return { legacyState_, ' + SCREEN.join(', ') + ' };')(...names.map(n => deps[n]));
+    const consts = ['RECEIPT_ACCEPT', 'RECEIPT_MB', 'RECEIPT_ARCHIVE_NOTICE', 'RECEIPT_PRINT_WORDS', 'RECEIPT_EMAIL_WORDS', 'receiptState_', 'BUSINESS_SIGN_KINDS', 'RECEIPT_KINDS', 'RECEIPT_DOC_KINDS', 'RECEIPT_CHARGE_KINDS', 'legacyState_', 'LEGACY_VIEWS', 'RECEIPT_REQUIRED_WORDS'].map(n => new RegExp('  const ' + n + ' [^\\n]*').exec(js)[0]).join('\n');
+    // Card S6: the page's own plain-words functions (rpcCodeOf_, plainRpcMessage_), as the screens call them.
+    w.fns = new Function(...names, consts + '\n' + H.fnSource(js, 'esc') + '\n' + H.fnSource(js, 'money') + '\n' + H.fnSource(js, 'rpcCodeOf_') + '\n' + H.fnSource(js, 'plainRpcMessage_') + '\n' + own + '; return { legacyState_, ' + SCREEN.join(', ') + ' };')(...names.map(n => deps[n]));
     return w;
   }
   const settle = () => new Promise(r => setTimeout(r, 0));
@@ -1564,7 +1727,9 @@ pending.push(...H.uiScripts().map(([label, js]) => ({ label, js })).map(async ({
     await settle();
     await settle();
     const h = w.els.rcptOld.innerHTML;
-    t.ok(label + ': nothing imported: one line that says so and names the guide, no table', /Nothing has been imported from the old list yet/.test(h) && /import-the-old-purchase-list\.md/.test(h) && !/data-legacy/.test(h));
+    // Card S6 (receipts finding 7): what the list is and what to do in the app; never a file of the repository.
+    t.ok(label + ': nothing imported: one line that says what the list is and what to do in the app, no table', /Empty for now\. This list will show the purchases written in the old spreadsheet/.test(h) && /Add a receipt/.test(h) && !/data-legacy/.test(h));
+    t.ok(label + ': nothing imported: no file of the repository is named', !/\.md\b|docs\/|guides?\//i.test(h));
     w.els['view-receipts'].querySelectorAll('[data-old-list]')[0].onclick();
     t.ok(label + ': pressing the button again closes it', w.els.rcptOld.innerHTML === '');
   }

@@ -89,6 +89,7 @@ Server code is `src/*.gs` (one module object per file, one global scope); the UI
 - [0039. The app's database role may update only the columns the app's code updates](docs/adr/0039-the-app-role-may-update-only-the-columns-it-updates.md)
 - [0040. A tap is answered by the page before the server, and the Worker runs next to its database](docs/adr/0040-a-tap-is-answered-by-the-page-before-the-server.md)
 - [0041. Reconcile reports each cashier, by the close's own thresholds](docs/adr/0041-reconcile-reports-each-cashier-and-uses-the-closes-thresholds.md)
+- [0042. An assistant's key sees what its person sees](docs/adr/0042-an-assistants-key-sees-what-its-person-sees.md)
 
 ## Guides
 

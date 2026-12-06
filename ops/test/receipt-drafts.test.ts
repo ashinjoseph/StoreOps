@@ -466,7 +466,9 @@ describe("duplicates, across both businesses", () => {
     const first = await original();
     const a = await propose({ original_id: first, supplier: { name: "Fictional Grocer" }, invoice_number: "INV-77", amounts: { total: "10.00" }, buyer: { card_last4: "7700" } }, PERSON());
     const r = await propose({ original_id: await original(), supplier: { name: "FICTIONAL GROCER" }, invoice_number: "inv 77", amounts: { total: "11.00" }, buyer: { card_last4: "4821" } }, PERSON());
-    expect(check(r, "duplicate")).toEqual({ check: "duplicate", passed: false, words: `Duplicate: invoice inv 77 from FICTIONAL GROCER is already on file (draft ${a.draft.id}, vape, receipt original ${first}).` });
+    // Card S6: the sentence names the supplier, the date and the total; the id only as the reference.
+    expect(check(r, "duplicate")).toEqual({ check: "duplicate", passed: false, words: "Duplicate: invoice inv 77 from FICTIONAL GROCER is already on file (waiting for review: Fictional Grocer, no date, $10.00).", ref: a.draft.id });
+    void first;
     // A different supplier with the same number is not.
     const other = await propose({ original_id: await original(), supplier: { name: "Fictional Hardware" }, invoice_number: "INV-77", amounts: { total: "10.00" } }, PERSON());
     expect(check(other, "duplicate").passed).toBe(true);
@@ -476,7 +478,8 @@ describe("duplicates, across both businesses", () => {
     const first = await original();
     const a = await propose({ original_id: first, supplier: { name: "Fictional Grocer" }, date: "2026-11-20", amounts: { total: "56.60" } }, PERSON());
     const r = await propose({ original_id: await original(), supplier: { name: "Fictional Grocer" }, date: "2026-11-20", amounts: { total: 56.6 } }, PERSON());
-    expect(check(r, "duplicate")).toEqual({ check: "duplicate", passed: false, words: `Possible duplicate: Fictional Grocer, 2026-11-20, $56.60 is already on file with no invoice number to tell them apart (draft ${a.draft.id}, business not known, receipt original ${first}).` });
+    expect(check(r, "duplicate")).toEqual({ check: "duplicate", passed: false, words: "Possible duplicate: Fictional Grocer, 2026-11-20, $56.60 is already on file with no invoice number to tell them apart (waiting for review: Fictional Grocer, 2026-11-20, $56.60).", ref: a.draft.id });
+    void first;
     // A cent different, another day, or two different invoice numbers: not.
     expect(check(await propose({ original_id: await original(), supplier: { name: "Fictional Grocer" }, date: "2026-11-20", amounts: { total: "56.61" } }, PERSON()), "duplicate").passed).toBe(true);
     expect(check(await propose({ original_id: await original(), supplier: { name: "Fictional Grocer" }, date: "2026-11-21", amounts: { total: "56.60" } }, PERSON()), "duplicate").passed).toBe(true);
@@ -795,7 +798,8 @@ describe("receipt_propose through the SDK client", () => {
     const text = textOf(result);
     expect(text.split("\n")[0]).toMatch(/^Draft pr[0-9a-f]{24} kept for receipt original ro[0-9a-f]{24}: business vape \(decided by the name "Fictional Vapes Inc\."\); all checks passed\. Nothing counts until a person confirms it\.$/);
     const data = jsonOf(result) as any;
-    expect(Object.keys(data).sort()).toEqual(["business", "checks", "draft", "needs_attention", "replaced"]);
+    // Card S6: which failed checks to look at again, and which are for a person to settle.
+    expect(Object.keys(data).sort()).toEqual(["business", "checks", "draft", "for_a_person", "look_again", "needs_attention", "replaced"]);
     expect(Object.keys(data.draft).sort()).toEqual(["amounts", "buyer", "currency", "date", "date_as_read", "document_kind", "id", "invoice_number", "kind", "lines", "note", "original_id", "paid", "read_at", "read_by", "status", "suggested_business", "supersedes", "supplier", "tax_included", "where_read"]);
     expect(data.draft).toMatchObject({
       original_id: id,
@@ -841,7 +845,12 @@ describe("receipt_propose through the SDK client", () => {
     const client = await sdkClient(w, (await makeKey(w, { right: "propose" })).key);
     const r = await client.callTool({ name: "receipt_propose", arguments: { original_id: id, amounts: { subtotal: "50.00", hst: "6.50", total: "56.60" } } });
     const data = jsonOf(r) as any;
-    expect(textOf(r).split("\n")[0]).toMatch(/: business not known \(not known: nothing printed matched\); 2 of 7 checks failed: needs attention\. Nothing counts until a person confirms it\.$/);
+    // Card S6: the business is for a person to settle, never a failure to retry; the arithmetic is to look at again.
+    expect(textOf(r).split("\n")[0]).toMatch(
+      /: business not known \(not known: nothing printed matched\); 1 of 7 checks failed \(parts_add_up\): look again once; 1 for a person to settle \(business\), not to retry\. Nothing counts until a person confirms it\.$/,
+    );
+    expect([data.look_again, data.for_a_person]).toEqual([["parts_add_up"], ["business"]]);
+    expect(data.checks.find((c: any) => c.check === "business").result).toBe("for a person to settle");
     expect(data.checks.find((c: any) => c.check === "parts_add_up")).toEqual({ check: "parts_add_up", result: "failed", words: "Subtotal $50.00 + HST $6.50 = $56.50, but the total is $56.60 ($0.10 apart)." });
     expect(data.checks.find((c: any) => c.check === "date")).toEqual({ check: "date", result: "not checked", words: "No date on the receipt." });
     const again = jsonOf(await client.callTool({ name: "receipt_propose", arguments: { original_id: id, amounts: { subtotal: "50.00", hst: "6.60", total: "56.60" } } })) as any;

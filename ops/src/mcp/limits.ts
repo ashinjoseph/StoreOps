@@ -32,7 +32,11 @@ const FLOOD_LOCK = "7020251101";
 /** Refused PUTs to the receipt ticket route (card P5-12b): counted with refused sign-ins in the flood limit. */
 const TICKET_REASONS = ["bad_ticket", "ticket_used", "ticket_expired"] as const;
 
-export type Refusal = (typeof AUTH_REASONS)[number] | (typeof TICKET_REASONS)[number] | "no_right" | "rate_limited" | "unknown_tool" | "bad_input" | "failed";
+/**
+ * Card S6 (ADR-0042, migration 0025): not_for_role, a tool whose screen the key's person's role may not see in
+ * the app; not_yours, a receipt original the person may not see (answered exactly as one that does not exist).
+ */
+export type Refusal = (typeof AUTH_REASONS)[number] | (typeof TICKET_REASONS)[number] | "no_right" | "not_for_role" | "not_yours" | "rate_limited" | "unknown_tool" | "bad_input" | "failed";
 
 export interface CallRecord {
   keyId: string | null;
