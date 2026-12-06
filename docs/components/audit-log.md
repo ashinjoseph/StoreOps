@@ -35,6 +35,34 @@ assistant keys, a skipped Monday run). Until this screen, nobody could read them
 a row each time it was read would be read by the next reader, and the page
 would grow under the person looking at it.
 
+### Changes to people, as the database recorded them (card R9)
+
+Above the filters, the screen also shows the database's own record of changes
+to people (`ops.staff_change_log`, written by a trigger whoever makes the
+change; see [staff admin](staff-admin.md) and
+[ADR-0039](../adr/0039-the-app-role-may-update-only-the-columns-it-updates.md#changed-dec-6-the-owner-the-database-records-staff-changes)):
+
+- **A warning line**, only when there is something to warn about: *"1 change
+  to people's role, pay, PIN or on/off switch was made outside the app in the
+  last 90 days."* with **See them**. "Outside the app" is a row where nobody
+  was named as acting: the app names the signed-in person (or a tool names
+  itself) on every staff change it makes, so such a row came from a database
+  login used by hand. The count is the server's, of the last 90 days by the
+  database's clock.
+- **Changes to people (role, pay, PIN, on/off, tills)**, folded under
+  **Show**: newest first, each row the time, who was changed and what in words
+  (*role employee → admin*, *switched off*, *pay rate $17.20/hr → $18.00/hr*,
+  *tills cstore, vape → vape*, *PIN changed*; a person added reads *added:
+  role employee; switched on; …*), then *by the app as Priya Nair*, *by the
+  tool pin:set*, or, in red and marked, *outside the app (database login
+  ops_app)*. **See them** shows only the outside ones, with **Show all**. The
+  newest 100 are shown.
+- No PIN hash is ever shown: the table holds none, only *that* it changed. A
+  rate is shown only to someone who may see pay (`viewerCanSeePay`; the call
+  is admin only, and an admin may).
+- If the record cannot be read, one sentence says so and the log is shown as
+  usual. Inside Apps Script nothing of this exists and the screen is as it was.
+
 ## How it works
 
 ```mermaid
@@ -187,6 +215,13 @@ two indexes worth adding (this card adds none) are `(action, seq desc)` and
 - **Every value on the page goes through `esc()`.**
 - **Blank is not zero** ([ADR-0004](../adr/0004-blank-is-not-zero.md)): a blank
   before or after is shown as *blank*.
+- **The warning counts only changes nobody was named for** (card R9): a change
+  the app or a tool made, however recent, never raises it. It is shown in the
+  Operations app only, and inside Apps Script the screen renders, and asks,
+  exactly as before.
+- **The change log is read, never written, by the app**: `rpcGetStaffChangeLog`
+  is admin only, reads with one count and one select, and the app's database
+  login cannot change, remove or add a row of it.
 
 ## Code map
 
@@ -196,6 +231,7 @@ two indexes worth adding (this card adds none) are `(action, seq desc)` and
 | RPC | `ops/src/rpc/handlers/audit-view.ts`: `rpcGetAuditLog`; listed in `ops/contracts/rpc-ops.json` |
 | UI | `src/Index.html`: `loadAuditLogTab`, `renderAuditTab`, `auditRowHTML_`, `auditSheetHTML_`, `auditDiff_`, `loadOlderAudit_`; the `audit` entry of `MORE_ITEMS` (`opsOnly`) |
 | What it reads | `ops/src/lib/audit.ts` (the writer, not changed), `ops.audit_log`, `ops.staff` (names) |
+| Changes to people (card R9) | `ops/src/modules/staff-change-log.ts`: `page`; `ops/src/rpc/handlers/audit-view.ts`: `rpcGetStaffChangeLog` (in `rpc-ops.json`, admin); the table and trigger: `ops/migrations/0023_staff_change_log.sql`; the page: `staffChangesHTML_`, `staffChangeWords_`, `staffChangeBy_`, `loadStaffChanges_`, `wireStaffChanges_` |
 
 ## Tests
 
@@ -203,9 +239,15 @@ two indexes worth adding (this card adds none) are `(action, seq desc)` and
 |---|---|
 | `ops/test/audit-view.test.ts` | who may call (admin; manager, payroll admin, employee, no token refused through the real router; a planted role changes nothing; the handler's own check), paging (150 rows in three pages, none twice or missed, rows arriving between page reads do not shift the next page, `seq` order when times are equal), each filter alone and combined (both clock-change days), every refusal with a message and no SQL text, hostile `action` values never run and text filters matched literally, every value a parameter, the masking tables (phones in many spellings masked; ids, amounts, dates, business numbers, hashes not touched; a realistic payload of every kind of action unchanged; planted `pinHash`, `token`, `apiKey` hidden at any depth), the stored rows unchanged by any read, the module's source having no write, the story of a till corrected twice and a rate changed, `actions` and `actors` |
 | `tests/suites/ui-audit-log.js` | the entry is `opsOnly` and admin only; hostile text is escaped in the list, the sheet and the filters; changed keys are marked, a missing key is a dash and a blank is *blank*; Older uses `nextBefore`; the Commissions line; the built page carries the screen and Apps Script hides it |
+| `ops/test/staff-change-log.test.ts` (card R9) | `rpcGetStaffChangeLog`: the warning count is only the rows with nobody named of the last 90 days (an app change and a 100-day-old one do not count); rows newest first with who, what and by whom; `outsideOnly`, `limit`, `before`; a manager and an employee refused by the router; a rate hidden from someone who may not see pay |
+| `tests/suites/ui-staff-change-log.js` (card R9) | the warning's words (one, many, none), **See them** asking for the outside ones only, every row's words, escaping, a failed record not taking the log with it; inside Apps Script the screen byte-identical to a frozen copy, with the same one call |
 
 ## History
 
 - **Nov 2026 (card P4-13):** the Audit log screen and `rpcGetAuditLog`: an
   admin can read the log in the Operations app. A new call and screen only the
   Operations app has ([ADR-0023](../adr/0023-the-operations-app-has-rpcs-and-screens-of-its-own.md)).
+- **Dec 6, 2026 (card R9):** the screen warns an admin about changes to
+  people's role, pay, PIN or on/off switch made outside the app, and lists the
+  database's own record of every such change (`rpcGetStaffChangeLog`,
+  migration 0023).

@@ -274,6 +274,38 @@ async function continueIdentities(db: Db, table: string, columns: readonly Colum
   }
 }
 
+/** How each trigger is enabled again: pg_trigger.tgenabled O (origin), A (always), R (replica); D stays off. */
+const ENABLE: Readonly<Record<string, string>> = { O: "enable trigger", A: "enable always trigger", R: "enable replica trigger" };
+
+/**
+ * Turn off every trigger of schema ops that is not a constraint's own (card R9: the staff change log's), and
+ * return how to turn each back on exactly as it was. Owner-only (ALTER TABLE), inside the restore's one
+ * transaction: a failed restore rolls this back with everything else.
+ */
+async function quietTriggers(db: Db): Promise<{ restore(): Promise<void> }> {
+  const rows = await db.query<{ table_name: string; trigger_name: string; state: string }>(
+    `select c.relname as table_name, t.tgname as trigger_name, t.tgenabled::text as state
+       from pg_catalog.pg_trigger t
+       join pg_catalog.pg_class c on c.oid = t.tgrelid
+       join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'ops' and not t.tgisinternal and t.tgenabled <> 'D'
+      order by c.relname, t.tgname`,
+  );
+  for (const r of rows) await db.query(`alter table ops.${quoteIdent(r.table_name)} disable trigger ${quoteIdent(r.trigger_name)}`);
+  return {
+    async restore() {
+      // ALTER TABLE refuses while the deferred foreign-key checks of the load are pending (55006): run them now.
+      // They are the checks the commit would run; a failure here is the same failure, earlier.
+      if (rows.length > 0) await db.query("set constraints all immediate");
+      for (const r of rows) {
+        const how = ENABLE[r.state];
+        if (how === undefined) throw new BackupError(`a trigger of ${r.table_name} is in a state this tool does not know`);
+        await db.query(`alter table ops.${quoteIdent(r.table_name)} ${how} ${quoteIdent(r.trigger_name)}`);
+      }
+    },
+  };
+}
+
 async function checkTable(db: Db, folder: FolderCheck, table: ManifestTable, target: TableInfo, columns: readonly ColumnInfo[]): Promise<TableCheck> {
   const read = { ...target, orderBy: table.orderBy };
   const parts: Part[] = [];
@@ -336,6 +368,10 @@ export async function restoreNightly(opts: RestoreOptions): Promise<RestoreRepor
         if (unknown.length > 0) out(`note: the database has tables the copy does not know (${unknown.join(", ")}): its migrations are newer than the copy. They stay empty.`);
 
         await tx.query("set constraints all deferred");
+        // Card R9: the migrations' own triggers (the staff change log's) are off while the copy loads, in this
+        // transaction only, and back as they were before the check: the copy carries the change log as it was,
+        // and putting the copy's people back is not a change to them.
+        const triggers = await quietTriggers(tx);
         const order = loadOrder(manifest.tables.map((t) => byName.get(t.name) as TableInfo));
         const tableOf = new Map(manifest.tables.map((t) => [t.name, t]));
         for (const target of order) {
@@ -344,6 +380,7 @@ export async function restoreNightly(opts: RestoreOptions): Promise<RestoreRepor
           await loadTable(tx, opts.dir, folder, t, target, columns);
           await continueIdentities(tx, t.name, columns);
         }
+        await triggers.restore();
 
         const checks: TableCheck[] = [];
         for (const t of manifest.tables) {

@@ -1,0 +1,58 @@
+// Frozen before card R9 (commit c67cbcd): the Audit log screen exactly as it was.
+// Inside Apps Script the page must still render what these render (tests/suites/ui-staff-change-log.js).
+function renderAuditTab() {
+    const view = $('view-audit');
+    const rows = auditState.rows || [];
+    let html = moreBack();
+    html += '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">' +
+      '<div style="font-size:13px;font-weight:700">Audit log</div>' +
+      '<button class="payroll-btn payroll-btn-secondary" id="auditRefresh" style="flex:0 0 auto;padding:6px 10px;font-size:12px">↻ Refresh</button></div>' +
+      '<div style="font-size:11px;color:#6a6e79;margin-bottom:10px">Who did what, newest first. Times are Toronto time. Tap an entry to see what it changed. Reading this page is not itself recorded.</div>';
+    html += auditFiltersHTML_();
+    if (rows.length === 0) {
+      html += '<div class="empty" style="padding:20px"><div class="empty-icon">🗒️</div>Nothing recorded for these filters.</div>';
+    } else {
+      rows.forEach(function (r, i) { html += auditRowHTML_(r, i); });
+    }
+    if (auditState.nextBefore) {
+      html += '<button class="payroll-btn payroll-btn-secondary" id="auditOlder" style="width:100%;margin-top:10px">Older</button>';
+    } else if (rows.length > 0) {
+      html += '<div style="font-size:11px;color:#6a6e79;text-align:center;margin-top:10px">That is everything.</div>';
+    }
+    view.innerHTML = html;
+
+    const onFilter = function () {
+      auditState.filters = { actorId: $('auditActor').value, action: $('auditAction').value, day: $('auditDay').value };
+      loadAuditLogTab(true);
+    };
+    $('auditActor').onchange = onFilter;
+    $('auditAction').onchange = onFilter;
+    $('auditDay').onchange = onFilter;
+    $('auditRefresh').onclick = function () { haptic(); loadAuditLogTab(true); };
+    const older = $('auditOlder');
+    if (older) older.onclick = function () { haptic(); loadOlderAudit_(older); };
+    view.querySelectorAll('[data-audit-i]').forEach(function (el) {
+      el.onclick = function () {
+        const r = auditState.rows[Number(el.dataset.auditI)];
+        if (r) { haptic(); openAuditSheet_(r); }
+      };
+    });
+  }
+
+async function loadAuditLogTab(force) {
+    const view = $('view-audit');
+    const input = auditInput_(null);
+    if (force || !cacheFresh('rpcGetAuditLog', [state.token, input], TTL_LIVE)) {
+      view.innerHTML = '<div class="loading"><div class="spinner"></div>Loading the audit log…</div>';
+    }
+    try {
+      const data = await cachedCall('rpcGetAuditLog', [state.token, input], TTL_LIVE, { force });
+      auditState.rows = (data && data.rows) || [];
+      auditState.nextBefore = (data && data.nextBefore) || null;
+      auditState.actions = (data && data.actions) || [];
+      auditState.actors = (data && data.actors) || [];
+      renderAuditTab();
+    } catch (e) {
+      handleRpcError(e, view);
+    }
+  }

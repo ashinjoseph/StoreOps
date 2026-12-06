@@ -119,7 +119,8 @@ describe("it refuses, and leaves the database exactly as it was", () => {
   it("a database that is not empty", async () => {
     await owner(target, "insert into ops.staff (staff_id, name, active, role, companies_authorized) values ('S_X', 'Someone Else', true, 'employee', 'cstore')");
     const before = await dumpAll(target.ownerUrl);
-    await expect(restoreNightly({ dir: folder, databaseUrl: target.ownerUrl })).rejects.toThrow(/not empty \(staff hold rows\)/);
+    // Card R9: adding the person also wrote the database's change-log row, and that is a row too.
+    await expect(restoreNightly({ dir: folder, databaseUrl: target.ownerUrl })).rejects.toThrow(/not empty \(staff, staff_change_log hold rows\)/);
     expect(await dumpAll(target.ownerUrl)).toEqual(before);
   });
 
@@ -184,6 +185,22 @@ describe("what a good restore does", () => {
     a["audit_log"] = (a["audit_log"] ?? []).filter((r) => !r.includes('"action": "backup.'));
     for (const t of manifestIn(folder).tables) expect(b[t.name], t.name).toEqual(a[t.name]);
     await expect(restoreNightly({ dir: folder, databaseUrl: target.ownerUrl })).rejects.toThrow(/not empty/);
+  });
+
+  it("card R9: the staff change log comes back exactly as the copy held it, the restore adds no row of its own, and the trigger is on again (always) and records the next change", async () => {
+    expect(manifestIn(folder).tables.map((t) => t.name)).toContain("staff_change_log");
+    const before = await owner<{ n: number }>(src, "select count(*)::int as n from ops.staff_change_log");
+    expect(before[0]?.n).toBe(4); // two people added by the owner, two PINs set by the app role, all with no actor
+    expect((await restoreNightly({ dir: folder, databaseUrl: target.ownerUrl })).outcome).toBe("committed");
+    const log = (url: string) => dumpAll(url, ["staff_change_log"]);
+    expect(await log(target.ownerUrl)).toEqual(await log(src.ownerUrl));
+    expect(await owner(target, "select tgenabled::text as e from pg_trigger where tgname = 'staff_change_log'")).toEqual([{ e: "A" }]);
+    const c = await connect(target.appUrl);
+    await c.query("update ops.staff set role = 'admin' where staff_id = 'S_002'");
+    await c.close();
+    expect(await owner(target, "select change_id::int as id, staff_id, fields, actor, db_session_user from ops.staff_change_log where change_id > 4")).toEqual([
+      { id: 5, staff_id: "S_002", fields: ["role"], actor: null, db_session_user: "ops_app" },
+    ]);
   });
 
   it("a dry run does everything and keeps nothing", async () => {

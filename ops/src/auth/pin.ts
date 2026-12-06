@@ -11,6 +11,7 @@
 // from the stored value, so it can be raised wherever more is possible.
 //
 // Nothing here logs, throws or returns the PIN, the pepper or a hash in a message.
+import { actAs } from "../db/actor";
 import type { Db } from "../db/client";
 import * as audit from "../lib/audit";
 import { dropDevices } from "./devices";
@@ -117,12 +118,16 @@ export async function verifyPin(pin: string, stored: string, pepper: string): Pr
  * Set a person's PIN: 4 to 8 digits (after trimming), stored only as a hash,
  * and an audit row `staff.pin_set` that holds neither the PIN nor the hash.
  * Every device token of the person is dropped (card R1).
- * `actorId` (who changed it) and `now` are optional.
+ * `actorId` (who changed it) and `now` are optional. Card R9: `actorId`, else `tool` (a tool's name such as
+ * "tool:pin:set"), is told to the database for its staff change log (db/actor.ts), which needs a transaction;
+ * with neither, the change log names nobody and the Audit log screen counts it as made outside the app.
  */
-export async function setPin(db: Db, staffId: string, pin: string, pepper: string, opts: { actorId?: string; now?: Date } = {}): Promise<void> {
+export async function setPin(db: Db, staffId: string, pin: string, pepper: string, opts: { actorId?: string; tool?: string; now?: Date } = {}): Promise<void> {
   const text = typeof pin === "string" ? pin.trim() : "";
   if (!/^[0-9]{4,8}$/.test(text)) throw new Error("PIN must be 4 to 8 digits");
   const stored = await hashPin(text, pepper);
+  const actor = opts.actorId ?? opts.tool;
+  if (actor !== undefined) await actAs(db, actor);
   const rows = await db.query<{ staff_id: string }>("update ops.staff set pin_hash = $1 where staff_id = $2 returning staff_id", [stored, staffId]);
   if (rows.length === 0) throw new Error("No such staff member");
   // Card R1: a new PIN means every phone this person signed in on is a new phone again (ADR-0034).

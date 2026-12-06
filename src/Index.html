@@ -7641,6 +7641,8 @@
       '<div style="font-size:13px;font-weight:700">Audit log</div>' +
       '<button class="payroll-btn payroll-btn-secondary" id="auditRefresh" style="flex:0 0 auto;padding:6px 10px;font-size:12px">↻ Refresh</button></div>' +
       '<div style="font-size:11px;color:#6a6e79;margin-bottom:10px">Who did what, newest first. Times are Toronto time. Tap an entry to see what it changed. Reading this page is not itself recorded.</div>';
+    const staffChanges = typeof isOpsApp_ === 'function' && isOpsApp_();
+    if (staffChanges) html += staffChangesHTML_();
     html += auditFiltersHTML_();
     if (rows.length === 0) {
       html += '<div class="empty" style="padding:20px"><div class="empty-icon">🗒️</div>Nothing recorded for these filters.</div>';
@@ -7662,6 +7664,7 @@
     $('auditAction').onchange = onFilter;
     $('auditDay').onchange = onFilter;
     $('auditRefresh').onclick = function () { haptic(); loadAuditLogTab(true); };
+    if (staffChanges) wireStaffChanges_();
     const older = $('auditOlder');
     if (older) older.onclick = function () { haptic(); loadOlderAudit_(older); };
     view.querySelectorAll('[data-audit-i]').forEach(function (el) {
@@ -7679,11 +7682,14 @@
       view.innerHTML = '<div class="loading"><div class="spinner"></div>Loading the audit log…</div>';
     }
     try {
+      // Card R9: the Operations app also asks for the database's record of changes to people, at the same time.
+      const changes = typeof isOpsApp_ === 'function' && isOpsApp_() ? loadStaffChanges_(force) : null;
       const data = await cachedCall('rpcGetAuditLog', [state.token, input], TTL_LIVE, { force });
       auditState.rows = (data && data.rows) || [];
       auditState.nextBefore = (data && data.nextBefore) || null;
       auditState.actions = (data && data.actions) || [];
       auditState.actors = (data && data.actors) || [];
+      if (changes) await changes;
       renderAuditTab();
     } catch (e) {
       handleRpcError(e, view);
@@ -7705,6 +7711,103 @@
       btn.disabled = false;
       btn.textContent = 'Older';
     }
+  }
+
+  // ── Card R9: changes to people, as the database itself recorded them (ops.staff_change_log) ──
+  // Operations app only (Apps Script has no such record; its Audit screen renders as before). One row per person
+  // added and per change of role, pay rate, on/off switch, tills or PIN, whoever made it: through the app (named),
+  // a tool (named), or with a database login outside the app (no one named: those are counted in the warning).
+  const STAFF_CHANGES_LIMIT = 100;
+
+  function staffChangeRate_(v) { return v === null || v === undefined ? 'no rate set' : money(v) + '/hr'; }
+  function staffChangeTills_(v) { return v && v.length ? v.join(', ') : 'none'; }
+
+  // What changed, in words: "role employee → admin", "switched off", "pay rate $17.20/hr → $18.00/hr", "PIN changed".
+  function staffChangeWords_(r) {
+    const added = r.operation === 'insert';
+    const parts = (r.changes || []).map(function (c) {
+      if (c.field === 'role') return added ? 'role ' + c.after : 'role ' + c.before + ' → ' + c.after;
+      if (c.field === 'active') return c.after === true ? 'switched on' : 'switched off';
+      if (c.field === 'hourlyRate') {
+        if (c.hidden) return 'pay rate changed';
+        return added ? 'pay rate ' + staffChangeRate_(c.after) : 'pay rate ' + staffChangeRate_(c.before) + ' → ' + staffChangeRate_(c.after);
+      }
+      if (c.field === 'tills') return added ? 'tills ' + staffChangeTills_(c.after) : 'tills ' + staffChangeTills_(c.before) + ' → ' + staffChangeTills_(c.after);
+      if (c.field === 'pin') return added ? 'PIN set' : 'PIN changed';
+      return String(c.field);
+    });
+    return (added ? 'added: ' : '') + parts.join('; ');
+  }
+
+  // "by the app as Priya Nair", "by the tool pin:set", "outside the app (database login ops_app)".
+  function staffChangeBy_(b) {
+    if (!b) return '';
+    if (b.kind === 'app') return 'by the app as ' + (b.name || b.actor || 'someone');
+    if (b.kind === 'tool') return 'by the tool ' + (b.name || '');
+    return 'outside the app (database login ' + b.dbUser + (b.dbRole && b.dbRole !== b.dbUser ? ' as ' + b.dbRole : '') + ')';
+  }
+
+  function staffChangeRowHTML_(r) {
+    const outside = r.by && r.by.kind === 'outside';
+    return '<div class="history-item" data-staff-change="' + esc(r.changeId) + '"' + (outside ? ' data-outside="1" style="border-left:3px solid #c0392b"' : '') + '>' +
+      '<div class="history-head"><div style="flex:1;min-width:0">' +
+        '<div class="history-name" style="overflow-wrap:anywhere">' + esc(r.staffName || r.staffId) + ': ' + esc(staffChangeWords_(r)) + '</div>' +
+        '<div class="history-meta" style="overflow-wrap:anywhere">' + esc(auditWhen_(r.at)) + ' · ' + (outside ? '<b style="color:#c0392b">' + esc(staffChangeBy_(r.by)) + '</b>' : esc(staffChangeBy_(r.by))) + '</div>' +
+      '</div></div></div>';
+  }
+
+  // The warning (only when something was changed outside the app lately), then the record, folded until asked for.
+  function staffChangesHTML_() {
+    const s = auditState.staffChanges;
+    if (!s) return '';
+    if (s.error) return '<div style="font-size:12px;color:#6a6e79;margin-bottom:10px">The record of changes to people could not be loaded: ' + esc(s.error) + '</div>';
+    let html = '';
+    const n = Number(s.outsideCount) || 0;
+    if (n > 0) {
+      html += '<div id="staffChangesWarn" style="background:#fdecea;border:1px solid #f1b0ab;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:12px;color:#8a1c14">⚠️ ' +
+        esc(n + (n === 1 ? ' change' : ' changes') + ' to people\'s role, pay, PIN or on/off switch ' + (n === 1 ? 'was' : 'were') + ' made outside the app in the last ' + (s.outsideDays || 90) + ' days.') +
+        ' <button class="payroll-btn payroll-btn-secondary" id="staffChangesSee" style="padding:4px 8px;font-size:12px">See them</button></div>';
+    }
+    html += '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">' +
+      '<div style="font-size:12px;font-weight:700">Changes to people (role, pay, PIN, on/off, tills)</div>' +
+      '<button class="payroll-btn payroll-btn-secondary" id="staffChangesToggle" style="flex:0 0 auto;padding:4px 8px;font-size:12px">' + (s.open ? 'Hide' : 'Show') + '</button></div>';
+    if (s.open) {
+      html += '<div style="font-size:11px;color:#6a6e79;margin-bottom:6px">Recorded by the database itself, whoever made the change. Newest first.' +
+        (s.outsideOnly ? ' Only those made outside the app. <button class="payroll-btn payroll-btn-secondary" id="staffChangesAll" style="padding:2px 6px;font-size:11px">Show all</button>' : '') + '</div>';
+      const rows = s.rows || [];
+      if (rows.length === 0) html += '<div style="font-size:12px;color:#6a6e79;margin-bottom:10px">Nothing recorded.</div>';
+      rows.forEach(function (r) { html += staffChangeRowHTML_(r); });
+      if (s.more) html += '<div style="font-size:11px;color:#6a6e79;margin:6px 0 10px">Only the newest ' + STAFF_CHANGES_LIMIT + ' are shown.</div>';
+    }
+    return html + '<div style="height:8px"></div>';
+  }
+
+  async function loadStaffChanges_(force) {
+    const prev = auditState.staffChanges || { open: false, outsideOnly: false };
+    try {
+      const d = await cachedCall('rpcGetStaffChangeLog', [state.token, { outsideOnly: prev.outsideOnly === true, limit: STAFF_CHANGES_LIMIT }], TTL_LIVE, { force });
+      auditState.staffChanges = { open: prev.open === true, outsideOnly: prev.outsideOnly === true, outsideCount: (d && d.outsideCount) || 0, outsideDays: (d && d.outsideDays) || 90, rows: (d && d.rows) || [], more: !!(d && d.nextBefore), error: null };
+    } catch (e) {
+      if (e && e.message && e.message.indexOf('NOT_LOGGED_IN') !== -1) throw e;
+      auditState.staffChanges = { open: prev.open === true, outsideOnly: prev.outsideOnly === true, outsideCount: 0, rows: [], error: (e && e.message) || 'unknown error' };
+    }
+  }
+
+  function wireStaffChanges_() {
+    const show = function (open, outsideOnly) {
+      haptic();
+      const s = auditState.staffChanges || {};
+      const again = s.outsideOnly !== outsideOnly;
+      auditState.staffChanges = Object.assign({}, s, { open: open, outsideOnly: outsideOnly });
+      if (!again) { renderAuditTab(); return; }
+      loadStaffChanges_(false).then(renderAuditTab).catch(function (e) { handleRpcError(e); });
+    };
+    const see = $('staffChangesSee');
+    if (see) see.onclick = function () { show(true, true); };
+    const toggle = $('staffChangesToggle');
+    if (toggle) toggle.onclick = function () { const s = auditState.staffChanges || {}; show(!s.open, s.open ? s.outsideOnly === true : false); };
+    const all = $('staffChangesAll');
+    if (all) all.onclick = function () { show(true, false); };
   }
 
   // ============================================================

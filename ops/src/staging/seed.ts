@@ -301,6 +301,7 @@ export async function seedStaging(deps: SeedDeps): Promise<SeedRun> {
       pepper: s.pepper,
       contract,
       storeId: "store_main",
+      actor: "tool:seed-staging",
     });
     if (!committed) {
       deps.print(error(`the fictional store did not load cleanly (${result.rejects.length} row(s) refused by the database): nothing was kept. This is a fault in the code, not in a setting.`));

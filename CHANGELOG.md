@@ -2436,3 +2436,41 @@ New: `ops/test/correction-commission-flag.test.ts`, the `aside` cases in
 (with the frozen `tests/suites/_lib/corrections-before-r10.txt`). Written first
 and seen failing against the code before the change, and against nine
 deliberate mutations.
+
+### The database records every change to a person's role, pay, PIN and on/off switch, and an admin is told about changes made outside the app (card R9; the owner, Dec 6: "log it")
+
+In the Operations app only.
+
+- **A record kept by the database itself** (migration
+  `0023_staff_change_log.sql`; [ADR-0039, "Changed (Dec 6, the owner)"](docs/adr/0039-the-app-role-may-update-only-the-columns-it-updates.md#changed-dec-6-the-owner-the-database-records-staff-changes)):
+  one row in `ops.staff_change_log` for every person added and every change of
+  role, pay rate, on/off switch, tills or PIN, whoever makes it, through the
+  app or by hand with a database login. It holds when (the database's clock),
+  who was changed, what (old and new; for the PIN only *that* it changed, never
+  a hash), the database login, the transaction, and who the app said was
+  acting. It records; it does not refuse. The app's database login cannot
+  change, remove, truncate or add a row, or switch the trigger off (each
+  refused, `42501`); the owner and a superuser can.
+- **The app says who is acting** on each of its own staff writes, in the same
+  transaction (`ops/src/db/actor.ts`): the signed-in admin or manager on the
+  Staff screen, `tool:pin:set`, `tool:import:sheet`, `tool:seed-staging`. A
+  read call sends nothing more (9 statements before and after); a staff write
+  sends one more. `pin:set` now runs in one transaction.
+- **The Audit log screen** (admin) shows *"1 change to people's role, pay, PIN
+  or on/off switch was made outside the app in the last 90 days."* with **See
+  them** when the record holds changes nobody was named for, and a folded list
+  of the record in words (*role employee → admin*, *pay rate $17.20/hr →
+  $18.00/hr*, *PIN changed*; *by the app as Priya Nair*, *outside the app
+  (database login ops_app)*). New admin-only call `rpcGetStaffChangeLog`
+  (`ops/contracts/rpc-ops.json`). Inside Apps Script the screen is as before.
+- **A restore of a nightly copy** brings the record back exactly as the copy
+  held it and adds no row of its own (the trigger is off for the restore's one
+  transaction, and on again before it checks and commits).
+
+New: `ops/test/staff-change-log.test.ts`, `tests/suites/ui-staff-change-log.js`
+(with the frozen `tests/suites/_lib/audit-screen-before-r9.txt`), and card R9
+assertions in `ops/test/import-tool.test.ts`, `seed-staging.test.ts` and
+`backup-restore.test.ts`. Changed: `backup-restore.test.ts`'s "not empty"
+message now also names `staff_change_log` (adding a person by hand writes a
+row there too). Written first and seen failing, and against eleven deliberate
+mutations.

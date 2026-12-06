@@ -7,6 +7,7 @@
 import { pathToFileURL } from "node:url";
 import { setPin } from "../src/auth/pin.ts";
 import { connect } from "../src/db/client.ts";
+import { withTransaction } from "../src/db/tx.ts";
 
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
@@ -42,7 +43,8 @@ export async function main(args: readonly string[], env: Readonly<Record<string,
   let db: Awaited<ReturnType<typeof connect>> | undefined;
   try {
     db = await connect(url);
-    await setPin(db, staffId, pin, pepper);
+    // One transaction, so the staff change log names this tool (card R9).
+    await withTransaction(db, (tx) => setPin(tx, staffId, pin, pepper, { tool: "tool:pin:set" }));
   } catch (err) {
     io.err(`could not set the PIN: ${err instanceof Error ? err.message : "unknown error"}`);
     return 1;

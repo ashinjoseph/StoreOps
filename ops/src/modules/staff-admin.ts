@@ -31,6 +31,7 @@ import { NAME_MAX_REFUSALS, NAME_WINDOW_MINUTES, PASS_MINUTES } from "../auth/li
 import { hashPin, setPin } from "../auth/pin";
 import { ROLES, type Role } from "../auth/types";
 import { companiesOf } from "../auth/sessions";
+import { actAs } from "../db/actor";
 import type { Db } from "../db/client";
 import { lockRow, type Tx } from "../db/tx";
 import * as audit from "../lib/audit";
@@ -385,6 +386,7 @@ export async function create(db: Tx, input: unknown, viewer: Viewer, deps: Creat
   await db.query(STAFF_LOCK);
   await checkNameFree(db, name, null);
   const staffId = await nextId(db);
+  await actAs(db, viewer.staffId); // card R9: the staff change log names who added them
   const row = await db.one<Row>(
     `insert into ops.staff (staff_id, name, hourly_rate, active, role, companies_authorized, email, start_date, created_at, notes, pin_hash)
      values ($1, $2, $3, true, $4, $5, $6, $7, $8, $9, $10) returning ${ROW}`,
@@ -527,7 +529,8 @@ export async function update(db: Tx, input: unknown, viewer: Viewer, deps: Updat
     if (cm && (cm.value ?? "").trim() === before.staffId) throw new Error(`${before.name} is the cash manager: name someone else in Settings first.`);
   }
 
-  // 5. The write.
+  // 5. The write. Card R9: the staff change log names who made it.
+  await actAs(db, actorId);
   const afterRow = await db.one<Row>(
     `update ops.staff set name = $2, role = $3, companies_authorized = $4, hourly_rate = $5, start_date = $6, email = $7, notes = $8, active = $9
       where staff_id = $1 returning ${ROW}`,

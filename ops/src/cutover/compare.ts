@@ -76,6 +76,8 @@ export const LATER_OPS_TABLES: readonly string[] = [
   "device_tokens",
   "signin_refusals",
   "signin_passes",
+  // card R9, the database's own record of changes to a person's role, rate, PIN and on/off switch (0023_staff_change_log.sql)
+  "staff_change_log",
 ];
 
 /** The column each table's rows are grouped by, per month (America/Toronto). null: the table has no date. */

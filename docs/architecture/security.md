@@ -120,6 +120,7 @@ card R5, Dec 6: a manager's own day and the commissions):
 | `rpcGetCommissionRunPaused` (the Commissions screen's paused line) | yes or no | the same | **refused** (card R5) | not callable |
 | `rpcGetMyShiftState`, `rpcGetBootstrap`, `rpcCloseShift` | own | own | own | own |
 | `rpcGetAuditLog` (before/after of pay changes) | all | not callable | not callable | not callable |
+| `rpcGetStaffChangeLog` (the database's record of changes to role, rate, on/off, tills, PIN; card R9) | all, rates included | not callable | not callable | not callable |
 | `rpcRunBackupNow`, the nightly copy's line | counts only | not callable | not callable | not callable |
 | Cash handovers (`rpcGetCashPosition` and the rest) | not pay: unchanged | | | |
 
@@ -256,6 +257,30 @@ record to another person or day without a trace; it can still do what the
 app itself may (void, correct a till, change a role or a rate), and those
 leave no audit row when done outside the app. The ADR lists, table by table,
 what a leaked app login can still do.
+
+**Changes to people are recorded by the database itself** (card R9, migration
+0023; [ADR-0039, "Changed (Dec 6, the owner)"](../adr/0039-the-app-role-may-update-only-the-columns-it-updates.md#changed-dec-6-the-owner-the-database-records-staff-changes)).
+A leaked app login can still make anyone an admin, switch people on or off,
+change a rate, set a PIN hash (and so sign in as that person) or add a person:
+this card records, it does not refuse. But every such change now leaves a row
+in `ops.staff_change_log`, written by a trigger the app's login cannot switch
+off: when (the database's clock), whose row, which of role, rate, on/off,
+tills and PIN changed (old and new values; for the PIN only *that* it
+changed, never a hash), the database login, the transaction, and who the app
+said was acting. The app says so (`ops.actor`, set in the same transaction by
+`ops/src/db/actor.ts`) on every one of its own staff writes; a row with no
+one named was made outside the app, and the Audit log screen tells an admin
+how many there were in the last 90 days, with a list in words.
+
+| Who | Can still, without a trace in the change log |
+|---|---|
+| the app's login (`ops_app`) | nothing to people's role, rate, on/off, tills or PIN: every change is logged. It cannot update, delete, truncate or insert into the log, call or replace the trigger's function, disable the trigger, or set `session_replication_role` (each refused, `42501`). It **can** name someone else as the actor (`select set_config('ops.actor', 'S_001', true)`): the row then says "by the app as" that person, but still exists, names the fields and the login `ops_app`, and cannot be removed. |
+| the owner (`ops_owner`) | switch the trigger off (`alter table ops.staff disable trigger staff_change_log`), change or delete rows of the log, or drop it: it owns the tables. The owner's login is used only by the migrations, the restore and the staging seed, and is not in the Worker. |
+| a superuser | anything. |
+
+Whoever acts, the change itself is not refused, so a person's sessions,
+payments and audit rows are as before; what is new is the record and the
+warning.
 
 Receipt originals are kept in an R2 bucket that is never public. The code has
 no way to erase or replace one, but a Worker binding cannot be denied that

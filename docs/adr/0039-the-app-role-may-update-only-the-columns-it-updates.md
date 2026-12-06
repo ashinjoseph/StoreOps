@@ -133,7 +133,8 @@ in as `ops_owner` and are not; their tests connect as the owner
 - **Triggers** that refuse a change of role, rate or PIN hash, or of a
   closed till's figures, unless it comes with an audit row written in the same
   transaction; or that write the audit row themselves. This would leave a trace
-  of a direct change made with the app's login.
+  of a direct change made with the app's login. (Done for `staff` by card R9,
+  as a record, not a refusal: see "Changed (Dec 6, the owner)" below.)
 - **A second database role** for corrections and staff changes, used only by
   admin RPCs, so the everyday path cannot rewrite figures or roles. Both
   credentials would sit in the same Worker, so a leak of its secrets leaks
@@ -152,3 +153,69 @@ in as `ops_owner` and are not; their tests connect as the owner
   strings in one Worker do not separate trust.
 - **Row-level security:** it limits which rows a role sees or changes, not
   which columns; there is one app role and every row is the store's.
+
+## Changed (Dec 6, the owner): the database records staff changes
+
+The owner chose the first of the next steps above for the one table where it
+matters most (card R9: "log it"). Grants could not lock a person's role, rate,
+on/off switch and PIN hash because the Staff screen changes them; from
+migration `0023_staff_change_log.sql` the database **records** every such
+change itself, whoever makes it. It does not refuse one.
+
+- **The record.** `ops.staff_change_log`, one row for every INSERT of
+  `ops.staff` and every UPDATE that changes `role`, `hourly_rate`, `active`,
+  `companies_authorized` or `pin_hash`: when (`clock_timestamp()`, the
+  database's clock), the staff id, which of those changed (`fields`), the old
+  and new role, active, rate and tills, for the PIN only *that* it changed
+  (`pin_changed`; never a hash, old or new), the login (`session_user`) and the
+  role it acted as (`db_current_user`: the `SET ROLE`, else the login), the
+  transaction id, and who the app said was acting (`actor`, blank when nothing
+  said so). A change of name, email, start date or notes alone writes nothing.
+- **Written only by a trigger** (`staff_change_log`, AFTER INSERT OR UPDATE,
+  FOR EACH ROW, `ENABLE ALWAYS` so `session_replication_role` does not skip
+  it), whose function is `SECURITY DEFINER`, owned by `ops_owner`, with
+  `search_path` pinned to `pg_catalog, pg_temp` and EXECUTE revoked from
+  everyone (a trigger function cannot be called directly, and firing one needs
+  no EXECUTE). `ops_app` may SELECT the log and nothing else: no INSERT (so a
+  row exists only because the trigger wrote it), UPDATE, DELETE or TRUNCATE,
+  not the identity sequence, and, not owning `ops.staff`, it cannot disable or
+  drop the trigger. Tested on Postgres 16, as the owner, with no superuser;
+  the SQL is the same on 17 (the staging workflow runs the suite there).
+  `app-updates.json` lists the table with no updatable column.
+- **Who the app says is acting.** Before each statement that inserts or updates
+  a staff row, in the same transaction, the app runs
+  `select set_config('ops.actor', $1, true)` (`actAs`, `ops/src/db/actor.ts`):
+  the session's staff id in `staff-admin.ts` `create` and `update` and in
+  `pin.ts` `setPin` for `rpcSetStaffPin`; a tool's name for a tool
+  (`tool:pin:set`, `tool:import:sheet`, `tool:seed-staging`). It is not set once
+  in the router: that would be one more round trip on every call, reads
+  included, for three statements (a read call sends 9 statements before and
+  after this card; `rpcUpdateStaff` sends 19, one of them the setting). A
+  session-level setting folded into the sign-in check would cost nothing, but
+  it would outlive the call on a pooled connection. A test reads every INSERT
+  or UPDATE of `ops.staff` in `ops/src` and `ops/tools` and fails one not
+  preceded by `actAs` in its function.
+- **What a blank actor means:** changed by something that is not the app's own
+  code path: a database login used by hand. The Audit log screen (admin only,
+  `rpcGetStaffChangeLog`) counts those of the last 90 days in a warning line and
+  lists the record in words.
+- **The honest limit.** Anyone holding the app's login can set `ops.actor` too
+  and so name someone else: the row still exists, names the fields and the
+  login `ops_app`, and cannot be removed by that login. The owner (who owns the
+  tables) can switch the trigger off or edit the log, and so can a superuser;
+  neither login is in the Worker.
+- **The tools.** `pin:set` (as `ops_app`) now runs in one transaction and
+  names itself; the import (as `ops_app`) and the staging seed (as the owner)
+  name themselves for each person they add. The restore of a nightly copy (as
+  the owner) switches the migrations' own triggers off for its one
+  transaction and back on exactly as they were (`ENABLE ALWAYS`) before its
+  check: the copy carries the log (it is not left out, like the audit log), so
+  after a restore the log is the copy's, row for row and byte for byte, and
+  putting the copy's people back adds no row. Leaving the log out of the copy
+  would have lost who changed whom before the copy; letting the restore log
+  its own inserts would have made every restored person look added by hand.
+- **The parity run** does not see the table: it is one of `LATER_OPS_TABLES`
+  (a table the old app does not have), and nothing in `ops/parity/` changed.
+
+What a leaked app login can still do to `staff` (the list above) is the same;
+each of those changes is now recorded, and an admin is told.

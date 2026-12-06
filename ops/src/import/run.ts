@@ -115,6 +115,8 @@ export interface ImportTabsOptions {
   contract: Contract;
   migrationsDir?: string;
   storeId: string;
+  /** Card R9: the name the staff change log gives the people this load adds. Default "tool:import:sheet". */
+  actor?: string;
 }
 
 export interface ImportTabsResult {
@@ -141,6 +143,8 @@ export async function importTabs(client: pg.Client, options: ImportTabsOptions):
     extraColumns: EXTRA_COLUMNS,
     prepare,
     afterBegin: async (db) => {
+      // Card R9 (db/actor.ts): every staff row this load inserts is logged by the database under this tool's name.
+      await db.query("select set_config('ops.actor', $1, true)", [options.actor ?? "tool:import:sheet"]);
       await checkMigrations(db, options.migrationsDir);
       await checkSchemaShape(db, contract, tableNames, EXTRA_COLUMNS);
       await checkStore(db, storeId);

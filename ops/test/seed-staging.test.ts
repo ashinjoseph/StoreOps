@@ -241,6 +241,12 @@ describe("an empty database: the fictional store is loaded", () => {
     expect(await cfg(db)).toEqual(await cfg(direct));
   });
 
+  it("card R9: the database logged each of the 5 people the seed added, under the seed's name, as the owner", async () => {
+    const log = await sql(db.ownerUrl, "select operation, actor, db_session_user, pin_changed from ops.staff_change_log");
+    expect(log).toHaveLength(5);
+    expect(new Set(log.map((r) => `${r["operation"]} ${r["actor"]} ${r["db_session_user"]} ${r["pin_changed"]}`))).toEqual(new Set(["insert tool:seed-staging ops_owner true"]));
+  });
+
   it("card R5: the wrong-PIN lockout is stored as a day (1440), where the fixture (the old app) has 60", async () => {
     expect(SETTING_OVERRIDES).toEqual({ login_lockout_mins: "1440" });
     const stored = await sql(db.ownerUrl, "select value from ops.config where key = 'login_lockout_mins'");

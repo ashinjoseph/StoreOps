@@ -5,7 +5,8 @@
     "grant 'columns': ops_app may update exactly the listed columns. grant 'table': table-wide UPDATE, left as roles.sql gives it, with the reason; the listed columns are what the code updates.",
     "by: file#function of each UPDATE that sets the column. builders: UPDATEs whose SET list is put together at run time, with every column the builder can put in.",
     "ownerOnly: code that runs as ops_owner, never as ops_app, so this list does not bind it.",
-    "Adding an UPDATE of a new column, a new column the app updates, or a table: grant it in the same migration (revoke update on the table, then grant update (columns)), and add it here with its reason."
+    "Adding an UPDATE of a new column, a new column the app updates, or a table: grant it in the same migration (revoke update on the table, then grant update (columns)), and add it here with its reason.",
+    "An INSERT or UPDATE of ops.staff: call actAs (src/db/actor.ts) first in the same transaction, so the database's staff change log names who did it (card R9; test/staff-change-log.test.ts checks)."
   ],
   "tables": {
     "assistant_keys": {
@@ -1012,6 +1013,12 @@
           "why": "rpcSetStaffPin; tools/set-pin.ts (as ops_app); the comparison harness's sign-in setup"
         }
       }
+    },
+    "staff_change_log": {
+      "grant": "columns",
+      "migration": "0023",
+      "why": "The database's own record of changes to a person's role, rate, active, tills and PIN (card R9). Written only by the trigger on ops.staff (a SECURITY DEFINER function owned by ops_owner); ops_app may only read it: no INSERT, UPDATE, DELETE or TRUNCATE.",
+      "columns": {}
     },
     "staff_stores": {
       "grant": "columns",

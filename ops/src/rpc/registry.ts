@@ -7,7 +7,7 @@ import type { Db } from "../db/client";
 import type { Tx } from "../db/tx";
 import { loadConfig } from "../lib/config";
 import { rpcRunBackupNow } from "./handlers/backup";
-import { rpcGetAuditLog } from "./handlers/audit-view";
+import { rpcGetAuditLog, rpcGetStaffChangeLog } from "./handlers/audit-view";
 import { rpcGetCommissionRunPaused } from "./handlers/commission-pause";
 import { rpcGetCommissionWeekMarks, rpcPreviewCommissionRecalc, rpcRecalculateCommissionWeek } from "./handlers/commission-recalc";
 import { rpcCreateAssistantKey,rpcGetAssistantKeys, rpcRevokeAssistantKey } from "./handlers/assistants";
@@ -131,6 +131,7 @@ export const handlers: RpcHandlers = {
   rpcPreviewMissedShift,
   rpcEnterMissedShift,
   rpcGetAuditLog,
+  rpcGetStaffChangeLog,
   rpcGetCommissionRunPaused,
   rpcPreviewCommissionRecalc,
   rpcRecalculateCommissionWeek,

@@ -37,7 +37,7 @@ const READ = new Set([
   "rpcCheckWhatsApp", "rpcGetWeekSchedule", "rpcGetPayrollOverview", "rpcGetOwedSummary", "rpcGetProposedBonuses", "rpcGetSalesDashboard",
   "rpcGetReconciliation", "rpcGetCashPosition", "rpcGetCashOutstandingFor", "rpcGetCashHandoverHistory", "rpcGetPaymentHistory",
   "rpcGetCommissionRuns", "rpcGetCommissionRules", "rpcPreviewCommissionRecalc", "rpcGetCommissionWeekMarks", "rpcGetAllStaff", "rpcGetSettings", "rpcGetAttendanceDay", "rpcGetStaffAdmin",
-  "rpcPreviewRateChange", "rpcGetTillCorrection", "rpcGetOpenTillsToClose", "rpcGetAssistantKeys", "rpcPreviewMissedShift", "rpcGetAuditLog",
+  "rpcPreviewRateChange", "rpcGetTillCorrection", "rpcGetOpenTillsToClose", "rpcGetAssistantKeys", "rpcPreviewMissedShift", "rpcGetAuditLog", "rpcGetStaffChangeLog",
   "rpcGetCommissionRunPaused", "rpcGetReceiptInbox", "rpcGetBusinesses", "rpcGetSalesByChannel", "rpcGetReceiptDraft", "rpcGetReceiptReview",
   "rpcGetReceiptSuppliers", "rpcGetReceiptBooks", "rpcGetLegacyPurchases", "rpcGetLegacySpellings", "rpcGetPriceFlags", "rpcGetItemCosts",
   "rpcFindItems", "rpcGetReceiptEmails",

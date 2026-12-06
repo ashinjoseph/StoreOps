@@ -12,7 +12,7 @@ export interface Tx extends Db {
   readonly [ASIDE]?: <T>(fn: (db: Tx) => Promise<T>) => Promise<T>;
 }
 
-const isTx = (db: Db): db is Tx => (db as Partial<Tx>)[IN_TX] === true;
+export const isTx = (db: Db): db is Tx => (db as Partial<Tx>)[IN_TX] === true;
 
 /**
  * Run `fn` between begin and commit on the connection behind `db`.

@@ -196,6 +196,32 @@ for whom.
 **Never:** a staff row deleted; till sessions, sales, payments, payment items,
 bonuses or cash handovers changed.
 
+**The database keeps its own record of every change to a person** (card R9,
+migration 0023; [ADR-0039](../adr/0039-the-app-role-may-update-only-the-columns-it-updates.md#changed-dec-6-the-owner-the-database-records-staff-changes)).
+A trigger on `ops.staff` writes one row of `ops.staff_change_log` for every
+person added and every change of role, rate, on/off, tills or PIN, whoever
+makes it, through this screen or not: when (the database's clock), who, what
+changed (old and new; for the PIN only *that* it changed, never a hash), the
+database login, the transaction, and who the app said was acting. A change of
+name, email, start date or notes alone writes none.
+
+- **Every staff write of the app names who is acting, in the same
+  transaction, just before it** (`actAs` in `ops/src/db/actor.ts`, which sets
+  the transaction-local `ops.actor`): `create` and `update` name the signed-in
+  admin or manager, `setPin` names the admin (`rpcSetStaffPin`) or the tool
+  (`tool:pin:set`); the import names `tool:import:sheet` and the staging seed
+  `tool:seed-staging`. A new INSERT or UPDATE of `ops.staff` without it fails
+  `ops/test/staff-change-log.test.ts`. A row with nobody named was made
+  outside the app, and the [Audit log](audit-log.md) screen warns an admin.
+- **It records, it does not refuse:** a change made by hand with the app's
+  login still happens, and is recorded. The app's login cannot change,
+  remove, truncate or add a row of the log, or switch the trigger off; the
+  owner and a superuser can ([security](../architecture/security.md)).
+- **A restore of a nightly copy** brings the log back as the copy held it
+  (the log is in the copy, like the audit log); the restore's own loading of
+  people writes no row (the trigger is off for that transaction only, and on
+  again, *always*, before the restore checks and commits).
+
 ### A raise, worked through
 
 Cleo Marsh (fictional) is paid $20.00 an hour. On 10 June the admin agrees a
@@ -222,6 +248,7 @@ day in progress and a scheduled day are not touched.
 | Module | `ops/src/modules/staff-admin.ts`: `list`, `create`, `update`, `previewRateChange`, `setStaffPin`, `allowSignIn` |
 | RPCs | `ops/src/rpc/handlers/staff-admin.ts`: `rpcGetStaffAdmin`, `rpcCreateStaff`, `rpcUpdateStaff`, `rpcPreviewRateChange`, `rpcSetStaffPin`, `rpcAllowSignIn`; listed in `ops/contracts/rpc-ops.json` |
 | PIN hashing | `ops/src/auth/pin.ts` `hashPin`, `setPin` (since card R1 `setPin` also drops the person's device tokens) |
+| The database's record (card R9) | `ops/migrations/0023_staff_change_log.sql` (table, trigger, grants); `ops/src/db/actor.ts` `actAs` (who is acting); read by `ops/src/modules/staff-change-log.ts` for the [Audit log](audit-log.md) screen |
 | UI | `src/Index.html`: `loadStaffAdminTab`, `renderStaffAdminTab`, `staffRowHTML_`, `staffAllowSignIn_`, `staffSheetHTML_`, `openStaffSheet_`, `openStaffPinSheet_`, `ratePreviewText_`, `staffSavedText_`; the `staff` entry of `MORE_ITEMS` (`opsOnly`) |
 
 ## Tests
@@ -232,10 +259,17 @@ day in progress and a scheduled day are not touched.
 | `ops/test/no-rate.test.ts` | the whole story through the real router: a manager adds an employee with no rate (`rpcCreateStaff`), two days stored with no rate, refused at payroll, re-rated from the first day with `rpcUpdateStaff`, then owed and paid; the audit rows in order (card P4-11b) |
 | `ops/test/signin-limits.test.ts` | "Let them sign in" through the real router: who may press it for whom (admin for anyone, manager for an employee, nobody else, never someone switched off); the pass gets a new phone in once, past a name lock, a full address and a paused store, for 15 minutes; a PIN change and a switch-off drop the person's device tokens |
 | `tests/suites/ui-signin-devices.js` | the button is on everyone switched on for an admin and on employees for a manager, its id escaped; it sends `rpcAllowSignIn` through `call` and shows the answer or the server's words |
+| `ops/test/staff-change-log.test.ts` (card R9) | through the real router as `ops_app`: a rate, a role, the on/off switch both ways, the tills, a role and a rate together, a PIN set and reset, a person added by an admin and by a manager each leave exactly one row naming the acting person and the right fields; a name, email or note leaves none; a refused change leaves none; no column of any row holds a PIN hash, salt or hash bytes; by hand as `ops_app` with no setting (and an empty one), as the owner, after `SET ROLE`, and an insert by hand: the change succeeds and the row has no actor and the right database login; update, delete, truncate and a direct insert on the log, disabling, dropping or replacing the trigger or its function, the sequence and `session_replication_role` refused (`42501`); the owner can switch it off (the honest limit); every staff write in the code calls `actAs` first; `pin:set` names itself; a read call sends no setting and a staff write exactly one; migration 0023 twice and onto a database at 0022 with people gives the same catalog and logs nobody already there |
+| `ops/test/import-tool.test.ts`, `seed-staging.test.ts`, `backup-restore.test.ts` (card R9) | the import logs each person it adds as `tool:import:sheet` (as `ops_app`), the staging seed as `tool:seed-staging` (as the owner); a restore brings the log back exactly as the copy held it, adds no row, and leaves the trigger on (*always*) recording the next change |
 | `tests/suites/ui-staff-admin.js` | the entry is `opsOnly`, for admin and manager only; a manager's sheet has no rate, role, email or notes; PIN boxes are password boxes; a blank rate is "no rate set"; the PIN goes to `call` only (not the cache, a toast or storage); the preview and after-save words; the built page keeps the screen |
 
 ## History
 
+- **Dec 6, 2026 (card R9, the owner: "log it"):** the database records every
+  person added and every change of role, rate, on/off, tills or PIN, whoever
+  makes it (`ops.staff_change_log`, migration 0023), and the app names who is
+  acting on each of its own staff writes; the Audit log screen warns an admin
+  about changes made outside the app ([ADR-0039](../adr/0039-the-app-role-may-update-only-the-columns-it-updates.md#changed-dec-6-the-owner-the-database-records-staff-changes)).
 - **Dec 2026 (card R7, review A13):** the database refuses the Operations app's
   role a change to a person's `staff_id` or when they were added; role, active,
   rate and PIN stay updatable because this screen edits them ([ADR-0039](../adr/0039-the-app-role-may-update-only-the-columns-it-updates.md), which says what would lock them).

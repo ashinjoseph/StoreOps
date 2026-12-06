@@ -183,6 +183,11 @@ describe("the fictional fixture, exported through the real path and imported", (
     }
     expect(verified).toBeGreaterThanOrEqual(5);
     expect((await sql(direct.appUrl, "select count(*)::int as n from ops.staff where pin_hash is not null"))[0]?.["n"]).toBe(0);
+
+    // Card R9: the database logged each person the import added, under the tool's name, as ops_app; nothing else.
+    const log = await sql(db.ownerUrl, "select staff_id, operation, actor, db_session_user, pin_changed from ops.staff_change_log order by change_id");
+    expect(log.map((r) => r["staff_id"]).sort()).toEqual(hashes.map((h) => h["staff_id"]).sort());
+    expect(new Set(log.map((r) => `${r["operation"]} ${r["actor"]} ${r["db_session_user"]} ${r["pin_changed"]}`))).toEqual(new Set(["insert tool:import:sheet ops_app true"]));
   }, 180_000);
 
   it("skips the deprecated tabs, with their row counts, and they are not rejects", async () => {

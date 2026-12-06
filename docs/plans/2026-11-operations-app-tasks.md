@@ -1865,21 +1865,38 @@ exemptions); root suites 4,606 assertions in 52 suites.
 **The fictional store is loaded on staging (Dec 6)** and the owner has tried
 it on a phone: "functionality looks good, but some clicks were glitchy":
 nothing happened, then it worked; signing out; a toast; an iPhone, Chrome.
-Card R8 (in progress): run the Worker next to the database (a placement
-hint for `aws:us-west-2`), show that a tap was taken, sign out at once,
-drop late answers from an ended session, and print call timings at each
-deploy.
 
-**The owner's answers on R6 and R7 (Dec 6):**
+**Landed after that (Dec 6):**
 
-- Someone paid more commission than the corrected sales give: **flag it to
-  the admin or manager at the moment they make the correction** (card R10,
-  in progress; a manager is told without figures or names).
-- A commission a person cancelled by hand **is proposed again** by a
-  recalculation when the sales still earn it (as built).
-- The database **keeps its own log** of changes to a person's role, pay
-  rate, PIN and on/off switch, and an admin is warned of any made outside
-  the app (card R9, in progress; migration 0023).
+| Card | What it does | Records |
+|---|---|---|
+| R8 | The Worker runs next to its database (a placement hint for `aws:us-west-2`; the staging run confirms `remote-SEA`). The session check is one statement where it was four round trips. Every `/rpc` answer carries `Server-Timing`, and each deploy prints one line of timings and where the Worker ran. In the page: a pressed look, a thin progress line while a call waits, sign-out at once, the same write never sent twice while in flight, and answers from an ended session dropped (the cause of the owner's stray "Session expired" toast, reproduced first). The app page is revalidated with its ETag instead of downloaded on every open | ADR-0040; no migration |
+| R10 | The result of a till correction or a missed shift says at once when a paid commission is now too high (an admin: the person and the amount; a manager: no name, no figure, "tell an admin"), or that the week needs recalculating; the overpayment is in the audit row. A failure of the check never undoes the correction | ADR-0038 (changed); no migration |
+| R9 | The database keeps its own record (`ops.staff_change_log`, written only by a trigger) of every change to a person's role, pay rate, PIN, on/off switch and tills, with who the app said was acting. The Audit log screen warns an admin of changes made outside the app | ADR-0039 (changed); migration 0023 |
+
+First timings from staging after R8 (the runner's line): sign-in 199 ms in
+the Worker for 18 queries, My Shift 201 ms for 16, the staff list 53 ms for
+4: about 11 ms a query from Seattle to the database. No figure exists from
+before the placement. The next saving is the number of queries in My Shift
+and sign-in, then not clearing the whole read cache after every write
+(R8's report lists both).
+
+After all of these: ops tests 105 files, 7,075; parity 1,020 passed (26
+case exemptions); root suites 4,860 assertions in 54 suites.
+
+**The owner's answers on R6 and R7 (Dec 6), all built:** flag an overpaid
+commission to whoever makes the correction (R10); a commission cancelled by
+hand is proposed again by a recalculation (as built); log role, pay and PIN
+changes in the database (R9).
+
+**For the owner to try or decide:**
+
+- Try staging on the phone again: taps, sign-out, the progress line. Real
+  iOS was not available to the builders (an emulated iPhone only).
+- At the switch, a first import done by tools leaves change-log rows named
+  after the tool, not a person; nothing to do, but they will be there.
+- Not done, listed in R8's report: fewer queries in My Shift and sign-in;
+  keeping reference reads after a write.
 
 Still open from the review: the "should" list (B1 to B11), the
 consolidation list, the paid plan, and whether the nightly Google Sheet copy
