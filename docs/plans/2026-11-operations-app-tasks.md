@@ -1898,10 +1898,36 @@ changes in the database (R9).
 - Not done, listed in R8's report: fewer queries in My Shift and sign-in;
   keeping reference reads after a write.
 
-Still open from the review: the "should" list (B1 to B11), the
-consolidation list, the paid plan, and whether the nightly Google Sheet copy
-is still wanted. Asked and not yet answered: narrowing `config` and
-`sessions` to the columns the app updates.
+**The "should" list (the owner, Dec 6: "continue rest of review items").**
+Six cards in two waves of three, each built by a sub-agent in its own
+worktree and landed as the R cards were.
+
+| Card | Review items | What it does | Records |
+|---|---|---|---|
+| S1 (landed) | B1, B9 | Reconcile works out and shows each cashier's variance, the till's line is the worst of them and never a sum that cancels; `minor` means the same at the close, in reconcile, in the message and on the no-login page; the no-login page shows a day's latest result once; vape with Clover off is described as entered. One lock order for every money call (a till correction and a handover no longer deadlock). The pay screen's dead "schedule mismatch" guard is removed and the docs made true | ADR-0041; migration 0024 |
+| S3 (landed) | B3, B4 | On a phone: the schedule's name column stays in view; the PIN is hidden as typed; a form with typed values asks before a stray tap closes it; a sheet's buttons stay fixed at the bottom; inputs are 16 px and zoom is allowed; tap targets are 44 px | ADR-0040 (changed) |
+| S6 (landed) | B7, B8, part of B10 | An assistant's key sees what its person sees in the app, by the page's own rule, at every call (a colleague's receipt answers like a missing one). Filing by hand: supplier and business pre-chosen where there is no tie, required fields marked, 7 fields in view with the rest under More details, a statement filed in one step, "of which HST" accepted and counted, plain sentences with no ids, plain words when an upload fails | ADR-0042, ADR-0032 (changed); migration 0025 |
+| S2 (in progress) | B2 | CSV downloads of the books, pay and sales by day | |
+| S4 (in progress) | B5 | One confirm sheet in place of the browser's OK boxes, with a reason for undo, void and cancel | |
+| S5 (in progress) | B6, B11, rest of B10 | Settings labels and warnings, a failed message in plain words, docs made true | |
+
+After the first wave: ops tests 110 files, 7,122; parity 1,020 passed (26
+case exemptions); root suites 5,211 assertions in 57 suites.
+
+**Defaults taken in the first wave, for the owner to confirm or change:**
+
+- The reconcile message names each cashier with their variance inside the
+  cash line; the no-login page gives the figures without names.
+- A reason is asked on the screen for undo, void and cancel, and the server
+  still accepts the call without one until the old app is retired.
+- An employee's assistant key can now only hand over receipts and read its
+  own; keys meant to read the business are for admins and managers.
+- "Signs" on the receipts screens now reads "Identifying details".
+
+Not started: the consolidation list (section C of the review: after the
+switch), the paid plan, and whether the nightly Google Sheet copy is still
+wanted. Asked and not yet answered: narrowing `config` and `sessions` to
+the columns the app updates.
 
 ## Phase 6 — App
 
