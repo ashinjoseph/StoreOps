@@ -1907,12 +1907,18 @@ worktree and landed as the R cards were.
 | S1 (landed) | B1, B9 | Reconcile works out and shows each cashier's variance, the till's line is the worst of them and never a sum that cancels; `minor` means the same at the close, in reconcile, in the message and on the no-login page; the no-login page shows a day's latest result once; vape with Clover off is described as entered. One lock order for every money call (a till correction and a handover no longer deadlock). The pay screen's dead "schedule mismatch" guard is removed and the docs made true | ADR-0041; migration 0024 |
 | S3 (landed) | B3, B4 | On a phone: the schedule's name column stays in view; the PIN is hidden as typed; a form with typed values asks before a stray tap closes it; a sheet's buttons stay fixed at the bottom; inputs are 16 px and zoom is allowed; tap targets are 44 px | ADR-0040 (changed) |
 | S6 (landed) | B7, B8, part of B10 | An assistant's key sees what its person sees in the app, by the page's own rule, at every call (a colleague's receipt answers like a missing one). Filing by hand: supplier and business pre-chosen where there is no tie, required fields marked, 7 fields in view with the rest under More details, a statement filed in one step, "of which HST" accepted and counted, plain sentences with no ids, plain words when an upload fails | ADR-0042, ADR-0032 (changed); migration 0025 |
-| S2 (in progress) | B2 | CSV downloads of the books, pay and sales by day | |
-| S4 (in progress) | B5 | One confirm sheet in place of the browser's OK boxes, with a reason for undo, void and cancel | |
-| S5 (in progress) | B6, B11, rest of B10 | Settings labels and warnings, a failed message in plain words, docs made true | |
+| S4 (landed) | B5 | Every browser OK box in the Operations app is one confirm sheet that states who, how much and which days; Approve asks first; a reason (3 to 300 characters, one shared checker where there were eight) is asked for undo, void, cancelling a commission, a forced re-run and turning off a rule, and stored in the audit row. The API still accepts a call without one until the old app is retired | ADR-0040 (changed) |
+| S5 (landed) | B6, B11, rest of B10 | Settings: three keys nothing reads are no longer listed, every label is written from what its reader does, warnings when settings disagree (and a refusal of minor below OK); a failed message is told in plain words (the cause to an admin only); a call given no input answers plain words; the docs corrected against the code, with README counts made true | no ADR |
+| S2 (landed) | B2 | CSV downloads through single-use tickets, each audited: the books (one row per receipt), pay (admin and payroll admin only), sales (one row per close); blanks stay blank; spreadsheet formulas are defused | ADR-0043; `docs/guides/exports.md` |
 
-After the first wave: ops tests 110 files, 7,122; parity 1,020 passed (26
-case exemptions); root suites 5,211 assertions in 57 suites.
+Found while landing: two payments recorded in the same second could draw
+the same id (three random characters), and the second was refused with a
+server error; card S1's new concurrency test hit it on a staging run. A
+payment's id now ends in ten random characters.
+
+After all six: ops tests 117 files, 7,350; parity 1,020 passed (26 case
+exemptions); root suites 5,758 assertions in 60 suites; the merged page was
+opened in a browser at phone size after each wave with no page error.
 
 **Defaults taken in the first wave, for the owner to confirm or change:**
 
@@ -1923,6 +1929,20 @@ case exemptions); root suites 5,211 assertions in 57 suites.
 - An employee's assistant key can now only hand over receipts and read its
   own; keys meant to read the business are for admins and managers.
 - "Signs" on the receipts screens now reads "Identifying details".
+
+**Left as found by these cards, for later:**
+
+- Ten calls (`rpcOpenShift`, `rpcScheduleShift` and eight more, listed in
+  `ops/src/rpc/plain.ts`) still answer the old app's JavaScript text when
+  given no input, because a parity case compares that text; one declared
+  parity rule would finish it.
+- The archive-days warning on Settings fires for any value but 30 (the app
+  cannot read the storage rule itself).
+- A notifier switched off on purpose is still reported at the close and
+  silent at the open, as in the old app.
+- Exports: the books file leaves out a supplier's HST number and a card's
+  last four digits; the iPhone download flow was reasoned, not tried.
+- `AGENTS.md` still says the page is about 6k lines (it is about 12k).
 
 Not started: the consolidation list (section C of the review: after the
 switch), the paid plan, and whether the nightly Google Sheet copy is still

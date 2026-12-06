@@ -81,6 +81,7 @@ flowchart LR
 - **Money is readable and fits a phone** (Operations app): `$238,076.51`, and
   the total cards stack two to a row and never cut a figure at 320 wide. Apps
   Script prints as it always did.
+- **The sales file is the screen's rows** (card S2, [ADR-0043](../adr/0043-exports-are-plain-csv-through-single-use-tickets.md)): one row per close, each figure in the close's own card shape (the other shape blank, never 0), its total `totalForRow`, so the file's sums are the screen's totals to the cent; a cash figure nobody entered is blank.
 
 ## Code map
 
@@ -102,8 +103,13 @@ flowchart LR
 | `ui-sales-channels` | the *From the till* section only in the Operations app and only for All and Vape; the screen in Apps Script byte-identical to before |
 | `ui-money-format` | thousands separators in the Operations app (`money`, `compactMoney`, `signedMoney_`), Apps Script printing exactly the frozen text; "cash not entered" on a blank day row |
 | `ops/test/sales-blank-cash.test.ts` | a blank cash figure is flagged `cashEntered: false` (a real 0 is not), stays 0 in `cash` and in the totals, and an ordinary row has no extra key |
+| `ops/test/exports.test.ts` | card S2, through the Worker's own fetch and the real router against a real database: who may make each file by the call and by the route (the pay file refused to a manager and an employee, also with a ticket made for someone else); a ticket single use (twice, three at once), for its own file only, two minutes, its person's role checked again; POST only, the app's origin only; the range (370 days, real days, one business for the books) and the row limit (20,000, refused with words by the call and the route, never cut; exactly 20,000 made whole); each file's sums equal its screen's for the same range to the cent; voided and replaced receipts out of the books file and in it, with their status, on request; blanks blank, negatives numbers, a formula-looking supplier prefixed; the audit rows (who, file, range, business, rows; never the contents or the ticket); the headers |
+| `ops/test/exports-csv.test.ts` | card S2: the one CSV function as a table: each type, blanks, negatives, formula-looking text (`=`, `+`, `-`, `@`, tab, CR), RFC 4180 quoting (commas, quotes, newlines), accents, the BOM and CRLF |
+| `tests/suites/ui-exports.js` | card S2: who is offered which download button (pay: admin and payroll admin only; none inside Apps Script, for any role); where each button is; what a sheet pre-fills and sends; the ticket and token posted in a hidden form's body, never a URL; a refusal shown in the sheet; the touched functions byte for byte as at a84dc85 with the Operations-only lines taken out |
 
 ## History
+
+- **Dec 2026 (card S2, review B2):** Sales has a **Download sales by day (CSV)** button at the foot of the filters card (admin, manager, payroll admin), pre-filled with the screen's range and till: one row per close with every figure the close recorded, the cash counted and the variance ([ADR-0043](../adr/0043-exports-are-plain-csv-through-single-use-tickets.md); [the owner's guide](../guides/exports.md)).
 
 - **Dec 2026 (card R3, review item A10):** money prints with thousands
   separators in the Operations app; the Sales total cards no longer cut a

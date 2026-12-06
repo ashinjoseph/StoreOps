@@ -64,6 +64,7 @@ import { rpcGetTillLink, rpcLinkTillStaff, rpcSetTillStore, rpcUnlinkTillStaff }
 import { rpcEnterMissedShift, rpcPreviewMissedShift } from "./handlers/missed-shifts";
 import { rpcGetMyOwedSummary, rpcGetOwedSummary, rpcGetPaymentHistory, rpcGetPayrollOverview, rpcPayBonus, rpcPayShifts, rpcUndoPayment } from "./handlers/payments";
 import { rpcGetActiveStaffForLogin, rpcGetAllStaff, rpcGetStaffDirectory } from "./handlers/staff";
+import { rpcStartExport } from "./handlers/exports";
 import type { RpcHandlers } from "./types";
 
 export const handlers: RpcHandlers = {
@@ -171,6 +172,7 @@ export const handlers: RpcHandlers = {
   rpcSetTillStore,
   rpcLinkTillStaff,
   rpcUnlinkTillStaff,
+  rpcStartExport,
 };
 
 /** What the router calls for every RPC the contract marks `needs_session`. Throws Error("NOT_LOGGED_IN"). */

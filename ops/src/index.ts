@@ -12,6 +12,8 @@
 //   /files/receipt-original/by-ticket/<ticket>
 //                                   an assistant's original (receipts/routes.ts; card P5-12b): PUT only,
 //                                   the one-time ticket is the only credential
+//   /files/export/<books|pay|sales> a download (exports/route.ts; card S2, ADR-0043): POST only, a single-use
+//                                   ticket from rpcStartExport and the page's session in the form body
 //   everything else                 the static assets: the built page and its script (so / with any
 //                                   other v, or none, is the app page, as before)
 //
@@ -27,6 +29,7 @@ import { isBackupCron, runNightlyFiring } from "./backup/nightly";
 import { backupStorage, isBackupBucket } from "./backup/storage";
 import { connect } from "./db/client";
 import { connectionString, DbNotConfiguredError } from "./db/connection";
+import { EXPORT_PREFIX, handleExport } from "./exports/route";
 import { checkRole } from "./db/role-check";
 import { handleMcp } from "./mcp/server";
 import { handlePublic, publicView } from "./public/pages";
@@ -172,6 +175,9 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (pathname === UPLOAD_PATH) return handleUpload(request, receiptDeps(env));
   if (pathname.startsWith(TICKET_PREFIX)) return handleTicketUpload(request, receiptDeps(env));
   if (pathname.startsWith(VIEW_PREFIX)) return handleView(request, receiptDeps(env));
+  if (pathname.startsWith(EXPORT_PREFIX)) {
+    return handleExport(request, { openDb: async () => connect(connectionString(env)), resolveSession, now: () => new Date(), log: (entry) => console.error(entry) });
+  }
   if (pathname === "/mcp") {
     return handleMcp(request, {
       openDb: async () => connect(connectionString(env)),

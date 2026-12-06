@@ -9901,7 +9901,7 @@
       '<div class="sheet-field" style="flex:1 1 110px;margin:0"><label>From</label><input type="text" id="rbFrom" placeholder="YYYY-MM-DD" value="' + esc(f.from || '') + '"></div>' +
       '<div class="sheet-field" style="flex:1 1 110px;margin:0"><label>To</label><input type="text" id="rbTo" placeholder="YYYY-MM-DD" value="' + esc(f.to || '') + '"></div>' +
       '<div class="sheet-field" style="flex:1 1 130px;margin:0"><label>Kind</label><select id="rbKind">' + opt('', 'Every kind') + Object.keys(RECEIPT_KINDS).map(k => opt(k, RECEIPT_KINDS[k])).join('') + '</select></div>' +
-      '<button class="payroll-btn payroll-btn-secondary" id="rbApply">Show</button></div>';
+      '<button class="payroll-btn payroll-btn-secondary" id="rbApply">Show</button>' + exportButtonHTML_('books', 'Download (CSV)') + '</div>';
     // What was left out, or counted otherwise, each with its count, in the server's words (card P5-05c).
     const notes = Array.isArray(t.notes)
       ? t.notes.map(x => '<div class="payroll-rate" data-books-note="' + esc(x.about) + '">' + esc(x.words) + '</div>').join('')
@@ -9944,6 +9944,8 @@
     };
     const more = $('rbMore');
     if (more) more.onclick = () => { haptic(); loadReceiptBooks_(b, { before: r.next }); };
+    const ex = view.querySelector('[data-export="books"]');
+    if (ex) ex.onclick = () => { haptic(); const f = receiptState_.booksFilter || {}; openExportSheet_('books', { business: b, businessName: r.businessName, from: f.from, to: f.to, kind: f.kind }); };
     view.querySelectorAll('[data-books-id]').forEach(el => { el.onclick = () => { haptic(); openReceiptOnBooks_(el.dataset.booksId); }; });
   }
 
@@ -10853,6 +10855,7 @@
     if (!view.querySelector('#salesFilterCard')) {
       view.innerHTML = renderSalesScaffold();
       wireSalesFilters();
+      if (isOpsApp_()) salesExportRow_();
     }
     const args = [state.token, f];
     if (force || !cacheFresh('rpcGetSalesDashboard', args, TTL_SEMI)) {
@@ -12350,6 +12353,7 @@
     try {
       const items = await cachedCall('rpcGetPaymentHistory', [state.token, 25], TTL_SEMI, { force });
       renderHistoryTab(items);
+      if (isOpsApp_()) historyExportBar_();
     } catch (e) {
       handleRpcError(e, view);
     }
@@ -12408,6 +12412,129 @@
         } catch (e) { toast(e.message, 'error'); btn.disabled = false; }
       };
     });
+  }
+
+  // ============================================================
+  //  ░░  DOWNLOADS (Operations app only; card S2, ADR-0043)  ░░
+  // ============================================================
+  //  Three files, each offered on the screen that already shows the same rows: the books (Receipts, On the
+  //  books: one business), pay (History: an admin or a payroll admin only) and sales by day (Sales). A sheet
+  //  asks the range, pre-filled with the screen's own, and starts the download: rpcStartExport (which checks
+  //  who may, the range and the row limit, and makes a single-use ticket), then a hidden form POSTs the ticket
+  //  and the session token in its body (never in a URL) to /files/export/<file>. The answer is an attachment,
+  //  so the browser saves it or offers to share it, and the page stays where it is; nothing is built here.
+  //  Inside Apps Script exportOffered_ is false: no button is drawn and nothing is asked.
+  const EXPORT_ROLES_ = { books: ['admin', 'manager', 'payroll_admin'], pay: ['admin', 'payroll_admin'], sales: ['admin', 'manager', 'payroll_admin'] };
+  const EXPORT_TITLES_ = { books: 'Download the books', pay: 'Download pay', sales: 'Download sales by day' };
+  const EXPORT_WHAT_ = {
+    books: 'One row per receipt on the books, by the receipt\'s date: supplier, invoice, kind, subtotal, HST, other charges, total, how it was paid, who confirmed it. The totals are the list\'s.',
+    pay: 'One row per thing paid (a worked day or a bonus), by the day it was paid, for everyone: hours, rate, amount, method, who paid, and whether the payment was undone.',
+    sales: 'One row per close (a till\'s day), by date: the cashier, every figure the close recorded, the cash counted and the variance. The totals are the Sales screen\'s.',
+  };
+  function exportOffered_(file) {
+    return isOpsApp_() && !!state.me && (EXPORT_ROLES_[file] || []).indexOf(state.me.role) !== -1;
+  }
+  function exportButtonHTML_(file, label) {
+    if (!exportOffered_(file)) return '';
+    return '<button class="payroll-btn payroll-btn-secondary" data-export="' + esc(file) + '">⬇ ' + esc(label) + '</button>';
+  }
+  // The last 30 days, Toronto's today included: for a screen with no range of its own (History).
+  function exportDefaultRange_() {
+    const t = todayMidnight();
+    return { from: isoDate(addDays(t, -29)), to: isoDate(t) };
+  }
+  function openExportSheet_(file, preset) {
+    if (!exportOffered_(file)) return;
+    const p = preset || {};
+    const d = exportDefaultRange_();
+    const from = p.from || d.from;
+    const to = p.to || d.to;
+    let body = '<div class="payroll-rate" style="margin-bottom:10px">' + esc(EXPORT_WHAT_[file]) + '</div>' +
+      '<div style="display:flex;gap:8px">' +
+        '<div class="sheet-field" style="flex:1;margin:0"><label>First day</label><input type="date" id="exFrom" value="' + esc(from) + '"></div>' +
+        '<div class="sheet-field" style="flex:1;margin:0"><label>Last day</label><input type="date" id="exTo" value="' + esc(to) + '"></div>' +
+      '</div>' +
+      '<div class="payroll-rate" style="margin:6px 0 10px">At most 370 days in one file.</div>';
+    if (file === 'books') {
+      body += '<div class="payroll-rate" style="margin-bottom:6px">The books of <b>' + esc(p.businessName || p.business || '') + '</b>' +
+        (p.kind ? ', ' + esc(RECEIPT_KINDS[p.kind] || p.kind) + ' only (as the list is filtered)' : '') + '.</div>' +
+        '<label style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" id="exVoided"> Add the voided and replaced receipts, marked (they are not on the books)</label>';
+    }
+    if (file === 'sales') {
+      const opt = (v, label) => '<option value="' + esc(v) + '"' + ((p.business || '') === v ? ' selected' : '') + '>' + esc(label) + '</option>';
+      body += '<div class="sheet-field"><label>Till</label><select id="exTill">' + opt('', 'Both tills') + opt('cstore', 'cstore') + opt('vape', 'vape') + '</select></div>';
+    }
+    body += '<div id="exErr" style="color:#b91c1c;font-size:13px;margin-top:8px"></div>';
+    openSheet({
+      title: EXPORT_TITLES_[file], subtitle: 'A CSV file for a spreadsheet', bodyHTML: body,
+      actionsHTML: '<button class="sheet-cancel" onclick="closeSheet()">Cancel</button><button class="btn-primary" id="exGo">Download</button>',
+    });
+    $('exGo').onclick = async () => {
+      haptic();
+      const btn = $('exGo');
+      btn.disabled = true;
+      $('exErr').textContent = '';
+      const input = { file, from: String($('exFrom').value || '').trim(), to: String($('exTo').value || '').trim() };
+      if (file === 'books') {
+        input.business = p.business;
+        if (p.kind) input.kind = p.kind;
+        input.withVoided = !!($('exVoided') && $('exVoided').checked);
+      }
+      if (file === 'sales' && $('exTill').value) input.business = $('exTill').value;
+      try {
+        const r = await call('rpcStartExport', state.token, input);
+        closeSheet();
+        submitExport_(r);
+        toast('⬇ ' + r.fileName + ' · ' + r.rows + (r.rows === 1 ? ' row' : ' rows'), 'success');
+      } catch (e) {
+        if (e.message && e.message.indexOf('NOT_LOGGED_IN') !== -1) { handleRpcError(e); return; }
+        $('exErr').textContent = e.message;
+        btn.disabled = false;
+      }
+    };
+  }
+  // The download itself: a form, so the answer (an attachment) is the browser's to save; the ticket and the
+  // token travel in the POST body only.
+  function submitExport_(r) {
+    const form = document.createElement('form');
+    form.method = 'POST';
+    form.action = r.action;
+    form.style.display = 'none';
+    [['ticket', r.ticket], ['token', state.token]].forEach(([name, value]) => {
+      const i = document.createElement('input');
+      i.type = 'hidden';
+      i.name = name;
+      i.value = value;
+      form.appendChild(i);
+    });
+    document.body.appendChild(form);
+    form.submit();
+    document.body.removeChild(form);
+  }
+  // History: the pay button under "← More", for a pay viewer only.
+  function historyExportBar_() {
+    const view = $('view-history');
+    if (!view || !exportOffered_('pay') || view.querySelector('[data-export="pay"]')) return;
+    const bar = document.createElement('div');
+    bar.style.cssText = 'display:flex;margin:0 0 10px';
+    bar.innerHTML = exportButtonHTML_('pay', 'Download pay (CSV)');
+    const back = view.querySelector('.more-back');
+    view.insertBefore(bar, back ? back.nextSibling : view.firstChild);
+    bar.querySelector('[data-export]').onclick = () => { haptic(); openExportSheet_('pay', {}); };
+  }
+  // Sales: the button at the foot of the filter card, with the screen's range and till.
+  function salesExportRow_() {
+    const card = $('salesFilterCard');
+    if (!card || !exportOffered_('sales') || card.querySelector('[data-export="sales"]')) return;
+    const row = document.createElement('div');
+    row.className = 'filter-row';
+    row.innerHTML = '<div class="filter-field" style="grid-column:1/-1">' + exportButtonHTML_('sales', 'Download sales by day (CSV)') + '</div>';
+    card.appendChild(row);
+    row.querySelector('[data-export]').onclick = () => {
+      haptic();
+      const f = state.salesFilters || {};
+      openExportSheet_('sales', { from: f.startDate, to: f.endDate, business: f.company || '' });
+    };
   }
 
   // ============================================================

@@ -1,9 +1,9 @@
 # Review before real data (Dec 5, 2026)
 
-Status: **all of section A is fixed** (Dec 5 and 6, cards R1 to R7; what
-each did, and what was left as found, is in the
-[task ledger](2026-11-operations-app-tasks.md)). Section B and section C
-are not started. The findings below are as reported, before the
+Status: **sections A and B are fixed** (Dec 5 and 6, cards R1 to R10 and S1
+to S6; what each did, and what was left as found, is in the
+[task ledger](2026-11-operations-app-tasks.md)). Section C (after the
+switch) is not started. The findings below are as reported, before the
 fixes. Six independent reviewers each ran the Operations app locally at
 commit `875d25d`, with the same fictional store the hosted staging app
 uses, and reported. None changed the code. This page is their findings

@@ -155,6 +155,7 @@ its amount, and its status moves `pending → paid`.
   paid is topped up by a proposed adjustment and never taken back, and a
   payment racing a recalculation is refused if the recalculation cancelled the
   bonus first ([recalculating a week](commissions.md#recalculating-a-week-operations-app)).
+- **The pay file is pay** (card S2, [ADR-0043](../adr/0043-exports-are-plain-csv-through-single-use-tickets.md)): only `viewerCanSeePay` (admin, payroll admin) is offered it or can make it, by the call and by the route; a ticket works once, for its person; voided payments are rows marked *Voided*, and the standing amounts add up to History's.
 
 ## Code map
 
@@ -193,6 +194,13 @@ the payroll RPCs. A payroll suite (oldest-first, overpayment, undo) is on the
   a payment ask in the app's own sheet, not the browser's box: the pay sheet says
   which days the amount pays; an undo asks why, and the reason is kept on the
   payment and in its audit row. Inside Apps Script nothing changes.
+| `ops/test/exports.test.ts` | card S2, through the Worker's own fetch and the real router against a real database: who may make each file by the call and by the route (the pay file refused to a manager and an employee, also with a ticket made for someone else); a ticket single use (twice, three at once), for its own file only, two minutes, its person's role checked again; POST only, the app's origin only; the range (370 days, real days, one business for the books) and the row limit (20,000, refused with words by the call and the route, never cut; exactly 20,000 made whole); each file's sums equal its screen's for the same range to the cent; voided and replaced receipts out of the books file and in it, with their status, on request; blanks blank, negatives numbers, a formula-looking supplier prefixed; the audit rows (who, file, range, business, rows; never the contents or the ticket); the headers |
+| `ops/test/exports-csv.test.ts` | card S2: the one CSV function as a table: each type, blanks, negatives, formula-looking text (`=`, `+`, `-`, `@`, tab, CR), RFC 4180 quoting (commas, quotes, newlines), accents, the BOM and CRLF |
+| `tests/suites/ui-exports.js` | card S2: who is offered which download button (pay: admin and payroll admin only; none inside Apps Script, for any role); where each button is; what a sheet pre-fills and sends; the ticket and token posted in a hidden form's body, never a URL; a refusal shown in the sheet; the touched functions byte for byte as at a84dc85 with the Operations-only lines taken out |
+
+## History
+
+- **Dec 2026 (card S2, review B2):** History has a **Download pay (CSV)** button under *← More*, for an admin or a payroll admin only (a manager and an employee are not offered it and the server refuses them): one row per worked day or bonus paid, for everyone, for a range, undone payments marked ([ADR-0043](../adr/0043-exports-are-plain-csv-through-single-use-tickets.md); [the owner's guide](../guides/exports.md)).
 
 - **Dec 2026 (card S1, review B9):** this page no longer says paying stops on a
   schedule mismatch: the check never fired, in either app. The Operations app

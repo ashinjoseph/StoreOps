@@ -186,6 +186,9 @@ H.uiScripts().forEach(([label, js]) => {
       closeSheet: () => { w.closed++; },
       handleRpcError: e => w.toasts.push('error:' + e.message),
       moreBack: () => '<button>← More</button>',
+      // Card S2: the books' download button is tests/suites/ui-exports.js's; here it draws nothing.
+      exportButtonHTML_: () => '',
+      openExportSheet_: () => {},
       state: { token: TOKEN, me: { role: opts.role } },
       call: async (m, ...a) => { w.calls.push([m, a]); return w.answers[m]; },
       cachedCall: async (m, a) => { w.calls.push([m, a]); const x = w.answers[m]; return typeof x === 'function' ? x(...a) : x; },
@@ -1607,6 +1610,7 @@ pending.push(...H.uiScripts().map(([label, js]) => ({ label, js })).map(async ({
       $: id => els[id], haptic: () => {}, toast: (msg, kind) => w.toasts.push(String(msg) + '|' + String(kind)),
       openSheet: o => { w.sheets.push(o); els.sheetBody.innerHTML = o.bodyHTML || ''; els.sheetActions.innerHTML = o.actionsHTML || ''; },
       closeSheet: () => { w.closed++; }, handleRpcError: e => w.toasts.push('error:' + e.message), moreBack: () => '<button>← More</button>',
+      exportButtonHTML_: () => '', openExportSheet_: () => {}, // card S2: tests/suites/ui-exports.js
       state: { token: TOKEN, me: { role } },
       call: async (m, ...a) => { w.calls.push([m, a]); const x = answers[m]; return typeof x === 'function' ? x(...a) : x; },
       cachedCall: async (m, a) => { w.calls.push([m, a]); const x = answers[m]; return typeof x === 'function' ? x(...a) : x; },

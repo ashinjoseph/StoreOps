@@ -63,6 +63,8 @@ const COVERED: Record<string, string> = {
   rpcSetLegacyBusiness: "test/legacy-purchases.test.ts", rpcLinkLegacySupplier: "test/legacy-purchases.test.ts",
   rpcSetPriceFlag: "test/costs.test.ts", rpcJoinItems: "test/costs.test.ts", rpcObserveEarlierReceipts: "test/costs.test.ts",
   rpcAddReceiptCanadianAmount: "test/receipt-kinds.test.ts", rpcSettleReceiptEmail: "test/receipt-emails.test.ts",
+  // Card S2: writes one audit_log row (its ticket), a table 0022 did not change; called as ops_app through the Worker.
+  rpcStartExport: "test/exports.test.ts",
 };
 
 // ── The run ────────────────────────────────────────────────

@@ -63,6 +63,7 @@
     { "name": "rpcAllowSignIn", "params": ["token", "input"], "roles": ["admin", "manager"], "needs_session": true },
     { "name": "rpcPreviewCommissionRecalc", "params": ["token", "input"], "roles": ["admin", "payroll_admin"], "needs_session": true },
     { "name": "rpcRecalculateCommissionWeek", "params": ["token", "input"], "roles": ["admin", "payroll_admin"], "needs_session": true },
-    { "name": "rpcGetCommissionWeekMarks", "params": ["token"], "roles": ["admin", "payroll_admin"], "needs_session": true }
+    { "name": "rpcGetCommissionWeekMarks", "params": ["token"], "roles": ["admin", "payroll_admin"], "needs_session": true },
+    { "name": "rpcStartExport", "params": ["token", "input"], "roles": ["admin", "manager", "payroll_admin"], "needs_session": true }
   ]
 }

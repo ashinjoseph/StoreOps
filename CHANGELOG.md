@@ -2699,3 +2699,31 @@ No migration, no ADR. New: `ops/test/settings-s5.test.ts`,
 (four expectations), and the lifted function lists of `ops-ui-build`,
 `ui-backups`, `ui-review-r2` and `ui-till-link` (one more helper). Written first
 and seen failing against BASE.
+
+### Take the figures out: a CSV of the books, of pay, and of each day's sales (card S2; the review of Dec 5, item B2)
+
+- **Three downloads, in the Operations app only**, each on the screen that already shows its rows
+  ([ADR-0043](docs/adr/0043-exports-are-plain-csv-through-single-use-tickets.md); the owner's guide, column by
+  column: [Downloads](docs/guides/exports.md)):
+  - **The books**: *Download (CSV)* beside *Show* on *On the books* (admin, manager, payroll admin). One row per
+    receipt on the books of one business for a range; voided and replaced receipts only on request, marked. The
+    file's subtotal, HST and total are the list's totals to the cent.
+  - **Pay**: *Download pay (CSV)* under *← More* on History, for an admin or a payroll admin only; a manager and an
+    employee are not offered it and the server refuses them, by the call and by the file's address. One row per
+    worked day or bonus paid, for everyone; undone payments marked.
+  - **Sales by day**: *Download sales by day (CSV)* at the foot of the Sales filters (admin, manager, payroll
+    admin). One row per close, every figure in the close's own card shape, the cash counted and the variance;
+    the totals are the screen's.
+- **The file is plain**: UTF-8 with a BOM, a header in plain English, `YYYY-MM-DD` dates, money as plain numbers,
+  a blank as a blank (never 0), and no cell that a spreadsheet would run as a formula (a supplier named `=cmd` is
+  written `'=cmd`; a negative amount stays a number).
+- **Fetched once**: a signed-in call checks who may, the range (at most 370 days) and the rows (at most 20,000,
+  refused with words, never cut) and makes a ticket; the page posts it in a hidden form with the session in the
+  body, never a URL. A ticket works once, for two minutes, for the person who asked and the file asked for.
+  Every file is in the audit log (who, which file, the range, the business, the rows; never the contents).
+
+New: `rpcStartExport` and `POST /files/export/<file>` (`ops/src/exports/`), `ops/test/exports.test.ts`,
+`ops/test/exports-csv.test.ts`, `tests/suites/ui-exports.js`, ADR-0043, `docs/guides/exports.md`. No migration:
+the ticket is two rows of the append-only audit log. Changed: `ops/test/app-role-writes.test.ts` lists the new
+call as covered by its suite; `tests/suites/ui-receipts.js` gives its lifted screen a stub of the new button
+function. Written first and seen failing, and against nine deliberate mutations.
