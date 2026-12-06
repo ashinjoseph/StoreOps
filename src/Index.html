@@ -3680,6 +3680,14 @@
     return (res.commissionRunsTouched || []).length ? ['A commission run covers this day: recalculate that week on the Commissions screen.'] : [];
   }
 
+  // Card R10: what the change did to a commission already worked out, in the server's
+  // words for this viewer (an admin: who was paid too much and how much; a manager: no
+  // figure, name or rule). Operations app only: inside Apps Script nothing is added.
+  function commissionFlagNotes_(res) {
+    if (!isOpsApp_() || !res || !res.commissionFlag || !Array.isArray(res.commissionFlag.words)) return [];
+    return res.commissionFlag.words.map(w => esc(String(w)));
+  }
+
   // What the server says has changed and gone stale, in words.
   function tillCorrectionResultHTML_(res) {
     const t = (v, blank) => esc(tillFigure_(v, blank));
@@ -3691,6 +3699,7 @@
     const notes = [];
     if (res.staleReconcile) notes.push('This day was reconciled on the old figures: run the reconcile for it again.');
     commissionStaleNotes_(res).forEach(n => notes.push(n));
+    commissionFlagNotes_(res).forEach(n => notes.push(n));
     if (res.nextLottoSession) notes.push('The next cstore close (' + esc(res.nextLottoSession.date) + ') worked out its expected cash from the old reserve count: check it too.');
     notes.forEach(n => { html += '<div class="tc-stale" style="font-size:12px;color:#92611a;margin-top:8px">' + n + '</div>'; });
     return html + '</div>';
@@ -3920,6 +3929,7 @@
         (o.endTime ? ' to ' + esc(missedClock_(o.endTime)) : ' (still open)') + ': one person may run both tills.</div>';
     });
     if (p.floatNote) html += '<div class="ms-note" style="font-size:12px;margin-top:6px;color:#4a4e59">' + esc(p.floatNote) + '</div>';
+    commissionFlagNotes_(p).forEach(n => { html += '<div class="ms-warn" style="font-size:12px;margin-top:6px;color:#92611a">' + n + '</div>'; });
     return html;
   }
 
@@ -3934,6 +3944,7 @@
     const notes = [];
     if (res.staleReconcile) notes.push('This day was reconciled on the old figures: run the reconcile for it again.');
     commissionStaleNotes_(res).forEach(n => notes.push(n));
+    commissionFlagNotes_(res).forEach(n => notes.push(n));
     if (res.nextLottoSession) notes.push('The next cstore close (' + esc(res.nextLottoSession.date) + ') worked out its expected cash from the old reserve count: check it too.');
     notes.forEach(n => { html += '<div class="tc-stale" style="font-size:12px;color:#92611a;margin-top:8px">' + n + '</div>'; });
     return html + '</div>';

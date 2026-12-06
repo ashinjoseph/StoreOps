@@ -51,7 +51,7 @@
 // A week that never had a run is refused ("This week has no run: use Run."): nothing was proposed, so nothing
 // needs putting right, and the first calculation of a week is the run's (with its run row and notice).
 import type { Db } from "../db/client";
-import { lockRow, type Tx } from "../db/tx";
+import { aside, lockRow, type Tx } from "../db/tx";
 import * as audit from "../lib/audit";
 import { addDays, endOfDay, formatDate, getMondayOf, parseDate } from "../lib/dates";
 import { newId } from "../lib/ids";
@@ -187,7 +187,7 @@ async function firstRunOf(db: Db, week: Week): Promise<string | null> {
 }
 
 /** Work out the whole recalculation of `week`. Writes nothing. The internal reasons are for apply. */
-async function workOut(db: Db, week: Week, now: Date): Promise<{ preview: RecalcPreview; reasons: Map<string, string>; week: Week }> {
+async function workOut(db: Db, week: Week, now: Date, pending?: PendingSales): Promise<{ preview: RecalcPreview; reasons: Map<string, string>; week: Week }> {
   const runId = await firstRunOf(db, week);
   if (!runId) throw new Error(NO_RUN);
 
@@ -203,6 +203,30 @@ async function workOut(db: Db, week: Week, now: Date): Promise<{ preview: Recalc
   );
   const salesMap = new Map<string, sales.StaffCompanyTotal>();
   for (const s of await sales.aggregateByStaffCompany(db, week.weekStart, week.weekEnd)) salesMap.set(s.staffId + "|" + s.company, s);
+  if (pending) {
+    // A row not yet written (the missed-shift preview, card R10), added as the aggregate adds a row: its
+    // Sales.totalForRow, then the engine's rounding. Every figure is in cents, so the sum is the same.
+    salesRows.push(pending);
+    const k = pending.staff_id + "|" + pending.company;
+    const has = salesMap.get(k);
+    const n = (v: number | string | null): number | null => (v === null || v === undefined ? null : Number(v));
+    const add = sales.totalForRow({
+      cashSales: n(pending.cash_sales) ?? 0,
+      creditCardSales: n(pending.credit_card_sales),
+      debitCardSales: n(pending.debit_card_sales),
+      cardTotalSales: n(pending.card_total_sales),
+      miscCashSales: n(pending.misc_cash_sales) ?? 0,
+      miscCreditSales: n(pending.misc_credit_sales),
+      miscDebitSales: n(pending.misc_debit_sales),
+      miscCardSales: n(pending.misc_card_sales),
+    });
+    salesMap.set(
+      k,
+      has
+        ? { ...has, total: roundMoney(has.total + add), sessionCount: has.sessionCount + 1 }
+        : { staffId: pending.staff_id, company: pending.company, total: add, cashTotal: 0, cardTotal: 0, cashbackTotal: 0, sessionCount: 1 },
+    );
+  }
 
   const rows = await db.query<BonusRow>(
     `select bonus_id, staff_id, company, source_rule_id, amount, status, notes from ops.bonuses
@@ -358,6 +382,117 @@ async function workOut(db: Db, week: Week, now: Date): Promise<{ preview: Recalc
     fingerprint: await sha256(JSON.stringify(basis)),
   };
   return { preview, reasons, week };
+}
+
+// ── The flag a sales change carries (card R10, ADR-0038 "Changed (Dec 6, the owner)") ──
+//
+// The owner: "just flag it to admin/manager when he did the correction". A till correction and a missed shift
+// answer, for the week of the day they changed when a run covers it, what the recalculation preview (workOut:
+// the same code, never a copy) says now, on the sales as they are after the write: who was paid more than the
+// corrected sales give, and whether anything else would change. The words for each role are made here too.
+
+/** A sales row not yet written (the missed-shift preview): as ops.sales holds it, a blank figure null. */
+export type PendingSales = RawSales;
+
+/** What a sales change did to the commission of one week, by the recalculation's own preview. */
+export interface CommissionFlag {
+  weekStart: string;
+  /** Paid more than the corrected sales give, one entry per person (their lines of the week, summed with the engine's rounding). */
+  overpaid: Array<{ staffId: string; staffName: string; amount: number }>;
+  /** Anything else would change: a proposal or an unpaid bonus, a new one due, more due on a paid one. */
+  needsRecalculating: boolean;
+}
+
+/** What a module answers before the role decides the words: each week that would change, or that the check failed. */
+export interface FlagState {
+  weeks: CommissionFlag[];
+  failed: boolean;
+  /** "This correction" or "This shift": what a manager's line starts with. */
+  subject: string;
+}
+
+/** What the answer carries: the words; for someone who may see pay, the weeks too. */
+export interface FlagAnswer {
+  words: string[];
+  weeks?: CommissionFlag[];
+  failed?: boolean;
+}
+
+export const FLAG_FAILED = "The commission could not be checked: look at the Commissions screen.";
+
+/** The week of `day` as a recalculation would see it now; null when nothing would change or the week has no run. Writes nothing. */
+export async function flagFor(db: Db, day: string, now: Date, pending?: PendingSales): Promise<CommissionFlag | null> {
+  const d = parseDate(day);
+  if (!d || Number.isNaN(d.getTime())) return null;
+  const monday = getMondayOf(d);
+  const weekEnd = endOfDay(addDays(monday, 6));
+  const week: Week = { weekStart: monday, weekEnd, monday: formatDate(monday), sunday: formatDate(weekEnd) };
+  let p: RecalcPreview;
+  try {
+    p = (await workOut(db, week, now, pending)).preview;
+  } catch (err) {
+    if (err instanceof Error && err.message === NO_RUN) return null;
+    throw err;
+  }
+  const changed = p.lines.filter((l) => l.action !== "none");
+  if (changed.length === 0) return null;
+  const overpaid: CommissionFlag["overpaid"] = [];
+  for (const l of changed) {
+    if (!(l.overpaid > 0)) continue;
+    const o = overpaid.find((x) => x.staffId === l.staffId);
+    if (o) o.amount = roundMoney(o.amount + l.overpaid);
+    else overpaid.push({ staffId: l.staffId, staffName: l.staffName, amount: roundMoney(l.overpaid) });
+  }
+  return { weekStart: p.weekStart, overpaid, needsRecalculating: changed.some((l) => l.action !== "overpaid") };
+}
+
+/**
+ * The flag of a sales change on `day`, for a module's answer: call it only when a run covers the day. It only
+ * reads, inside `aside`: if it fails, the transaction goes on as it was and the answer says it could not be checked.
+ */
+export async function flagSalesChange(db: Db, day: string, now: Date, subject: string, pending?: PendingSales): Promise<FlagState> {
+  try {
+    const f = await aside(db, (inner) => flagFor(inner, day, now, pending));
+    return { weeks: f ? [f] : [], failed: false, subject };
+  } catch {
+    return { weeks: [], failed: true, subject };
+  }
+}
+
+/**
+ * The flag in words for this viewer. Someone who may see pay: each person paid too much, by name and amount,
+ * and one line when anything else would change. Anyone else (a manager): one line per week, with no figure,
+ * name or rule; nothing when the check failed (the sheet's own line about the run stays).
+ */
+export function flagAnswer(state: FlagState | null, canSeePay: boolean): FlagAnswer | null {
+  if (!state) return null;
+  const words: string[] = [];
+  if (canSeePay) {
+    if (state.failed) words.push(FLAG_FAILED);
+    for (const w of state.weeks) {
+      for (const o of w.overpaid) words.push(o.staffName + " was paid " + fm(o.amount) + " more commission for the week of " + w.weekStart + " than the corrected sales give. Nothing is taken back automatically.");
+      if (w.needsRecalculating) words.push("The week of " + w.weekStart + " needs recalculating: open Commissions.");
+    }
+    return { words, weeks: state.weeks, failed: state.failed };
+  }
+  for (const w of state.weeks) {
+    if (w.overpaid.length) words.push(state.subject + " changes a commission for the week of " + w.weekStart + ", and one was already paid: tell an admin.");
+    else if (w.needsRecalculating) words.push(state.subject + " changes a commission for the week of " + w.weekStart + ": an admin or payroll admin will recalculate it.");
+  }
+  return { words };
+}
+
+/** What the change's audit row keeps under `after` (the audit log is admin only: the person and amount are there), or nothing. */
+export function flagAudit(state: FlagState | null): { commission?: Record<string, unknown> } {
+  if (!state) return {};
+  if (state.failed) return { commission: { notes: ["commission: could not be checked"], failed: true } };
+  const notes: string[] = [];
+  for (const w of state.weeks) {
+    if (w.overpaid.length) notes.push("commission: paid too much for the week of " + w.weekStart);
+    if (w.needsRecalculating) notes.push("commission: needs recalculating for the week of " + w.weekStart);
+  }
+  if (notes.length === 0) return {};
+  return { commission: { notes, overpaid: state.weeks.flatMap((w) => w.overpaid.map((o) => ({ weekStart: w.weekStart, ...o }))) } };
 }
 
 /** What a recalculation of the week starting `weekStart` would do. Writes nothing. (rpcPreviewCommissionRecalc) */

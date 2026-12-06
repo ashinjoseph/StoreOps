@@ -20,9 +20,10 @@ const vm = require('vm');
 const H = require('./_lib/harness');
 const DOM = require('./_lib/dom');
 const t = H.suite('Till corrections — Operations app, admin and manager, the close\'s figures');
+const FROZEN = require('fs').readFileSync(require('path').join(__dirname, '_lib', 'corrections-before-r10.txt'), 'utf8');
 
 const NEEDED = ['esc', 'money', 'signedMoney_', 'moneyInput', 'compactMoney', 'dayParts', 'isOpsApp_', 'tillRowOffers_', 'tillRowControl_',
-  'tillFigure_', 'tillCorrectionPreview_', 'tillCorrectionHTML_', 'tillCorrectionValues_', 'tillCorrectionInput_', 'tillCorrectionResultHTML_', 'commissionStaleNotes_',
+  'tillFigure_', 'tillCorrectionPreview_', 'tillCorrectionHTML_', 'tillCorrectionValues_', 'tillCorrectionInput_', 'tillCorrectionResultHTML_', 'commissionStaleNotes_', 'commissionFlagNotes_',
   'openTillCorrection_', 'renderSalesBody', 'missedShiftOffers_', 'missedShiftControl_', 'torontoWall_', 'torontoToday_',
   'salesTillWanted_', 'salesTillHostHTML_', 'salesTillDayHostHTML_', 'loadSalesTill_'];
 
@@ -70,6 +71,7 @@ H.uiScripts().forEach(([label, js]) => {
     };
     vm.createContext(w);
     vm.runInContext(lifted, w);
+    if (opts.frozen) vm.runInContext(FROZEN, w); // the frozen functions (before card R10) replace the current ones, by name
     if (opts.stubSheet) vm.runInContext('openTillCorrection_ = function (id) { opened.push(id); };', w);
     return w;
   }
@@ -278,6 +280,53 @@ H.uiScripts().forEach(([label, js]) => {
       res.indexOf('A commission run covers this day and used the old sales figures: an admin or payroll admin will re-run it.') !== -1 && res.indexOf('week ending') === -1);
     t.ok('and nothing about commissions when no run covers it', fn(world({ role: 'manager', ops: true }), 'tillCorrectionResultHTML_')({
       changed: [{ field: 'cashSales', before: 1, after: 2 }], commissionRunsTouched: [], commissionsHidden: true, commissionRunCovers: false }).indexOf('ommission') === -1);
+  }
+
+  // ── Card R10: the correction flags a commission already worked out ──
+  {
+    const base = {
+      session: session(), sales: salesRow(), changed: [{ field: 'cashSales', before: 1500, after: 1234.57 }], varianceBefore: 0, varianceAfter: 0,
+      cashRemovedBefore: 1500, cashRemovedAfter: 1234.57, totalBefore: 1500, totalAfter: 1234.57, staleReconcile: false, nextLottoSession: null,
+    };
+    const RUNS = { commissionRunsTouched: [{ runId: 'CR_1', weekEnd: '2026-09-27', status: 'paid' }] };
+    const HIDDEN = { commissionRunsTouched: [], commissionsHidden: true, commissionRunCovers: true };
+    const OVER = 'Cleo Marsh was paid $13.27 more commission for the week of 2026-09-21 than the corrected sales give. Nothing is taken back automatically.';
+    const RECALC = 'The week of 2026-09-21 needs recalculating: open Commissions.';
+    const FAILED = 'The commission could not be checked: look at the Commissions screen.';
+    const M_OVER = 'This correction changes a commission for the week of 2026-09-21, and one was already paid: tell an admin.';
+    const M_RECALC = 'This correction changes a commission for the week of 2026-09-21: an admin or payroll admin will recalculate it.';
+    const line = s => '<div class="tc-stale" style="font-size:12px;color:#92611a;margin-top:8px">' + s + '</div>';
+    const ADMIN_COVERS = line('A commission run covers this day: recalculate that week on the Commissions screen.');
+    const MANAGER_COVERS = line('A commission run covers this day and used the old sales figures: an admin or payroll admin will re-run it.');
+    const render = (role, ops, res, frozen) => fn(world({ role, ops, frozen }), 'tillCorrectionResultHTML_')(Object.assign({}, base, res));
+    const flag = (words, extra) => ({ commissionFlag: Object.assign({ words }, extra || {}) });
+
+    const a = render('admin', true, Object.assign({}, RUNS, flag([OVER], { weeks: [{ weekStart: '2026-09-21', overpaid: [{ staffId: 'S_003', staffName: 'Cleo Marsh', amount: 13.27 }], needsRecalculating: false }], failed: false })));
+    t.ok('an admin, paid too much: the covers line, then the person and the amount', a.indexOf(ADMIN_COVERS + line(OVER)) !== -1);
+    const up = render('admin', true, Object.assign({}, RUNS, flag([RECALC], { weeks: [], failed: false })));
+    t.ok('an admin, anything else: one line to open Commissions, no figure', up.indexOf(ADMIN_COVERS + line(RECALC)) !== -1 && up.indexOf('$13') === -1);
+    const both = render('admin', true, Object.assign({}, RUNS, flag([OVER, RECALC])));
+    t.ok('both: the person first, then the week', both.indexOf(line(OVER) + line(RECALC)) !== -1);
+    t.ok('an admin, the check failed: told to look at the Commissions screen', render('admin', true, Object.assign({}, RUNS, flag([FAILED], { weeks: [], failed: true }))).indexOf(ADMIN_COVERS + line(FAILED)) !== -1);
+    const none = render('admin', true, Object.assign({}, RUNS, flag([], { weeks: [], failed: false })));
+    t.eq('an admin, nothing would change: no line beyond today\'s', none, render('admin', true, RUNS, true));
+    const m = render('manager', true, Object.assign({}, HIDDEN, flag([M_OVER])));
+    t.ok('a manager, a paid one too high: the covers line, then "tell an admin"', m.indexOf(MANAGER_COVERS + line(M_OVER)) !== -1);
+    t.ok('a manager\'s result names no person, amount or rule for the commission', m.indexOf('Cleo') === -1 && m.indexOf('13.27') === -1 && m.indexOf('Vape 5%') === -1);
+    t.ok('a manager, anything else: the second sentence', render('manager', true, Object.assign({}, HIDDEN, flag([M_RECALC]))).indexOf(MANAGER_COVERS + line(M_RECALC)) !== -1);
+    t.eq('a manager, the check failed (no words): the covers line only, as before card R10', render('manager', true, Object.assign({}, HIDDEN, flag([]))), render('manager', true, HIDDEN, true));
+    const evil = render('admin', true, Object.assign({}, RUNS, flag(['<img src=x onerror="alert(1)"> & Ann\'s'])));
+    t.ok('the server\'s words are escaped', evil.indexOf('&lt;img src=x onerror=&quot;alert(1)&quot;&gt; &amp; Ann&#39;s') !== -1 && evil.indexOf('<img') === -1);
+    t.ok('a commissionFlag that is not a list of words is ignored', render('admin', true, Object.assign({}, RUNS, { commissionFlag: { words: 'x' } })) === render('admin', true, RUNS, true));
+    // Inside Apps Script: byte for byte the frozen copy, whatever an answer carries.
+    let same = true;
+    ['admin', 'manager', 'payroll_admin', 'employee'].forEach(role => [Object.assign({}, RUNS, flag([OVER, RECALC])), Object.assign({}, HIDDEN, flag([M_OVER])), RUNS, HIDDEN, { changed: [] }].forEach(res => {
+      if (render(role, false, res) !== render(role, false, res, true)) same = false;
+    }));
+    t.ok('inside Apps Script the result is byte for byte the frozen copy (before card R10), for every role and answer', same);
+    t.ok('the Operations app with no flag in the answer: byte for byte the frozen copy too', render('admin', true, RUNS) === render('admin', true, RUNS, true) && render('manager', true, HIDDEN) === render('manager', true, HIDDEN, true));
+    t.ok('the frozen copy has no Apps Script scriptlet opener', FROZEN.indexOf('<' + '?') === -1);
+    t.ok('commissionFlagNotes_ asks isOpsApp_() and escapes with esc()', /!isOpsApp_\(\)/.test(H.fnSource(js, 'commissionFlagNotes_')) && /esc\(String\(w\)\)/.test(H.fnSource(js, 'commissionFlagNotes_')) && !/\bvar\b/.test(H.fnSource(js, 'commissionFlagNotes_')));
   }
 
   t.section('The page wires it');

@@ -2401,3 +2401,38 @@ New: `ops/test/rpc-round-trips.test.ts`, `ops/test/server-timing.test.ts`,
 `tests/suites/ui-taps.js`; extended: `ops/test/staging-config.test.ts`. Written
 first and seen failing on the previous code, and against ten deliberate
 mutations.
+
+### Correcting a till says when a commission already paid is now too high (card R10; the owner, Dec 6)
+
+The owner: *"just flag it to admin/manager when he did the correction"*. In the
+Operations app only; inside Apps Script nothing changes.
+
+- After a till correction that changes a sales figure, and after a missed shift
+  is entered (and in its preview, before saving), when a commission run covers
+  the day, the sheet says what that did to the week's commission, worked out
+  by the recalculation's own preview on the sales as they now are.
+- An admin reads *&lt;name&gt; was paid $X more commission for the week of
+  &lt;Monday&gt; than the corrected sales give. Nothing is taken back
+  automatically.* for each person paid too much, and *The week of &lt;Monday&gt;
+  needs recalculating: open Commissions.* for any other difference.
+- A manager reads *This correction changes a commission for the week of
+  &lt;Monday&gt;, and one was already paid: tell an admin.* or *…: an admin or
+  payroll admin will recalculate it.*, with no amount, name or rule, their own
+  till included.
+- The correction's audit row keeps it (*commission: paid too much for the week
+  of &lt;Monday&gt;*, with the person and the amount), and the week is marked
+  **Sales changed since this run** on the Commissions screen.
+- The check never costs the correction: it only reads, in a savepoint (the new
+  `aside` in `ops/src/db/tx.ts`); if it fails the correction is saved and an
+  admin reads *The commission could not be checked: look at the Commissions
+  screen.* It is skipped when no run covers the day, and adds eleven round
+  trips (nine reads, the savepoint and its release) when one does. No call,
+  column or grant was added; nothing is taken back
+  ([ADR-0038](docs/adr/0038-a-recalculated-week-replaces-proposals-and-adjusts-what-was-paid.md#changed-dec-6-the-owner-the-correction-itself-flags-an-overpaid-commission)).
+
+New: `ops/test/correction-commission-flag.test.ts`, the `aside` cases in
+`ops/test/db-tx.test.ts`, the card R10 sections of
+`tests/suites/ui-till-corrections.js` and `tests/suites/ui-missed-shifts.js`
+(with the frozen `tests/suites/_lib/corrections-before-r10.txt`). Written first
+and seen failing against the code before the change, and against nine
+deliberate mutations.

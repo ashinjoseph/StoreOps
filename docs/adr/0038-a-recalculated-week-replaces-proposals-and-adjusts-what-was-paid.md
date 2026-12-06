@@ -111,3 +111,53 @@ one, not more than 370 days back), with a reason, in two calls:
 - **A new run row per recalculation, as a forced run makes.** The run list
   would show the week several times with figures that are not what the week
   now holds.
+
+## Changed (Dec 6, the owner): the correction itself flags an overpaid commission
+
+What was paid more than the corrected sales give was said only in the
+recalculation's preview, which someone opens later on the Commissions screen.
+Asked what should happen, the owner answered: *"just flag it to admin/manager
+when he did the correction"*. Since card R5 a manager corrects tills and
+enters missed shifts too, and is shown no commission figure. So, in the
+Operations app (card R10):
+
+1. **When.** After a till correction that changes a sales figure
+   (`rpcCorrectTillSession`), after a missed shift is entered
+   (`rpcEnterMissedShift`) and in its preview (`rpcPreviewMissedShift`), when a
+   run covers the day. No run over the day: nothing is worked out (the run
+   check was already made). A shift has one business date, so one week.
+2. **What.** The recalculation's own preview (`workOut`, the same code, never a
+   copy) for the day's week on the sales as they now are, in the same
+   transaction after the write (`flagFor` / `flagSalesChange` in
+   `ops/src/modules/commission-recalc.ts`). The preview of a missed shift adds
+   the row it would write to the week's, through `Sales.totalForRow` and the
+   engine's rounding, and writes nothing.
+3. **The words.** An admin (a payroll admin cannot call these): *&lt;name&gt; was
+   paid $X more commission for the week of &lt;Monday&gt; than the corrected
+   sales give. Nothing is taken back automatically.* per person, the amount
+   summed over their rules with the engine's rounding; *The week of
+   &lt;Monday&gt; needs recalculating: open Commissions.* for any other
+   difference; nothing when nothing would change. A manager: *This correction
+   changes a commission for the week of &lt;Monday&gt;, and one was already
+   paid: tell an admin.* or *This correction changes a commission for the week
+   of &lt;Monday&gt;: an admin or payroll admin will recalculate it.* (*This
+   shift* for a missed shift): no amount, no name, no rule, no run, even for
+   their own till.
+4. **The record.** The change's audit row gains `after.commission`: *commission:
+   paid too much for the week of &lt;Monday&gt;* with the person and the amount
+   (the audit log is admin only), or *needs recalculating*. The week's
+   existing mark, **Sales changed since this run**, shows whoever corrected it.
+5. **Never at the correction's cost.** The flag only reads, inside a savepoint
+   (`aside` in `ops/src/db/tx.ts`, two round trips more than its nine reads).
+   If anything in it fails, the transaction is rolled back to the savepoint, the
+   correction is kept, an admin reads *The commission could not be checked:
+   look at the Commissions screen.* and a manager the line about the run as
+   before; the audit row says *commission: could not be checked*.
+6. **Not changed:** the recalculation itself, nothing is taken back, no
+   message is sent. Attendance corrections are not flagged: hours do not feed
+   a commission (the engine sums sales only).
+
+Rejected: **working it out after the commit**, which the router does not
+offer (one transaction per call) and which would let the answer and the audit
+row disagree; **a flag in the same transaction without a savepoint**, where a
+failing read would roll the correction back.

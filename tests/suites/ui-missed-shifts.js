@@ -25,12 +25,13 @@ const fs = require('fs');
 const path = require('path');
 const t = H.suite('Missed shifts — Operations app, admin and manager, a past day');
 const FROZEN = fs.readFileSync(path.join(__dirname, '_lib', 'schedule-sales-before-r4.txt'), 'utf8');
+const FROZEN_R10 = fs.readFileSync(path.join(__dirname, '_lib', 'corrections-before-r10.txt'), 'utf8');
 
 const NEEDED = ['esc', 'money', 'signedMoney_', 'moneyInput', 'compactMoney', 'dayParts', 'isOpsApp_', 'tillRowOffers_', 'tillRowControl_', 'tillFigure_',
   'torontoWall_', 'torontoToday_', 'torontoInstant_', 'instantFromLocal_',
   'missedShiftOffers_', 'missedShiftControl_', 'missedShiftShape_', 'missedShiftShapeFrom_', 'missedShiftFiguresHTML_', 'missedShiftHTML_',
   'missedShiftValues_', 'missedShiftInput_', 'missedClock_', 'missedShiftHoursText_', 'missedShiftSummaryHTML_', 'missedShiftResultHTML_',
-  'missedShiftDayBefore_', 'missedShiftPeopleFor_', 'managerMayFix_', 'commissionStaleNotes_', 'scheduleRoles_', 'openMissedShift_', 'renderSalesBody', 'salesTillWanted_', 'salesTillHostHTML_', 'salesTillDayHostHTML_', 'loadSalesTill_'];
+  'missedShiftDayBefore_', 'missedShiftPeopleFor_', 'managerMayFix_', 'commissionStaleNotes_', 'commissionFlagNotes_', 'scheduleRoles_', 'openMissedShift_', 'renderSalesBody', 'salesTillWanted_', 'salesTillHostHTML_', 'salesTillDayHostHTML_', 'loadSalesTill_'];
 const MINE = NEEDED.filter(n => /^missed|^openMissedShift_$/.test(n));
 
 const pending = [];
@@ -102,6 +103,7 @@ H.uiScripts().forEach(([label, js]) => {
     vm.createContext(w);
     vm.runInContext(lifted, w);
     if (opts.frozen) vm.runInContext(FROZEN, w); // the frozen functions replace the current ones, by name
+    if (opts.frozenR10) vm.runInContext(FROZEN_R10, w); // the result lines before card R10
     if (opts.stubSheet) vm.runInContext('openMissedShift_ = function (d) { opened.push(d); };', w);
     return w;
   }
@@ -347,6 +349,36 @@ H.uiScripts().forEach(([label, js]) => {
     const res = fn(world({ role: 'manager', ops: true }), 'missedShiftResultHTML_')(answerOf({ commissionRunsTouched: [], commissionsHidden: true, commissionRunCovers: true }));
     t.ok('a manager\'s result says a commission run covers the day and an admin or payroll admin will re-run it, naming no run',
       res.indexOf('A commission run covers this day and used the old sales figures: an admin or payroll admin will re-run it.') !== -1 && res.indexOf('week ending') === -1);
+  }
+
+  // ── Card R10: the preview and the result flag a commission already worked out ──
+  {
+    const RUNS = { commissionRunsTouched: [{ runId: 'CR_1', weekEnd: '2026-09-13', status: 'paid' }] };
+    const HIDDEN = { commissionRunsTouched: [], commissionsHidden: true, commissionRunCovers: true, payHidden: true };
+    const RECALC = 'The week of 2026-09-07 needs recalculating: open Commissions.';
+    const M_RECALC = 'This shift changes a commission for the week of 2026-09-07: an admin or payroll admin will recalculate it.';
+    const warn = s => '<div class="ms-warn" style="font-size:12px;margin-top:6px;color:#92611a">' + s + '</div>';
+    const stale = s => '<div class="tc-stale" style="font-size:12px;color:#92611a;margin-top:8px">' + s + '</div>';
+    const html = (name, role, ops, res, frozenR10) => fn(world({ role, ops, frozenR10 }), name)(answerOf(res));
+    const flag = words => ({ commissionFlag: { words } });
+
+    const sum = html('missedShiftSummaryHTML_', 'admin', true, Object.assign({}, RUNS, flag([RECALC])));
+    t.ok('the preview shows the flag before saving (an admin)', sum.endsWith(warn(RECALC)));
+    const msum = html('missedShiftSummaryHTML_', 'manager', true, Object.assign({}, HIDDEN, flag([M_RECALC])));
+    t.ok('and a manager\'s, with no figure', msum.endsWith(warn(M_RECALC)) && warn(M_RECALC).indexOf('$') === -1);
+    const res = html('missedShiftResultHTML_', 'admin', true, Object.assign({}, RUNS, flag([RECALC])));
+    t.ok('the result shows it after the covers line (an admin)', res.indexOf(stale('A commission run covers this day: recalculate that week on the Commissions screen.') + stale(RECALC)) !== -1);
+    const mres = html('missedShiftResultHTML_', 'manager', true, Object.assign({}, HIDDEN, flag([M_RECALC])));
+    t.ok('and a manager\'s second sentence after theirs', mres.indexOf(stale('A commission run covers this day and used the old sales figures: an admin or payroll admin will re-run it.') + stale(M_RECALC)) !== -1);
+    t.ok('the words are escaped', html('missedShiftResultHTML_', 'admin', true, Object.assign({}, RUNS, flag(['<b>x</b>']))).indexOf('&lt;b&gt;x&lt;/b&gt;') !== -1);
+    t.eq('nothing would change: the preview and the result as before card R10',
+      [html('missedShiftSummaryHTML_', 'admin', true, Object.assign({}, RUNS, flag([]))), html('missedShiftResultHTML_', 'admin', true, Object.assign({}, RUNS, flag([])))],
+      [html('missedShiftSummaryHTML_', 'admin', true, RUNS, true), html('missedShiftResultHTML_', 'admin', true, RUNS, true)]);
+    let same = true;
+    ['admin', 'manager', 'payroll_admin', 'employee'].forEach(role => [Object.assign({}, RUNS, flag([RECALC])), Object.assign({}, HIDDEN, flag([M_RECALC])), RUNS, HIDDEN].forEach(r => {
+      ['missedShiftSummaryHTML_', 'missedShiftResultHTML_'].forEach(n => { if (html(n, role, false, r) !== html(n, role, false, r, true)) same = false; });
+    }));
+    t.ok('inside Apps Script the preview and the result are byte for byte the frozen copy (before card R10), whatever an answer carries', same);
   }
 
   t.section('The page wires it');

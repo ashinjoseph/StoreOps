@@ -1,0 +1,55 @@
+// Frozen before card R10 (commit c67cbcd): the till correction's and the missed shift's result lines exactly as they were.
+// Inside Apps Script the page must still render what these render (tests/suites/ui-till-corrections.js, ui-missed-shifts.js).
+function commissionStaleNotes_(res) {
+    if (res.commissionsHidden) return res.commissionRunCovers ? ['A commission run covers this day and used the old sales figures: an admin or payroll admin will re-run it.'] : [];
+    // Card R6: an admin or payroll admin recalculates the week on the Commissions screen.
+    return (res.commissionRunsTouched || []).length ? ['A commission run covers this day: recalculate that week on the Commissions screen.'] : [];
+  }
+
+function tillCorrectionResultHTML_(res) {
+    const t = (v, blank) => esc(tillFigure_(v, blank));
+    let html = '<div id="tcResult" style="font-size:14px;color:#1a1a1a;line-height:1.6">';
+    if (!res.changed || !res.changed.length) return html + 'Nothing changed: the figures were already these.</div>';
+    html += 'Variance ' + t(res.varianceBefore, 'not worked out') + ' → ' + t(res.varianceAfter, 'not worked out') + '. ' +
+      'Cash removed ' + t(res.cashRemovedBefore, 'not worked out') + ' → ' + t(res.cashRemovedAfter, 'not worked out') + '. ' +
+      'Day\'s total ' + t(res.totalBefore, 'not entered') + ' → ' + t(res.totalAfter, 'not entered') + '.';
+    const notes = [];
+    if (res.staleReconcile) notes.push('This day was reconciled on the old figures: run the reconcile for it again.');
+    commissionStaleNotes_(res).forEach(n => notes.push(n));
+    if (res.nextLottoSession) notes.push('The next cstore close (' + esc(res.nextLottoSession.date) + ') worked out its expected cash from the old reserve count: check it too.');
+    notes.forEach(n => { html += '<div class="tc-stale" style="font-size:12px;color:#92611a;margin-top:8px">' + n + '</div>'; });
+    return html + '</div>';
+  }
+
+function missedShiftSummaryHTML_(p) {
+    const s = p.session || {};
+    let html = '<div class="compute-row"><span>Expected cash:</span> <strong>' + tillFigure_(s.expectedCash, 'not worked out') + '</strong></div>' +
+      '<div class="compute-row"><span>Variance:</span> <strong id="msVariance" class="compute-variance-' + esc(p.varianceStatus) + '">' + signedMoney_(p.variance) + ' (' + esc(p.varianceStatus) + ')</strong></div>' +
+      '<div class="compute-row"><span>Cash removed:</span> <strong id="msCashRemoved">' + money(p.cashRemoved) + '</strong></div>' +
+      '<div class="compute-row"><span>Total:</span> <strong id="msTotal">' + money(p.total) + '</strong></div>' +
+      '<div class="ms-note" id="msHours" style="font-size:12px;margin-top:6px">' + missedShiftHoursText_(p) + '</div>';
+    if (p.lotto) html += '<div class="ms-note" style="font-size:12px;margin-top:6px">' + (p.lotto.previousCount !== null && p.lotto.previousCount !== undefined
+      ? 'The cstore close before this shift left the reserve at ' + money(p.lotto.previousCount) + '.' : 'No earlier cstore close recorded the reserve.') + '</div>';
+    if (p.notAuthorised) html += '<div class="ms-warn" style="font-size:12px;margin-top:6px;color:#92611a">' + esc(s.staffName) + ' is not authorised for the ' + esc(s.company) + ' till now. Are you sure?</div>';
+    (p.otherTill || []).forEach(o => {
+      html += '<div class="ms-note" style="font-size:12px;margin-top:6px">' + esc(s.staffName) + ' was also on the ' + esc(o.company) + ' till from ' + esc(missedClock_(o.startTime)) +
+        (o.endTime ? ' to ' + esc(missedClock_(o.endTime)) : ' (still open)') + ': one person may run both tills.</div>';
+    });
+    if (p.floatNote) html += '<div class="ms-note" style="font-size:12px;margin-top:6px;color:#4a4e59">' + esc(p.floatNote) + '</div>';
+    return html;
+  }
+
+function missedShiftResultHTML_(res) {
+    const s = res.session || {};
+    let html = '<div id="msResult" style="font-size:14px;color:#1a1a1a;line-height:1.6">' +
+      'Entered the ' + esc(String(s.company).toUpperCase()) + ' till for ' + esc(s.staffName) + ' on ' + esc(s.date) + ', ' +
+      esc(missedClock_(s.startTime)) + ' to ' + esc(missedClock_(s.endTime)) + '. ' +
+      'Variance ' + signedMoney_(res.variance) + ' (' + esc(res.varianceStatus) + '). Cash removed ' + money(res.cashRemoved) + '. Total ' + money(res.total) + '.' +
+      '<div style="font-size:13px;margin-top:8px">' + missedShiftHoursText_(res) + '</div>';
+    const notes = [];
+    if (res.staleReconcile) notes.push('This day was reconciled on the old figures: run the reconcile for it again.');
+    commissionStaleNotes_(res).forEach(n => notes.push(n));
+    if (res.nextLottoSession) notes.push('The next cstore close (' + esc(res.nextLottoSession.date) + ') worked out its expected cash from the old reserve count: check it too.');
+    notes.forEach(n => { html += '<div class="tc-stale" style="font-size:12px;color:#92611a;margin-top:8px">' + n + '</div>'; });
+    return html + '</div>';
+  }

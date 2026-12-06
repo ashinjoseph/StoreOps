@@ -28,6 +28,11 @@
 //
 // Never touched: payments, payment items, bonuses, cash handovers, commission runs, reconcile
 // results, other sessions. Nothing is deleted. A worked day's hours are never changed.
+//
+// Card R10: when a run covers the day, the preview and the entry answer what the recalculation would now say
+// about the day's week (commission-recalc.ts flagSalesChange): the entry on the rows just written, the preview
+// with the sales row it would write added to the week's (writing nothing). One shift is one business date, so
+// it touches one week, however late it ends.
 import type { Db } from "../db/client";
 import { lockRow, type Tx } from "../db/tx";
 import * as audit from "../lib/audit";
@@ -37,6 +42,7 @@ import { attendanceId, tillSessionId } from "../lib/ids";
 import { roundMoney } from "../lib/money";
 import * as attendance from "./attendance";
 import { dayValue, daysBetween, markOwn, NOTES_CAP, OWN_DAY_MARK, payHiddenFor, readInstant, realDay, whoseDayRefusal } from "./attendance-corrections";
+import * as recalc from "./commission-recalc";
 import * as tc from "./till-corrections";
 import * as tillSessions from "./till-sessions";
 
@@ -50,6 +56,8 @@ const COMPANIES = ["cstore", "vape"];
 export const TODAY_REFUSAL = "Open and close today's till on the Shift screen.";
 export const FUTURE_REFUSAL = "A shift cannot be entered for a day that has not happened yet.";
 export const AGE_REFUSAL = `Cannot enter a shift from more than ${MAX_DAYS_BACK} days ago.`;
+/** How a manager's commission line begins (card R10). */
+const SUBJECT = "This shift";
 
 export interface MissedShiftInput {
   staffId?: unknown;
@@ -122,6 +130,8 @@ export interface MissedShiftResult {
   total: number;
   staleReconcile: boolean;
   commissionRunsTouched: tc.RunTouched[];
+  /** Card R10: what the entry does to the commission of the day's week (recalc.flagSalesChange); null when no run covers the day. */
+  commissionFlag: recalc.FlagState | null;
   nextLottoSession: { sessionId: string; date: string } | null;
 }
 
@@ -536,6 +546,9 @@ async function work(db: Db, input: MissedShiftInput, actorId: string, config: Co
 
   let sessionOut = sessionRow;
   let salesOut = salesRow;
+  // Card R10: the preview works the commission flag out as if the sales row were written (it writes nothing).
+  let commissionFlag: recalc.FlagState | null = null;
+  if (!write && commissionRunsTouched.length) commissionFlag = await recalc.flagSalesChange(db, day, now, SUBJECT, salesRow);
   if (write) {
     // 11, 9, 10: the day first (the session points at it), then the session, then its sales row.
     if (change === "created") {
@@ -590,6 +603,8 @@ async function work(db: Db, input: MissedShiftInput, actorId: string, config: Co
     sessionOut = (await write.one<tc.SessionRow>("select * from ops.till_sessions where session_id = $1", [sessionId])) as tc.SessionRow;
     salesOut = (await write.one<tc.SalesRow>("select * from ops.sales where session_id = $1", [sessionId])) as tc.SalesRow;
     attAfter = (await readAttendance(write, attId)) as AttRow;
+    // Card R10: on the sales just written, in this transaction (aside: its failing never undoes the entry).
+    if (commissionRunsTouched.length) commissionFlag = await recalc.flagSalesChange(write, day, now, SUBJECT);
 
     // 12. One audit row: the whole session, sales row and day as stored; the reason in details.
     await audit.write(
@@ -600,7 +615,7 @@ async function work(db: Db, input: MissedShiftInput, actorId: string, config: Co
         targetType: "till_sessions",
         targetId: sessionId,
         before: null,
-        after: { session: whole(sessionOut), sales: whole(salesOut), attendance: whole(attAfter), attendanceChange: change },
+        after: { session: whole(sessionOut), sales: whole(salesOut), attendance: whole(attAfter), attendanceChange: change, ...recalc.flagAudit(commissionFlag) },
         details: markOwn(actor, person.staff_id, OWN_DAY_MARK, reason as string),
       },
       { now },
@@ -626,6 +641,7 @@ async function work(db: Db, input: MissedShiftInput, actorId: string, config: Co
     total: salesV.total,
     staleReconcile,
     commissionRunsTouched,
+    commissionFlag,
     nextLottoSession,
   };
 }

@@ -151,6 +151,28 @@ changes that write no such row (a rule edited, a person switched off, a hand
 edit in the database): the button is on every week, and the preview is always
 the truth.
 
+**The correction itself says so** (card R10, the owner: *"just flag it to
+admin/manager when he did the correction"*). When a till correction changes a
+sales figure, or a missed shift is entered, and a run covers that day, the
+answer carries what the recalculation preview (the same code) now says about
+that week, on the sales just written:
+
+| Who corrected | A paid commission is now too high | Anything else would change | Nothing would change |
+|---|---|---|---|
+| an admin | *&lt;name&gt; was paid $X more commission for the week of &lt;Monday&gt; than the corrected sales give. Nothing is taken back automatically.* (one line per person) | *The week of &lt;Monday&gt; needs recalculating: open Commissions.* | no line |
+| a manager | *This correction changes a commission for the week of &lt;Monday&gt;, and one was already paid: tell an admin.* | *This correction changes a commission for the week of &lt;Monday&gt;: an admin or payroll admin will recalculate it.* | no line |
+
+A missed shift says *This shift* instead, and its preview shows the same line
+before saving (worked out as if the shift were entered: nothing is written). A
+manager's line holds no amount, no name, no rule and no run, even for their
+own till (their own commission is on My Pay). The correction's audit row
+keeps it under `after.commission` (*commission: paid too much for the week of
+&lt;Monday&gt;*, with the person and the amount), and the week shows **Sales
+changed since this run** on the Commissions screen, whoever corrected it.
+Nothing is created or taken back. If the check fails, the correction is still
+saved: an admin reads *The commission could not be checked: look at the
+Commissions screen.*, a manager the covers line as before.
+
 ### Worked example
 
 Maya Chen sells on vape; the rule is 5% of vape sales over $1,000.
@@ -233,6 +255,10 @@ payroll admin recalculates the week ([above](#recalculating-a-week-operations-ap
   [ADR-0038](../adr/0038-a-recalculated-week-replaces-proposals-and-adjusts-what-was-paid.md)):
   what it makes is proposed, an approved amount that changes is approved again,
   and it applies only what its preview showed.
+- **The correction's flag is the preview's, and never costs the correction**
+  (card R10): worked out by the recalculation's own code, after the write, in a
+  savepoint; a failure leaves the correction saved. A manager's words carry no
+  figure, name, rule or run.
 
 ## Code map
 
@@ -245,6 +271,7 @@ payroll admin recalculates the week ([above](#recalculating-a-week-operations-ap
 | Who sees (Operations app) | `ops/src/auth/roles.ts`: `requirePayViewer`, `viewerCanSeePay`; the handlers in `ops/src/rpc/handlers/commissions.ts` and `commission-rules.ts`; `ops/src/modules/till-corrections.ts` `commissionsFor`; page: `MORE_ITEMS` (`opsRoles`), `moreItemsFor_`, `prefetchTabs` |
 | Pause (Operations app) | `ops/src/cron.ts`: `runWeeklyCommissions` reads `commission_run_paused`; `ops/src/rpc/handlers/commission-pause.ts`: `rpcGetCommissionRunPaused`; `src/Index.html`: `commissionRunPaused_` |
 | Recalculate a week (Operations app) | `ops/src/modules/commission-recalc.ts`: `preview`, `apply`, `weekMarks`, `weekOf`; the engine's own `proposeLines`, `takenThisWeek`, `percentageRuleIdsOf` in `ops/src/modules/commissions.ts`; `ops/src/rpc/handlers/commission-recalc.ts`: `rpcPreviewCommissionRecalc`, `rpcRecalculateCommissionWeek`, `rpcGetCommissionWeekMarks`; `src/Index.html`: `commissionWeekMarks_`, `commissionRunRecalcHTML_`, `openCommissionRecalc_`, `commissionRecalcHTML_` |
+| The correction's flag (Operations app) | `ops/src/modules/commission-recalc.ts`: `flagFor`, `flagSalesChange`, `flagAnswer`, `flagAudit`; `ops/src/db/tx.ts`: `aside`; called by `correct` (`till-corrections.ts`) and `work` (`missed-shifts.ts`), worded per role by `commissionsFor`; `src/Index.html`: `commissionFlagNotes_` |
 
 ## Tests
 
@@ -255,11 +282,17 @@ payroll admin recalculates the week ([above](#recalculating-a-week-operations-ap
 | `ops-ui-build` (the drawer) | card R5: in the Operations app no Commissions entry and no commission warm-up for a manager; inside Apps Script the drawer is the frozen one for every role; the three reads named only by their own screens |
 | `tests/suites/ui-audit-log.js` (the line) | "The Monday run is paused (Settings)." shows only in the Operations app and only when paused; Apps Script makes no call |
 | `ops/test/commission-recalc.test.ts` (recalculating a week) | card R6: the review's case through the router (run, correct, marked, preview, apply, approve, pay, Payroll and My Pay to the cent; again up: the adjustment; down: "paid more", nothing taken back); every line of the table with a percentage and a fixed rule crossing their thresholds both ways; part paid; rounding; a legacy row; a missed shift; a later forced and Monday run propose no duplicate and skip nothing; a week with no run; the fingerprint (sales, a blank for a 0, rules, approvals, people); two applies at once; an apply racing a payment both ways; the four roles through the router and the handler; the week and reason rules; a rule ending mid-week; a person switched off since; a blank sales figure; the marks |
+| `ops/test/correction-commission-flag.test.ts` (the correction's flag) | card R10, through the router: a paid week corrected down by an admin (the name and $13.27 to the cent, as the preview), by a manager (the no-figure line; the whole answer scanned for amounts, names, the rule, the run and its total) and by a manager on their own till; up (the "needs recalculating" line, a manager's second sentence); no change (no line); a week with no run (no statement reads the rules); the round trips; the audit row; the week marked after a manager's correction; the flag failing (the rules table taken away) keeps the correction; a missed shift's preview and entry agree; a shift across a week's end |
 | `tests/suites/ui-commission-recalc.js` (the page) | card R6: what each role is offered, the mark and the recalculated line, the sheet's words and table, the reason, disabled when nothing changes, escaping; inside Apps Script the screen byte-identical to a frozen copy |
 | `commission-fixed` | a fee pays with or without sales; fee and commission both pay; order doesn't matter; once per week; stops when the rule ends; inactive pays nothing; deleted rule stops blocking; legacy rows still block; threshold makes a fee conditional; percentage rules unchanged; zero-paying rules refused |
 
 ## History
 
+- **Dec 6, 2026 (card R10, the owner):** the till correction and the missed
+  shift flag a commission they change, as they are saved (an admin: who was
+  paid how much too much; a manager: that one changed and whether one was
+  already paid); kept in the correction's audit row
+  ([ADR-0038](../adr/0038-a-recalculated-week-replaces-proposals-and-adjusts-what-was-paid.md#changed-dec-6-the-owner-the-correction-itself-flags-an-overpaid-commission)).
 - **Dec 6, 2026 (card R6, review A11, the owner):** an admin or payroll admin
   can recalculate a past week whose sales changed (Operations app): proposals
   are replaced, what was paid is adjusted by a proposed difference, nothing is

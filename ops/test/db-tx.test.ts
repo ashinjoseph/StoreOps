@@ -1,7 +1,7 @@
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { connect, DbError, type Db } from "../src/db/client";
-import { lockRow, withTransaction, type LockTable } from "../src/db/tx";
+import { aside, lockRow, withTransaction, type LockTable } from "../src/db/tx";
 import { createTestDb, superuserUrl, type TestDb } from "./helpers/db";
 
 type Conn = Db & { close(): Promise<void> };
@@ -223,5 +223,59 @@ describe("lockRow", () => {
       }
       expect(sent.length).toBe(before);
     });
+  });
+});
+
+describe("aside (card R10: a read whose failing must not undo the transaction)", () => {
+  it("a statement that fails inside it is rolled back to the savepoint; the unit commits what came before", async () => {
+    const id = nextId("tx");
+    const { spy, sent } = spyOn(db);
+    const caught = await withTransaction(spy, async (tx) => {
+      await insertStaff(tx, id);
+      const err = await aside(tx, async (inner) => {
+        await inner.query("select * from ops.no_such_table");
+      }).catch((e: unknown) => e);
+      expect(await exists(tx, id)).toBe(true); // the transaction goes on
+      return err;
+    });
+    expect(caught).toBeInstanceOf(DbError);
+    expect(sent).toContain("rollback to savepoint ops_aside");
+    expect(await exists(other, id)).toBe(true);
+  });
+
+  it("a statement failure swallowed inside it still rolls back to the savepoint and is reported", async () => {
+    const id = nextId("tx");
+    const caught = await withTransaction(db, async (tx) => {
+      await insertStaff(tx, id);
+      return aside(tx, async (inner) => {
+        await inner.query("select 1/0").catch(() => undefined);
+        return "swallowed";
+      }).catch((e: unknown) => e);
+    });
+    expect((caught as Error).message).toMatch(/inside the aside failed/);
+    expect(await exists(other, id)).toBe(true);
+  });
+
+  it("success: its value, released; a write inside it is kept; its handle is closed afterwards", async () => {
+    const id = nextId("tx");
+    let kept: Db | null = null;
+    const { spy, sent } = spyOn(db);
+    const v = await withTransaction(spy, async (tx) =>
+      aside(tx, async (inner) => {
+        kept = inner;
+        await insertStaff(inner, id);
+        return 42;
+      }),
+    );
+    expect(v).toBe(42);
+    expect(sent.filter((t) => /savepoint/.test(t))).toEqual(["savepoint ops_aside", "release savepoint ops_aside"]);
+    expect(await exists(other, id)).toBe(true);
+    await expect((kept as unknown as Db).query("select 1")).rejects.toThrow(/finished/);
+  });
+
+  it("outside a transaction it just runs; it cannot be nested", async () => {
+    expect(await aside(db, async (d) => (await d.one<{ x: number }>("select 2 as x")).x)).toBe(2);
+    const err = await withTransaction(db, async (tx) => aside(tx, async (inner) => aside(inner, async () => 1))).catch((e: unknown) => e);
+    expect((err as Error).message).toMatch(/nested/);
   });
 });

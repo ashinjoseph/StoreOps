@@ -37,6 +37,12 @@
 // or a payroll admin's (actorMayFix, the rule of a day's correction). A manager's correction of their own
 // till is audited with details beginning "Own till: ". A manager is never shown which commission runs
 // cover the day (their weeks, what became of them): only that one does (commissionsFor).
+//
+// Card R10 (ADR-0038, "Changed (Dec 6, the owner)"): when a sales figure changed and a run covers the day,
+// the answer carries what the recalculation preview now says about the day's week (commission-recalc.ts
+// flagSalesChange, worked out in this transaction after the write, in a savepoint so its failing never undoes
+// the correction): a pay viewer is told who was paid too much and how much; a manager only that a commission
+// changes and whether one was already paid. The audit row keeps it under after.commission.
 import { viewerCanSeePay } from "../auth/roles";
 import type { Db } from "../db/client";
 import { lockRow, type Tx } from "../db/tx";
@@ -45,6 +51,7 @@ import type { Config } from "../lib/config";
 import { formatDate, TZ } from "../lib/dates";
 import { roundMoney } from "../lib/money";
 import { actorMayFix, type Actor, capNotes, markOwn, REASON_MAX, REASON_MIN } from "./attendance-corrections";
+import * as recalc from "./commission-recalc";
 import * as sales from "./sales";
 import * as tillSessions from "./till-sessions";
 
@@ -158,6 +165,8 @@ export interface TillCorrectionResult {
   totalAfter: number | null;
   staleReconcile: boolean;
   commissionRunsTouched: RunTouched[];
+  /** Card R10: what the change did to the commission of the day's week (recalc.flagSalesChange); null when not checked (no run covers the day, or no sales figure changed). */
+  commissionFlag: recalc.FlagState | null;
   /** The next cstore close, whose expected cash was worked out from this session's old reserve count; null unless that count changed. */
   nextLottoSession: { sessionId: string; date: string } | null;
 }
@@ -352,13 +361,21 @@ async function whoseTillRefusal(db: Db, actor: Actor, cashierId: string): Promis
   return person && actorMayFix(actor, person) ? null : MANAGER_TILL_REFUSAL;
 }
 
+/** An answer as `commissionsFor` leaves it for one viewer. */
+export type Answered<T> = Omit<T, "commissionFlag"> & { commissionFlag?: recalc.FlagAnswer | null; commissionsHidden?: true; commissionRunCovers?: boolean };
+
 /**
  * The commission runs over a day as this viewer may see them (card R5): everything for an admin or a payroll
  * admin (viewerCanSeePay); for anyone else no run, no week and no state, only whether a run covers the day.
  */
-export function commissionsFor<T extends { commissionRunsTouched: RunTouched[] }>(view: T, canSee: boolean): T & { commissionsHidden?: true; commissionRunCovers?: boolean } {
-  if (canSee) return view;
-  return { ...view, commissionRunsTouched: [], commissionsHidden: true, commissionRunCovers: view.commissionRunsTouched.length > 0 };
+export function commissionsFor<T extends { commissionRunsTouched: RunTouched[]; commissionFlag?: recalc.FlagState | null }>(
+  view: T,
+  canSee: boolean,
+): Answered<T> {
+  // Card R10: the commission flag in this viewer's words (a manager's carry no figure, name or rule).
+  const flag = "commissionFlag" in view ? { commissionFlag: recalc.flagAnswer(view.commissionFlag ?? null, canSee) } : {};
+  if (canSee) return { ...view, ...flag };
+  return { ...view, ...flag, commissionRunsTouched: [], commissionsHidden: true, commissionRunCovers: view.commissionRunsTouched.length > 0 };
 }
 
 const OPEN_REFUSAL = "This till is still open: close it instead.";
@@ -499,7 +516,7 @@ export async function getCorrection(db: Db, sessionId: unknown, config: Config, 
 }
 
 /** Set a closed till's figures to what was really counted and sold, and everything the close derives from them. (rpcCorrectTillSession) */
-export async function correct(db: Tx, input: TillCorrectionInput, actorId: string, config: Config, now: Date, actorRole = "admin"): Promise<TillCorrectionResult> {
+export async function correct(db: Tx, input: TillCorrectionInput, actorId: string, config: Config, now: Date, actorRole = "admin"): Promise<Answered<TillCorrectionResult>> {
   if (!actorId) throw new Error("actorId required");
   const actor: Actor = { staffId: actorId, role: actorRole };
 
@@ -675,6 +692,7 @@ export async function correct(db: Tx, input: TillCorrectionInput, actorId: strin
       totalAfter: totalBefore,
       staleReconcile: false,
       commissionRunsTouched: [],
+      commissionFlag: null,
       nextLottoSession: null,
     }, canSee);
   }
@@ -729,6 +747,12 @@ export async function correct(db: Tx, input: TillCorrectionInput, actorId: strin
   const sessionNow = (await readSession(db, before.session_id)) as SessionRow;
   const salesNow = (await readSales(db, before.session_id, false)) as SalesRow;
 
+  // Card R10: when a sales figure changed and a run covers the day, what the recalculation would now say about
+  // the day's week, on the sales just written (in this transaction, aside: its failing never undoes the
+  // correction). No run over the day: nothing is worked out.
+  const runs = salesChanged ? await runsCovering(db, before.date) : [];
+  const flag = runs.length ? await recalc.flagSalesChange(db, before.date, now, "This correction") : null;
+
   // 9. One audit row: the whole session and sales row before and after, the reason in details.
   await audit.write(
     db,
@@ -738,7 +762,7 @@ export async function correct(db: Tx, input: TillCorrectionInput, actorId: strin
       targetType: "till_sessions",
       targetId: before.session_id,
       before: { session: whole(before), sales: whole(salesBefore) },
-      after: { session: whole(sessionNow), sales: whole(salesNow) },
+      after: { session: whole(sessionNow), sales: whole(salesNow), ...recalc.flagAudit(flag) },
       details: markOwn(actor, before.staff_id, OWN_TILL_MARK, reason),
     },
     { now },
@@ -754,7 +778,8 @@ export async function correct(db: Tx, input: TillCorrectionInput, actorId: strin
     cashRemovedAfter: sessionNow.cash_removed_at_close,
     totalAfter: salesTotal(salesNow),
     staleReconcile: reconciled,
-    commissionRunsTouched: salesChanged ? await runsCovering(db, before.date) : [],
+    commissionRunsTouched: runs,
+    commissionFlag: flag,
     nextLottoSession: lottoChanged ? await nextReserveSession(db, before.session_id) : null,
   }, canSee);
 }

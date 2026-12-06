@@ -204,6 +204,20 @@ The rules, in this order:
     recalculate that week on the Commissions screen.*, where the week is marked
     **Sales changed since this run**
     ([Recalculating a week](commissions.md#recalculating-a-week-operations-app)).
+    Since card R10 the answer also says what the change did to that week's
+    commission, by the recalculation preview's own code on the sales just
+    written: an admin reads *&lt;name&gt; was paid $X more commission for the
+    week of &lt;Monday&gt; than the corrected sales give. Nothing is taken back
+    automatically.* for each person paid too much, and *The week of
+    &lt;Monday&gt; needs recalculating: open Commissions.* for any other
+    difference; a manager reads only *This correction changes a commission for
+    the week of &lt;Monday&gt;, and one was already paid: tell an admin.* or
+    *…: an admin or payroll admin will recalculate it.* (no figure, no name,
+    no rule, their own till included). Nothing would change: no line. The audit
+    row keeps it under `after.commission`. It is worked out only when a sales
+    figure changed and a run covers the day (nine reads and a savepoint), and
+    its failing never undoes the correction: an admin then reads *The
+    commission could not be checked: look at the Commissions screen.*
 12. A correction that changes nothing writes nothing.
 
 **Worked example — a cash count typed as 1,520.00 that was 1,250.00.** Dara
@@ -303,7 +317,11 @@ comes from `closeFigures`, as for a close and a correction. The rules, in order:
 13. The answer says what went stale, as a correction does: a reconcile result
     for that day and till, each commission run whose week contains the day (an
     admin is told to recalculate that week on the Commissions screen, card R6),
-    the next cstore close.
+    the next cstore close. Since card R10 the preview and the answer carry the
+    correction's commission line (a manager's begins *This shift changes a
+    commission…*); the preview works it out as if the shift were entered,
+    writing nothing. A shift belongs to one business date, so to one week, even
+    when it runs past midnight into a Monday.
 
 A row written today for a past day is written after every close before it:
 `sales.seq` puts it last among that day's rows on the Sales screen. Totals do
@@ -402,6 +420,9 @@ button enabled. Apps Script keeps its old `call`.
   never left uncovered.
 - **A manager never corrects an admin's or a payroll admin's till**, and is
   never shown which commission runs cover a day (Operations app).
+- **A correction's commission flag never costs the correction** (card R10): it
+  is read in a savepoint after the write; a manager's words carry no figure,
+  name, rule or run.
 
 ## Code map
 
@@ -424,9 +445,9 @@ button enabled. Apps Script keeps its old `call`.
 | `ui-close-sheet` | the form as shipped: sign button, which inputs strip a minus, the live summary |
 | `wiring` | every close-sheet field reaches the server and the sales row |
 | `ops/test/till-corrections.test.ts` | corrections: a corrected till stores exactly what a close with the same figures stores (each till, each card shape, with and without a pot movement); the worked example through cash handling, the sales dashboard and the public report; admin only through the real router; every rule with an accepting and a refusing case; the audit row; nothing else moves; what goes stale; two corrections at once, and a correction racing a handover |
-| `ui-till-corrections` | "Correct this till" for an admin or (card R5) a manager in the Operations app, on a closed or validated till; the Apps Script Sales screen unchanged for every role; the close's inputs in the row's card shape; a blank shown in words; a manager's sheet told only that a commission run covers the day |
+| `ui-till-corrections` | "Correct this till" for an admin or (card R5) a manager in the Operations app, on a closed or validated till; the Apps Script Sales screen unchanged for every role; the close's inputs in the row's card shape; a blank shown in words; a manager's sheet told only that a commission run covers the day; card R10: each role's commission line after saving, escaped, and inside Apps Script the result byte for byte a frozen copy |
 | `ops/test/missed-shifts.test.ts` | missed shifts: an entered shift stores exactly what the real open and close store (each till, each card shape, with and without a pot movement); the Sales dashboard, the public report, cash held and pay owed follow it; admin only through the real router; every rule accepting and refusing; the four attendance cases; the lotto chain; the preview writes nothing and answers what the entry does; the audit row; nothing else moves; two entries at once, an entry racing an open, an entry racing a payment |
-| `ui-missed-shifts` | "Enter a shift that was not put in" for an admin or a manager in the Operations app, on a day before today; a manager offered employees only and shown no pay; the Apps Script Sales screen byte for byte a frozen copy for every role; the close's inputs per till and card shape; the server's preview and refusals; a blank in words |
+| `ui-missed-shifts` | "Enter a shift that was not put in" for an admin or a manager in the Operations app, on a day before today; a manager offered employees only and shown no pay; the Apps Script Sales screen byte for byte a frozen copy for every role; the close's inputs per till and card shape; the server's preview and refusals; a blank in words; card R10: the commission line in the preview and the result for each role, escaped, byte for byte the frozen copy inside Apps Script |
 | `ops/test/close-for.test.ts` | closing someone else's till through the real router: with a reason the till and cash stay the cashier's, their day completes, the manager is the actor and the reason is on the audit row; without one (none, blank, 2 or 301 characters, a line break) nothing is closed; an employee and a payroll admin may not; a manager's own till is refused here; `rpcCloseShift` is as it was |
 | `ui-close-for` | "Close for <name>" only for an admin or manager in the Operations app; an employee reads "In use by <name>"; Apps Script's card byte-identical to a frozen copy; the sheet's line, the required reason, `rpcCloseTillFor`; an ordinary close unchanged |
 | `ui-errors` | a failed call is plain words; an expired session mid-close keeps every figure, the same person signing back in finishes the close, a different person is told and the figures discarded; Apps Script's `call` unchanged |
@@ -434,9 +455,16 @@ button enabled. Apps Script keeps its old `call`.
 | `ops/test/second-till.test.ts` | a second till the same day (card R4): the hours table (old span against the new rule: no gap, 30 and 31 minutes, three sessions, overlap, a corrected start, both clock changes, across midnight, 500 random days); through the real router the split shift, the same till twice (`-2`, `-3`), two people one after the other, a cancelled day, the refusals that stay; a corrected day reopened; pay end to end through `rpcPayShifts` and the owed summaries (part paid, paid, a raise between, no rate); two opens at once; a correction racing a close; sales, reconcile, commissions, cash held and the no-login report for one person with two tills and a long gap |
 | `ops/test/manager-corrections.test.ts` | a manager fixes an employee's shifts (card R4): who may act on whose day for all four calls, through the real router, by every role; no pay shown to a manager; a day in progress; "started at, still working"; "give this shift"; the audit rows; races with a payment |
 | `ops/test/manager-own-day.test.ts` | card R5: a manager corrects a till (an employee's, their own marked `Own till: `, another manager's; an admin's and a payroll admin's refused) and enters their own or a manager's missed shift, by each role, through the real router, with the audit rows and the cashier's current role; the sheet and the answer name no commission run to a manager |
+| `ops/test/correction-commission-flag.test.ts` | card R10: the commission line of a correction and of a missed shift (preview and entry), for an admin and for a manager (their own till too), down, up, no change, no run, the audit row, the week's mark, a failing flag that keeps the correction ([commissions](commissions.md#tests)) |
+| `ops/test/db-tx.test.ts` (`aside`) | card R10: a failing read in a savepoint is rolled back to it and the transaction commits what came before; a swallowed failure is still reported; no nesting |
 
 ## History
 
+- **R10 (Dec 6, the owner):** a till correction and a missed shift (its
+  preview too) say what they did to a commission already worked out: an admin
+  who was paid how much too much, a manager only that a commission changed and
+  whether one was already paid; the audit row keeps it
+  ([ADR-0038](../adr/0038-a-recalculated-week-replaces-proposals-and-adjusts-what-was-paid.md#changed-dec-6-the-owner-the-correction-itself-flags-an-overpaid-commission)).
 - **R7 (Operations app, review A13):** the database refuses the app's role a
   change to who, which till and which day of a till session or a sales row, or
   to its opening; the close and a till correction still write the figures. A
