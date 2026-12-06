@@ -156,9 +156,9 @@ says what the row can contain that is personal or secret.
 | **Till** | `till.open`, `till.close`, `till.edit`, `till.correct`, `till.enter_missed` | figures, counts and ids; the **reason** for a correction or a missed shift in `details`; a till's free-text notes |
 | **Sales** | `sales.create`, `sales.update` | the cash and card figures of a till |
 | **Reconcile** | `reconcile.day`, `reconcile.past_day` | verdicts and figures; `reconcile.day` `details` holds the **WhatsApp message text** (takings, names) and how each send went (a Meta error text may follow) |
-| **Cash** | `cash.handover`, `cash.handover.void` | who handed what to whom, the amount, free-text notes |
-| **Payroll** | `payment.shifts`, `payment.bonus`, `payment.undo`, `payment.allocation_error` | the person's id, **amounts**, attendance ids |
-| **Bonuses and commissions** | `bonus.created`, `bonus.proposed`, `bonus.approved`, `bonus.cancelled`, `bonus.paid`, `bonus.reverted`, `commission.run`, `commissions.run_skipped`, `commission.trigger_error`, `commission_rule.create`, `commission_rule.update` | **amounts**, week dates, the bonus reason (100 characters), a cancel reason, a rule's name and percentages. `commission.trigger_error` holds the error message of a failed run |
+| **Cash** | `cash.handover`, `cash.handover.void` | who handed what to whom, the amount, free-text notes; the **reason** for a void in `after.reason` (card S4) |
+| **Payroll** | `payment.shifts`, `payment.bonus`, `payment.undo`, `payment.allocation_error` | the person's id, **amounts**, attendance ids; the **reason** for an undo in `after.reason` (card S4) |
+| **Bonuses and commissions** | `bonus.created`, `bonus.proposed`, `bonus.approved`, `bonus.cancelled`, `bonus.paid`, `bonus.reverted`, `commission.run`, `commissions.run_skipped`, `commission.trigger_error`, `commission_rule.create`, `commission_rule.update` | **amounts**, week dates, the bonus reason (100 characters), a cancel reason, a rule's name and percentages; the **reason** a person gave for a forced re-run (`commission.run`) or for deactivating a rule (`commission_rule.update`) in `after.reason` (card S4). `commission.trigger_error` holds the error message of a failed run |
 | **Schedule** | `attendance.schedule`, `attendance.schedule_update`, `attendance.cancel`, `attendance.edit_times`, `attendance.adjust_hours`, `attendance.correct`, `attendance.open`, `attendance.promote`, `attendance.complete` | times, hours, the day's **rate**, a cancel note, the correction **reason** |
 | **Notices** | `notify.<event>` (`shift.opened`, `shift.closed`, `payment.recorded`, `commission.computed`, …) and `notify.shift_open_failed` | a one-line summary with a name and amounts. `notify.shift_open_failed` holds **the full recipient number** and Meta's error text (masked on the way out) |
 | **Backups** | `backup.nightly`, `backup.failed` | the folder, tables, rows, bytes and seconds of a good copy; what failed (a table, a key, a code) for a failed one: **never a row's content** ([backups](backups.md)) |
@@ -247,6 +247,12 @@ two indexes worth adding (this card adds none) are `(action, seq desc)` and
 - **Nov 2026 (card P4-13):** the Audit log screen and `rpcGetAuditLog`: an
   admin can read the log in the Operations app. A new call and screen only the
   Operations app has ([ADR-0023](../adr/0023-the-operations-app-has-rpcs-and-screens-of-its-own.md)).
+- **Dec 6, 2026 (card S4, review B5):** the reasons the Operations app's page now
+  asks for when a payment is undone, a handover voided, a proposed commission
+  cancelled, a week forced to run again or a rule deactivated are in those rows'
+  `after.reason` (the one reason rule, `ops/src/lib/reason.ts`), and the screen
+  shows them as it shows every `after`. A row written without one (the old app,
+  the cron) is as before.
 - **Dec 6, 2026 (card R9):** the screen warns an admin about changes to
   people's role, pay, PIN or on/off switch made outside the app, and lists the
   database's own record of every such change (`rpcGetStaffChangeLog`,

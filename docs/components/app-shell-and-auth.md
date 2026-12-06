@@ -175,7 +175,13 @@ table.
   a field to clear it after open without `openSheet` again. (5) A new inline
   `font-size` under 12px, a new class with text under 12px (add it to the floor list in
   the S3 block, a test names it) and a button under 44px are caught by the suite;
-  write new CSS under `html.ops-app`, or the suite fails.
+  write new CSS under `html.ops-app`, or the suite fails. (6) To ask before an action
+  (card S4), call `confirmSheet_({ title, facts, note, reason, action, danger, go, done,
+  after })`, never `confirm(`: it draws the facts, the reason field (the server's rule,
+  3 to 300 characters) and Cancel plus the action in its own words, keeps the action
+  from being the default focus, sends one call for two taps, and closes with a toast.
+  Inside Apps Script keep the old `confirm(` and add one line before it,
+  `if (isOpsApp_()) return ask…_(…);` (`ui-confirm` checks the rest is the old code).
 - **Days and money on the shared page** (Operations app): a day is shown as
   that day (`dayDate_`, never a time zone); "today" is Toronto's day
   (`todayMidnight`, `todayISO`); `money` prints thousands separators. Inside
@@ -216,6 +222,11 @@ table.
 
 ## History
 
+- **Dec 6, 2026 (card S4, review B5):** one confirm sheet, `confirmSheet_`, replaces
+  every `confirm(` of the page in the Operations app (pay, undo, void, cancel, force
+  re-run, deactivate, the shopping list) and asks before commission Approve; reasons
+  where asked, one reason rule on the server
+  ([ADR-0040](../adr/0040-a-tap-is-answered-by-the-page-before-the-server.md#changed-dec-6-one-confirm-sheet-one-reason-rule)).
 - **Dec 6, 2026 (card S3, the mobile review, items B3 and B4):** in the Operations app the
   Schedule's name column stays beside the days while the grid scrolls (it never did:
   `position: sticky` is held inside the box of the element it sits in and the grid was

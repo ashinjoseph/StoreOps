@@ -66,6 +66,18 @@ first).
   still out" always has an answer and not just a running total.
 - **Never deleted.** Voiding flips the status, keeps the row, and releases
   its allocations.
+- **A void asks first, with a reason** (Operations app only; card S4,
+  [ADR-0040](../adr/0040-a-tap-is-answered-by-the-page-before-the-server.md#changed-dec-6-one-confirm-sheet-one-reason-rule)).
+  **Void** opens the app's own sheet: who handed what to whom, the day, who
+  recorded it, how many shifts it settled, and that the amount goes back onto the
+  giver's balance; it asks **why** (3 to 300 characters) and its button reads
+  *Void this handover*, in red. The reason goes after the handover id in
+  `rpcVoidCashHandover` and is kept in the `cash.handover.void` audit row
+  (`after.reason`; the table has no column for it). A reason given passes the one
+  reason rule (`ops/src/lib/reason.ts`); one left out is accepted as before, because
+  the old app and the frozen contract send none: the page always sends one, the API
+  accepts none until the old app is retired. Inside Apps Script the browser's box
+  asks, as before.
 - **`recorded_by` is permanent and shown on screen.** That replaces a
   two-party confirmation: the ledger says who claimed the money moved.
 - **Nobody hands cash to themselves** (Operations app, card R2, review A2).
@@ -121,8 +133,13 @@ first).
 | `ops/test/review-r2.test.ts` | card R2 through the real router: a cashier, the cash manager (defaulting to themselves) and an admin on someone's behalf refused; any other person allowed; an old giver = receiver row read as before, and voidable |
 | `ops/test/lock-order.test.ts` | card S1, through the real router: a till correction and a handover for the same cashier at the same instant, 50 times, both always ok (no 40P01, no SERVER_ERROR) and every dollar accounted for; the same for the correction with a shift payment, a correction of another of their days and a handover void |
 | `ui-review-r2` | the handover sheet's **Handed to** list: never the giver, the cash manager chosen unless they are the giver, Record off until someone is chosen, the call names the receiver |
+| `ui-confirm` | card S4: **Void** asks in the app's own sheet in the Operations app (the facts, the reason and its refusals in the page, one call for two taps, the toast); inside Apps Script the browser's box and the call exactly as the frozen copy |
+| `ops/test/confirm-reasons.test.ts` | card S4, through the real router: a void with a reason keeps it in the audit row; without one, accepted as before; a bad one refused by the one reason checker and the handover stands |
 
 ## History
+
+- **Card S4 (Dec 6, 2026, review B5):** in the Operations app a void asks in the
+  app's own sheet and asks why; the reason is in the audit row.
 
 - **Card S1 (Dec 2026, review B9):** a handover and a till correction for the same
   cashier at the same moment no longer deadlock: one lock order for every money

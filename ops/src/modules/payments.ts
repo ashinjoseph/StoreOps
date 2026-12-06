@@ -64,6 +64,7 @@ import * as audit from "../lib/audit";
 import { formatDate, parseDate } from "../lib/dates";
 import { newId } from "../lib/ids";
 import { formatMoney, roundMoney } from "../lib/money";
+import { checkReasonIfGiven } from "../lib/reason";
 import * as attendance from "./attendance";
 import * as bonuses from "./bonuses";
 import type { BonusRecord } from "./bonuses";
@@ -779,6 +780,9 @@ export async function undo(db: Tx, paymentId: unknown, actorId: unknown, deps: {
     payment = await getPaymentById(db, payment.paymentId); // voided meanwhile: not found
   }
   if (!payment) throw new Error("Payment not found: " + String(paymentId));
+  // A reason, when one is given (the Operations app's page always gives one; the old RPC took none), passes the
+  // one reason rule before anything is written, and is kept on the payment and in the audit row (card S4).
+  const why = checkReasonIfGiven(reason);
   const id = payment.paymentId;
   const items = await getItemsForPayment(db, id);
 
@@ -794,9 +798,13 @@ export async function undo(db: Tx, paymentId: unknown, actorId: unknown, deps: {
     if (willRemain < b.amount - 0.005) await bonuses.revertToPending(db, b.bonusId, actor, now);
   }
 
-  await db.query("update ops.payments set voided_at = $2, voided_by = $3, void_reason = $4 where payment_id = $1 and voided_at is null", [id, now, actor, cell(reason)]);
+  await db.query("update ops.payments set voided_at = $2, voided_by = $3, void_reason = $4 where payment_id = $1 and voided_at is null", [id, now, actor, why]);
 
-  await audit.write(db, { actorId: actor, action: "payment.undo", targetType: "payments", targetId: id, before: { staffId: payment.staffId, amount: payment.totalAmount, itemCount: items.length } }, { now });
+  await audit.write(
+    db,
+    { actorId: actor, action: "payment.undo", targetType: "payments", targetId: id, before: { staffId: payment.staffId, amount: payment.totalAmount, itemCount: items.length }, ...(why === null ? {} : { after: { reason: why } }) },
+    { now },
+  );
   return { success: true, removedPaymentId: id, removedItemCount: items.length };
 }
 

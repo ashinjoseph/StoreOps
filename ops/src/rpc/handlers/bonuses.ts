@@ -66,10 +66,13 @@ export const rpcApproveBonus: RpcHandler = async (ctx, bonusId) => {
   return pageRecord(await bonuses.approve(ctx.db, bonusId, actorId, ctx.now));
 };
 
-/** Admin or payroll admin: cancel a bonus that is not paid. */
+/**
+ * Admin or payroll admin: cancel a bonus that is not paid. A reason in text passes the one reason rule (card
+ * S4); none, a blank or a value that is not text is taken as before (the old app's contract).
+ */
 export const rpcCancelBonus: RpcHandler = async (ctx, bonusId, reason) => {
   const actorId = who(ctx).staffId;
-  return pageRecord(await bonuses.cancel(ctx.db, bonusId, actorId, reason || "", ctx.now));
+  return pageRecord(await bonuses.cancel(ctx.db, bonusId, actorId, reason || "", ctx.now, { personReason: true }));
 };
 
 /** Admin only: add a bonus, deduction, tip or adjustment; it is pending (payable). */

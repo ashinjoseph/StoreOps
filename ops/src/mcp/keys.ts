@@ -19,6 +19,7 @@ import type { Db } from "../db/client";
 import { lockRow, type Tx } from "../db/tx";
 import * as audit from "../lib/audit";
 import { addDays, todayMidnight } from "../lib/dates";
+import { checkReason, REASON_MAX, REASON_MIN } from "../lib/reason";
 
 export const RIGHTS = ["read", "propose"] as const;
 export type Right = (typeof RIGHTS)[number];
@@ -70,8 +71,7 @@ const DAY_MS = 86_400_000;
 export const DEFAULT_DAYS = 90;
 export const MAX_DAYS = 365;
 export const LABEL_MAX = 60;
-export const REASON_MIN = 3;
-export const REASON_MAX = 300;
+export { REASON_MAX, REASON_MIN } from "../lib/reason";
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 
 const hex = (bytes: Uint8Array): string => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -327,11 +327,8 @@ export async function createKey(tx: Tx, input: CreateInput, deps: { now: Date })
 export async function revokeKey(tx: Tx, input: { keyId: unknown; reason: unknown; actorId: string }, deps: { now: Date }): Promise<KeyRecord> {
   const { now } = deps;
   const keyId = typeof input.keyId === "string" ? input.keyId : "";
-  if (typeof input.reason !== "string") throw new Error(`reason must be ${REASON_MIN} to ${REASON_MAX} characters`);
-  const reason = input.reason.trim();
-  if (CONTROL.test(reason)) throw new Error("reason cannot contain a line break or other control character");
-  const n = [...reason].length;
-  if (n < REASON_MIN || n > REASON_MAX) throw new Error(`reason must be ${REASON_MIN} to ${REASON_MAX} characters`);
+  // The one reason rule (ops/src/lib/reason.ts, card S4), in the words this module has always given.
+  const reason = checkReason(input.reason, { length: `reason must be ${REASON_MIN} to ${REASON_MAX} characters`, control: "reason cannot contain a line break or other control character" });
   const row = keyId === "" ? null : await tx.maybeOne<{ withdrawn_at: Date | null }>("select withdrawn_at from ops.assistant_keys where key_id = $1 for update", [keyId]);
   if (row === null) throw new Error("No such key");
   if (row.withdrawn_at === null) {

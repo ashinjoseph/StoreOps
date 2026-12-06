@@ -247,6 +247,27 @@ payroll admin recalculates the week ([above](#recalculating-a-week-operations-ap
   Pay.
 - **One run per week.** Re-running needs `force`, and the per-rule guards still
   prevent duplicates.
+- **Approve, Cancel, Force re-run and Deactivate ask first, in the app's own
+  sheet** (Operations app only; card S4,
+  [ADR-0040](../adr/0040-a-tap-is-answered-by-the-page-before-the-server.md#changed-dec-6-one-confirm-sheet-one-reason-rule)).
+  **Approve**, which did not ask before, says who will be owed how much and that
+  it becomes payable; its button reads *Approve $52.32*; no reason. **Cancel** (a
+  proposed commission), **⟳ Force re-run** (the last full week, named) and
+  **Deactivate** (a rule) ask **why** (3 to 300 characters) and their buttons are
+  red. Approve and Cancel are 44 px high and 8 px apart (card S3's CSS, held by
+  `ui-confirm`). The reasons are kept in the audit rows: `bonus.cancelled` (`after.reason`,
+  in place of the old page's fixed *Cancelled from Commissions view*),
+  `commission.run` (`after.reason`, a second argument after `force`; a forced run
+  of a week with no rule in force now writes that row when a reason is given) and
+  `commission_rule.update` (`reason` in the input object, kept in `after.reason`).
+  A reason given passes the one reason rule (`ops/src/lib/reason.ts`); none is
+  accepted as before, because the old app and the frozen contract send none: the
+  page always sends one, the API accepts none until the old app is retired. For
+  `rpcCancelBonus` a blank or a value that is not text is still taken as before
+  (the parity cases send them); a reason in text is checked after the bonus is
+  found and cancellable, so *Bonus not found* and *Cannot cancel a paid bonus*
+  keep their words. Inside Apps Script the browser's box asks, as before, and
+  Approve does not ask.
 - **A fee and a sales commission don't block each other.** Each bonus records
   the **rule** that produced it (`source_rule_id`), so a percentage rule
   ignores fee rows and a fee asks only whether *it* has paid this week
@@ -291,8 +312,14 @@ payroll admin recalculates the week ([above](#recalculating-a-week-operations-ap
 | `tests/suites/ui-commission-recalc.js` (the page) | card R6: what each role is offered, the mark and the recalculated line, the sheet's words and table, the reason, disabled when nothing changes, escaping; inside Apps Script the screen byte-identical to a frozen copy |
 | `tests/suites/ui-pay-sheet.js` (the rule's person) | card S1: in the Operations app a one-person rule reads the person's name, an unknown id stays an id, no staff list still renders, names escaped; inside Apps Script the Rules screen byte-identical to a frozen copy |
 | `commission-fixed` | a fee pays with or without sales; fee and commission both pay; order doesn't matter; once per week; stops when the rule ends; inactive pays nothing; deleted rule stops blocking; legacy rows still block; threshold makes a fee conditional; percentage rules unchanged; zero-paying rules refused |
+| `tests/suites/ui-confirm.js` (asking first) | card S4: Approve, Cancel, Force re-run and Deactivate ask in the app's own sheet in the Operations app (the facts, the words of each button, the reason where asked, the exact call, the toast); Approve and Cancel 44 px and 8 px apart; inside Apps Script the browser's box (and no box for Approve) and the calls exactly as the frozen copy |
+| `ops/test/confirm-reasons.test.ts` (the reasons) | card S4, through the real router: cancel, forced re-run and deactivate with a reason (in the audit row), without one (as before, and the old page's fixed words), with a bad one (refused, nothing written); an unknown bonus is still *not found* whatever the reason |
 
 ## History
+
+- **Dec 6, 2026 (card S4, review B5):** in the Operations app Approve asks
+  first (who, how much, that it becomes payable), and Cancel, Force re-run and
+  Deactivate ask in the app's own sheet with a reason, kept in the audit rows.
 
 - **Dec 2026 (card S1):** a one-person rule names the person on the Rules screen
   (Operations app), not their id.

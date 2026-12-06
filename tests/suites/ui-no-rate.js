@@ -22,7 +22,8 @@ const FROZEN_NAMES = ['renderMyPayTab', 'renderPayrollTab', 'renderPayShiftsForm
 const NEEDED = ['esc', 'money', 'fmtDate', 'isOpsApp_', 'moreBack', 'torontoWall_', 'torontoToday_', 'scheduleCellOffers_', 'managerMayFix_',
   'scheduleTarget_', 'noRateSet_', 'payRateText_', 'noRateDaysOf_', 'dayCount_', 'noRateHours_', 'payrollNoRateHTML_',
   'renderMyPayTab', 'renderPayrollTab', 'renderPayShiftsForm', 'editScheduleCell',
-  'paidShiftsText_']; // card S1: the pay toast's count
+  'paidShiftsText_', // card S1: the pay toast's count
+  'confirmSheet_', 'reasonProblem_', 'reasonText_', 'payDaysOf_', 'askPayShifts_']; // card S4: in the Operations app the pay asks first, in the app's own sheet
 
 const ROLES = ['admin', 'manager', 'payroll_admin', 'employee'];
 const HOSTILE = '<img src=x onerror="alert(1)">';
@@ -71,7 +72,7 @@ const HANA_ROW = person({ staffId: 'S_007', staffName: 'Hana Park', hourlyRate: 
 const pending = [];
 H.uiScripts().forEach(([label, js]) => {
   t.section('Against ' + label);
-  const lifted = NEEDED.map(n => H.fnSource(js, n)).join('\n\n');
+  const lifted = (/\n  (const PAY_METHOD_WORDS_ = [^\n]*)\n/.exec(js) || ['', ''])[1] + '\n' + NEEDED.map(n => H.fnSource(js, n)).join('\n\n');
 
   function world(opts) {
     const els = {};
@@ -167,7 +168,8 @@ H.uiScripts().forEach(([label, js]) => {
     w.call = async () => ({ summary: { fullyPaidCount: 2, partialCount: 0 }, skippedNoRate: [DAYS[0]] });
     vm.runInContext('renderPayShiftsForm', w)(Object.assign({}, OWED, { noRateDays: [DAYS[0]], noRateDayCount: 1 }), person());
     w.el('payAmount').value = '214.40';
-    pending.push(w.el('paySubmitBtn').onclick().then(() => {
+    // Card S4: the Pay button asks first, in the app's own sheet; its "Pay $214.40" sends the payment.
+    pending.push(w.el('paySubmitBtn').onclick().then(() => w.el('confirmGo').onclick()).then(() => {
       t.ok('Operations app (' + label + '), Pay shifts: the toast says the no-rate day was not paid', w.toasts.length === 1 && w.toasts[0][0].indexOf('1 day with no rate not paid') !== -1);
     }));
   }

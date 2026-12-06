@@ -170,11 +170,12 @@ export const rpcPayBonus: RpcHandler = async (ctx, input) => {
 
 /**
  * Admin or payroll admin: undo a payment. It is voided, never deleted; a reason, when the page sends
- * one after the id (the old RPC took none), is kept with it.
+ * one after the id (the old RPC took none), passes the one reason rule and is kept with it and in the
+ * audit row (card S4). None is still accepted: the old app and the parity cases send none.
  */
 export const rpcUndoPayment: RpcHandler = async (ctx, paymentId, reason) => {
   const actorId = who(ctx).staffId;
-  return payments.undo(ctx.db, paymentId, actorId, { now: ctx.now }, typeof reason === "string" ? reason : null);
+  return payments.undo(ctx.db, paymentId, actorId, { now: ctx.now }, reason);
 };
 
 /**

@@ -43,7 +43,7 @@
 import type { Tx } from "../db/tx";
 import * as audit from "../lib/audit";
 import { endOfDay, formatDate, parseDate } from "../lib/dates";
-import { REASON_MAX, REASON_MIN } from "./attendance-corrections";
+import { checkReason as sharedCheckReason } from "../lib/reason";
 import * as reconcile from "./reconcile";
 import * as staff from "./staff";
 import * as tillSessions from "./till-sessions";
@@ -89,13 +89,8 @@ function daysBetween(a: string, b: string): number {
   return Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86_400_000);
 }
 
-function checkReason(value: unknown): string {
-  const text = typeof value === "string" ? value.trim() : "";
-  if (text.length < REASON_MIN || text.length > REASON_MAX) throw new Error(`A reason is required: ${REASON_MIN} to ${REASON_MAX} characters.`);
-  // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u001f\u007f-\u009f]/.test(text)) throw new Error("The reason cannot contain control characters (such as a line break).");
-  return text;
-}
+// The one reason rule (ops/src/lib/reason.ts, card S4), in the words this module has always given.
+const checkReason = (value: unknown): string => sharedCheckReason(value);
 
 /** One till group's cash and card verdict, in the words the audit row keeps. */
 function verdicts(config: reconcile.ReconcileDeps["config"], m: reconcile.ReconRecord): { cash: string; cards: string } {

@@ -2624,3 +2624,40 @@ in ten random characters. Ids already stored are untouched, and nothing reads
 the random part. `ops/test/lock-order.test.ts` asserts the shape (seen failing
 first); `ops/test/payments.test.ts` expected the old shape and now expects the
 new one.
+
+### Every pay, undo and void asks first, in the app's own sheet, with a reason; one reason rule (card S4; the review of Dec 5, item B5)
+
+In the Operations app only; inside Apps Script every `confirm(` of the page stays exactly as it is (a frozen
+copy of the ten functions that hold one is compared byte for byte, and run there with the box answering OK
+and Cancel).
+
+- **One confirm sheet.** Paying, undoing a payment and voiding a handover were one tap on the browser's own
+  OK box, which on a phone cannot show what will happen. Every place that asked that way now opens the
+  app's own sheet: pay shifts (who, how much, by what method, and which days the amount pays: *Sep 15,
+  2026: $130.00, in full*), pay a bonus, undo a payment, void a handover, cancel a scheduled shift, cancel
+  a proposed commission, force a re-run (the week named), deactivate a commission rule or a product, clear
+  or send the shopping list. The button says the action (*Pay $200.00*, *Undo this payment*, *Void this
+  handover*), red when it takes something back, and is never the default focus; Cancel sends nothing. Two
+  taps send one call. After it the sheet closes, a toast says what happened and the screen loads again.
+- **Approve asks too**: who will be owed how much, and that it becomes payable (*Approve $52.32*). Approve
+  and Cancel are 44 px high and 8 px apart.
+- **A reason, kept.** Undoing a payment, voiding a handover, cancelling a proposed commission, a forced
+  re-run and deactivating a rule ask why (3 to 300 characters); the reason is in the change's audit row
+  (`after.reason`) and, for an undo, on the payment. Paying and approving ask none. The server checks a
+  reason it is given and accepts a call without one, as before: the old app and the frozen contract send
+  none and the parity cases pass untouched. The page always sends one; the API accepts none until the old
+  app is retired.
+- **One reason rule** (`ops/src/lib/reason.ts`): the eight copies (till and day corrections, a past day's
+  reconcile, Staff, ending a till match, a receipt's confirm and void, setting an original aside,
+  withdrawing an assistant's key) are one function: one line, 3 to 300 characters counted as a person
+  counts them (an emoji is one), trimmed, white space made single. Each keeps its own words for a refusal.
+
+New: `ops/src/lib/reason.ts`, `ops/test/confirm-reasons.test.ts`, `tests/suites/ui-confirm.js` (with the
+frozen `tests/suites/_lib/confirm-before-s4.txt`). Changed, for the new behaviour: `ops/test/payments.test.ts`
+(the undo's audit row now holds its reason), `ops/test/bonuses.test.ts` (a cancel reason of one character,
+"x", is now refused through the RPC: the setup gives "Not owed"), `tests/suites/ui-no-rate.js` and
+`tests/suites/ui-pay-sheet.js` (the Operations app's Pay now asks first: they tap the sheet's Pay). No
+migration, no new call, no change to `ops/contracts/rpc.json`. A dated section "Changed (Dec 6): one
+confirm sheet, one reason rule" in
+[ADR-0040](docs/adr/0040-a-tap-is-answered-by-the-page-before-the-server.md#changed-dec-6-one-confirm-sheet-one-reason-rule).
+Written first and seen failing against the code at a84dc85, and against ten deliberate mutations.

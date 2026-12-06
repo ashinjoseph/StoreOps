@@ -533,7 +533,8 @@ describe("rpcCancelBonus", () => {
     await expect(rpc(rpcCancelBonus, ADMIN, ["B_NOPE", "x"])).rejects.toThrow("Bonus not found: B_NOPE");
   });
   it("a cancelled bonus can no longer be approved", async () => {
-    await rpc(rpcCancelBonus, ADMIN, ["B_P1", "x"]);
+    // Card S4: a reason typed into the RPC passes the one reason rule (3 to 300 characters), so not "x".
+    await rpc(rpcCancelBonus, ADMIN, ["B_P1", "Not owed"]);
     await expect(rpc(rpcApproveBonus, ADMIN, ["B_P1"])).rejects.toThrow("Can only approve proposed bonuses (current: cancelled)");
   });
 });

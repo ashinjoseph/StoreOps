@@ -68,6 +68,21 @@ its amount, and its status moves `pending → paid`.
 
 - **Oldest first**, so "which days are unpaid" always has one answer.
 - **No overpayment**, of shifts or of a bonus.
+- **Paying and undoing ask first, in the app's own sheet** (Operations app only;
+  card S4, [ADR-0040](../adr/0040-a-tap-is-answered-by-the-page-before-the-server.md#changed-dec-6-one-confirm-sheet-one-reason-rule)).
+  *Pay* and *Pay* on a bonus open a sheet that says who, how much, by what method,
+  and which days the amount pays (oldest first, *Sep 15, 2026: $130.00, in full*,
+  *Sep 16, 2026: $70.00 of $110.00*); its button reads *Pay $200.00*. No reason is
+  asked: the sheet is the confirmation. *Undo this payment* opens a sheet that says
+  who, how much, when, and that what it paid is owed again, and asks **why** (3 to
+  300 characters); the reason is kept on the payment (`void_reason`) and in the
+  `payment.undo` audit row. Two taps on the sheet's button send one call. Inside
+  Apps Script both still ask with the browser's own box, as before.
+- **The reason is checked when given, not required by the API.** `rpcUndoPayment`
+  takes it after the payment id (the old RPC took only the id); one given passes
+  the one reason rule (`ops/src/lib/reason.ts`), one left out is accepted as before,
+  because the old app and the frozen contract send none. The page always sends one;
+  the API accepts none until the old app is retired.
 - **Rates are snapshotted** on the attendance row, so a payment always prices
   a day at the rate it was worked.
   One exception, in the Operations app: when an admin changes a rate on the
@@ -166,12 +181,19 @@ the payroll RPCs. A payroll suite (oldest-first, overpayment, undo) is on the
 | `tests/suites/ui-review-r2.js` | History tells a manager (Operations app) and an employee the list is their own payments; not an admin, a payroll admin, or a manager inside Apps Script |
 | `tests/suites/ui-pay-sheet.js` | card S1: on the old code (`src/Payments.gs`) a day scheduled 8h and worked 6.5h with no basis chosen is no mismatch and pays (the guard never fires); the pay sheet has no mismatch panel; the pay toast counts the days (*2 shifts (1 in part)*, *1 shift*); inside Apps Script the pay sheet, its toast and the Rules screen are byte-identical to a frozen copy |
 | `tests/suites/ui-no-rate.js` | My Pay, Payroll, the pay form and the Schedule cell sheet inside Apps Script byte-identical to a frozen copy for every role and answer; in the Operations app null reads *no rate set* and 0 reads $0.00; the lists, the fix sentence and *not counted*; hostile text escaped |
+| `tests/suites/ui-confirm.js` | card S4: Pay, Pay (bonus) and Undo this payment ask in the app's own sheet in the Operations app (the facts, the days paid, the button's words, the reason for an undo and its refusals in the page, one call for two taps, the toast); inside Apps Script the browser's box and the calls exactly as the frozen copy |
+| `ops/test/confirm-reasons.test.ts` | card S4, through the real router: an undo with a reason keeps it on the payment and in the audit row; without one, accepted as before; a bad one (2 or 301 characters, a line break, an emoji at the edge) refused by the one reason checker with nothing written |
 
 ## History
 
 - **Dec 6, 2026:** in the Operations app a payment's id ends in ten random
   characters, not three: two payments in the same second could share an id
   (the second was refused with a server error; nothing was written).
+- **Dec 6, 2026 (card S4, review B5):** in the Operations app paying and undoing
+  a payment ask in the app's own sheet, not the browser's box: the pay sheet says
+  which days the amount pays; an undo asks why, and the reason is kept on the
+  payment and in its audit row. Inside Apps Script nothing changes.
+
 - **Dec 2026 (card S1, review B9):** this page no longer says paying stops on a
   schedule mismatch: the check never fired, in either app. The Operations app
   removed the dead server check and the page's panel (`renderPayMismatch_`); what

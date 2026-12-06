@@ -38,6 +38,7 @@ import * as audit from "../lib/audit";
 import type { Config } from "../lib/config";
 import { formatDate } from "../lib/dates";
 import { roundMoney } from "../lib/money";
+import { checkReason as sharedCheckReason, REASON_MAX, REASON_MIN } from "../lib/reason";
 import * as cashHandling from "./cash-handling";
 
 export const COMPANIES = ["cstore", "vape"] as const;
@@ -45,8 +46,7 @@ export const NAME_MAX = 80;
 export const EMAIL_MAX = 200;
 export const NOTES_MAX = 500;
 export const RATE_MAX = 1000;
-export const REASON_MIN = 3;
-export const REASON_MAX = 300;
+export { REASON_MAX, REASON_MIN } from "../lib/reason";
 /** How far back a raise may reach. */
 export const MAX_DAYS_BACK = 370;
 
@@ -314,15 +314,13 @@ function checkPin(v: unknown): string {
   return v.trim();
 }
 
+// The one reason rule (ops/src/lib/reason.ts, card S4), in the words this module has always given. A reason
+// may be left out when nothing that needs one changes.
 function checkReason(v: unknown, required: boolean): string | null {
-  const text = typeof v === "string" ? v.trim() : "";
-  if (text === "" && !required) return null;
-  if (CONTROL.test(text)) throw new Error("The reason cannot contain control characters (such as a line break).");
-  if (text.length < REASON_MIN || text.length > REASON_MAX) {
-    if (required) throw new Error(`A reason is required (${REASON_MIN} to ${REASON_MAX} characters) when the rate, the role or active changes.`);
-    throw new Error(`A reason must be ${REASON_MIN} to ${REASON_MAX} characters.`);
-  }
-  return text;
+  if (!required && (typeof v !== "string" || v.trim() === "")) return null;
+  return sharedCheckReason(v, {
+    length: required ? `A reason is required (${REASON_MIN} to ${REASON_MAX} characters) when the rate, the role or active changes.` : `A reason must be ${REASON_MIN} to ${REASON_MAX} characters.`,
+  });
 }
 
 const APPLY_MESSAGE = "Unpaid days can take a new rate only when the rate changes to an amount: change the rate, or leave the date blank.";

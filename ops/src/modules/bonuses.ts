@@ -46,6 +46,7 @@ import * as audit from "../lib/audit";
 import { endOfDay, formatDate, parseDate } from "../lib/dates";
 import { newId } from "../lib/ids";
 import { roundMoney } from "../lib/money";
+import { checkReason } from "../lib/reason";
 import * as staff from "./staff";
 
 /** BONUS_TYPES in src/Setup.gs. */
@@ -399,7 +400,7 @@ export async function approve(db: Tx, bonusId: unknown, actorId: unknown, now: D
  * already cancelled answers it as it is and writes nothing. A reason is added to the note after
  * " | ". (Bonuses.cancel)
  */
-export async function cancel(db: Tx, bonusId: unknown, actorId: unknown, reason: unknown, now: Date): Promise<BonusRecord> {
+export async function cancel(db: Tx, bonusId: unknown, actorId: unknown, reason: unknown, now: Date, opts: { personReason?: boolean } = {}): Promise<BonusRecord> {
   if (!bonusId) throw new Error("bonusId required");
   if (!actorId) throw new Error("actorId required");
 
@@ -408,6 +409,10 @@ export async function cancel(db: Tx, bonusId: unknown, actorId: unknown, reason:
   if (!bonus) throw new Error("Bonus not found: " + String(bonusId));
   if (bonus.status === "paid") throw new Error("Cannot cancel a paid bonus — undo the payment first");
   if (bonus.status === "cancelled") return bonus;
+  // A reason a person typed (the RPC; card S4) passes the one reason rule when there is one: text that is not
+  // blank. Nothing, a blank and a value that is not text are taken as before (the old app's contract and the
+  // parity cases send those), and the check comes after the ones above, so their refusals keep their words.
+  if (opts.personReason && typeof reason === "string" && reason.trim() !== "") reason = checkReason(reason);
 
   if (reason) {
     const notes = bonus.notes + (bonus.notes ? " | " : "") + "Cancelled: " + String(reason);

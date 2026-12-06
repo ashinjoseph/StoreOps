@@ -137,6 +137,8 @@ export interface RunInput {
   force?: unknown;
   /** Who ran it; the cron's SYSTEM_TRIGGER when nobody is named. */
   actorId?: string | null;
+  /** Why a person forced it, already checked (card S4): kept in the run's audit row. Null or absent: none given. */
+  reason?: string | null;
 }
 
 export interface EngineDeps {
@@ -376,6 +378,15 @@ export async function runForWeek(db: Tx, input: RunInput, deps: EngineDeps): Pro
     // No rules: still write a run row so we have history
     const runId = newId("CRN", idDeps);
     await writeRun(db, runId, { weekStart, weekEnd, staffCount: 0, bonusesCreated: 0, totalAmount: 0, computedBy: actorId, notes: "No active rules for this week" }, now);
+    // A run a person gave a reason for is in the log with it, even when no rule was in force (card S4). Without a
+    // reason nothing is written here, as before.
+    if (input.reason) {
+      await audit.write(
+        db,
+        { actorId, action: "commission.run", targetType: "commission_runs", targetId: runId, after: { weekStart: formatDate(weekStart), weekEnd: formatDate(weekEnd), bonusesCreated: 0, totalAmount: 0, staffCount: 0, reason: input.reason } },
+        { now, ...(deps.random ? { random: deps.random } : {}) },
+      );
+    }
     return { runId, weekStart, weekEnd, bonusesProposed: [], totalAmount: 0, staffCount: 0, skipped: false };
   }
 
@@ -457,7 +468,7 @@ export async function runForWeek(db: Tx, input: RunInput, deps: EngineDeps): Pro
         action: "commission.run",
         targetType: "commission_runs",
         targetId: runId,
-        after: { weekStart: formatDate(weekStart), weekEnd: formatDate(weekEnd), bonusesCreated: lines.length, totalAmount, staffCount: staffWithCommission.size },
+        after: { weekStart: formatDate(weekStart), weekEnd: formatDate(weekEnd), bonusesCreated: lines.length, totalAmount, staffCount: staffWithCommission.size, ...(input.reason ? { reason: input.reason } : {}) },
       },
     ],
     { now, ...(deps.random ? { random: deps.random } : {}) },

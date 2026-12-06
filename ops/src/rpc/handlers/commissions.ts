@@ -12,6 +12,7 @@
 // trip, so its week dates are ISO text too.
 import { requirePayViewer } from "../../auth/roles";
 import { endOfDay, getPreviousWeekRange, parseDate } from "../../lib/dates";
+import { checkReasonIfGiven } from "../../lib/reason";
 import * as commissions from "../../modules/commissions";
 import * as staff from "../../modules/staff";
 import type { RpcContext, RpcHandler } from "../types";
@@ -66,12 +67,15 @@ export const rpcGetCommissionRuns: RpcHandler = async (ctx, limit) => {
  * boolean true forces a re-run of a week that has run. The engine proposes; nothing it writes is payable
  * until someone approves it.
  */
-export const rpcRunCommissionEngine: RpcHandler = async (ctx, force) => {
+export const rpcRunCommissionEngine: RpcHandler = async (ctx, force, reason) => {
   const session = who(ctx);
+  // A reason, when the page sends one after force (a forced re-run; the old RPC took none), passes the one reason
+  // rule before anything runs and is kept in the run's audit row (card S4). None is still accepted.
+  const why = checkReasonIfGiven(reason);
   const range = getPreviousWeekRange(ctx.now);
   const result = await commissions.runForWeek(
     ctx.db,
-    { weekStart: range.start, weekEnd: range.end, actorId: session.staffId, force: force === true },
+    { weekStart: range.start, weekEnd: range.end, actorId: session.staffId, force: force === true, reason: why },
     { config: await ctx.config(), env: ctx.env, fetch: ctx.fetch, now: ctx.now },
   );
   // The old answer went through a JSON round trip (a Date does not cross google.script.run): dates become ISO text.

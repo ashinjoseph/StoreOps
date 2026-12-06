@@ -120,3 +120,51 @@ record: the Operations app only; inside Apps Script the page renders and behaves
   grid's markup, which a frozen test holds in both apps; the CSS-only fade is on the body rows.
 - **Per-sheet "dirty" flags:** dozens of sheets, each needing the same code; one comparison with
   what each field opened with covers them and the next one.
+
+## Changed (Dec 6): one confirm sheet, one reason rule
+
+Card S4, from the review of Dec 5 (item B5: UI finding 3, functional finding 10, mobile finding 12). Same rule as
+the rest of this record: the Operations app only; inside Apps Script every `confirm(` of the page stays exactly as it
+is (a frozen copy of the ten functions that hold one is compared byte for byte, and run there).
+
+- **Every `confirm(` is one sheet in the Operations app.** Paying, undoing a payment and voiding a handover were one
+  tap on the browser's own OK box, which on a phone cannot show what will happen; the newer screens already used a
+  sheet with a reason. Now the 11 places that asked (pay shifts, pay a bonus, undo a payment, void a handover, cancel
+  a scheduled shift, cancel a proposed commission, force a re-run, deactivate a commission rule, deactivate a
+  product, clear and send the shopping list) and commission **Approve**, which did not ask, open `confirmSheet_`:
+  a title that says the action, the facts in plain words (who, how much, which days or week, what it undoes), a
+  reason field where one is asked, **Cancel** (*Keep it* where the action is itself a cancel) and the action in its
+  own words (*Pay $240.00*, *Undo this payment*, *Void this handover*, *Approve $52.32*), never the default focus,
+  red when it takes something back. Each site gained one line, `if (isOpsApp_()) return ask…_(…)`, before its
+  `confirm(`; the sheet sends exactly the call the old code sent, plus the reason. A second tap does nothing while
+  the call is on its way (the transport's one-write guard, above, would join it anyway). Then the sheet closes, a
+  toast says what happened in the button's words, and the screen loads again as before.
+- **A reason is asked** for undoing a payment, voiding a handover, cancelling a proposed commission, a forced re-run
+  and deactivating a rule; not for paying (the sheet states the amount and the days: that is the confirmation) or
+  approving. The page refuses a bad one at its field, in the server's words.
+- **The server takes the reason without requiring it.** `rpcUndoPayment` (which already read a reason after the id),
+  `rpcVoidCashHandover` and `rpcRunCommissionEngine` read it as one more argument after their own; `rpcCancelBonus`
+  had a reason argument already (the old page sent *Cancelled from Commissions view*); `rpcUpdateCommissionRule` reads
+  `reason` from its input object. Each checks a reason that is given and keeps it in the change's audit row
+  (`after.reason`; an undo also on the payment's `void_reason`). None is refused for having no reason: the old app and
+  the frozen contract send none, and the parity cases pass untouched. The page always sends one; the API accepts none
+  until the old app is retired. `ops/contracts/rpc.json` is unchanged: the router has always passed extra arguments
+  through, and the old app ignores them.
+- **One reason checker**, `ops/src/lib/reason.ts`. The rule was written out eight times (the six the review counted:
+  the till correction, the day correction, a past day's reconcile, the Staff screen, ending a till match, a receipt's
+  confirm and void; and two more: setting a receipt original aside, withdrawing an assistant's key), some counting
+  UTF-16 units and some code points, some refusing U+2028/U+2029 and some not. Now one function: text, no control
+  character anywhere, direction marks dropped, trimmed, white space made single, 3 to 300 code points (an emoji is one
+  character). Each caller passes its own words for a refusal, so no refusal's words changed; none of the eight is
+  seen by a parity case, and their own tests pass unchanged. What the merge changed: a line break at the end of a
+  reason is refused where some callers trimmed it away, a reason with an emoji is counted as a person counts it, and
+  runs of spaces are stored single everywhere.
+
+### Alternatives (this change)
+
+- **Requiring the reason on the server now:** the parity case *rpcUndoPayment: a shift payment; owed goes back to
+  exactly what it was* (and every other undo and void case) sends none and would fail; the old app cannot send one.
+- **A second call to note the reason after the undo:** two calls, and a reason lost when the second fails; one more
+  argument on the same call is written in the same transaction as the change.
+- **A per-screen confirm for each place:** twelve copies of the same sheet; one function keeps the words, the focus
+  and the double-tap guard the same everywhere.

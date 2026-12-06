@@ -52,7 +52,8 @@ t.section('The old app (src/Payments.gs): the schedule-mismatch guard cannot fir
 }
 
 const FROZEN = fs.readFileSync(path.join(__dirname, '_lib', 'pay-sheet-before-s1.txt'), 'utf8');
-const NEEDED = ['esc', 'money', 'fmtDate', 'isOpsApp_', 'moreBack', 'noRateDaysOf_', 'dayCount_', 'renderPayShiftsForm', 'paidShiftsText_', 'loadRulesTab', 'renderRulesTab', 'ruleTargetName_', 'torontoWall_', 'dayDate_'];
+const NEEDED = ['esc', 'money', 'fmtDate', 'isOpsApp_', 'moreBack', 'noRateDaysOf_', 'dayCount_', 'renderPayShiftsForm', 'paidShiftsText_', 'loadRulesTab', 'renderRulesTab', 'ruleTargetName_', 'torontoWall_', 'dayDate_',
+  'confirmSheet_', 'reasonProblem_', 'reasonText_', 'payDaysOf_', 'askPayShifts_']; // card S4: in the Operations app the pay asks first, in the app's own sheet
 const HOSTILE = '<img src=x onerror="alert(1)">';
 const shift = o => Object.assign({ attendanceId: 'A_20260915_S_003', date: '2026-09-15T04:00:00.000Z', dateStr: '2026-09-15', hoursWorked: 6.5, rate: 17.6, value: 114.4, paid: 0, remaining: 114.4, scheduledHours: 0, actualHours: 0, hoursBasis: '', mismatch: false }, o || {});
 const OWED = { staffId: 'S_003', shiftsOwed: 214.4, bonusesOwed: 0, totalOwed: 214.4, unpaidShifts: [shift(), shift({ attendanceId: 'A_20260916_S_003', dateStr: '2026-09-16', hoursWorked: 8.25, value: 145.2, paid: 45.2, remaining: 100 })], pendingBonuses: [], hasMismatch: false, mismatchCount: 0 };
@@ -64,7 +65,7 @@ const DIRECTORY = [{ staffId: 'S_001', name: 'Priya Nair' }, { staffId: 'S_002',
 const pending = [];
 H.uiScripts().forEach(([label, js]) => {
   t.section('Against ' + label);
-  const lifted = NEEDED.map(n => (n === 'loadRulesTab' ? 'async ' : '') + H.fnSource(js, n)).join('\n\n');
+  const lifted = (/\n  (const PAY_METHOD_WORDS_ = [^\n]*)\n/.exec(js) || ['', ''])[1] + '\n' + NEEDED.map(n => (n === 'loadRulesTab' ? 'async ' : '') + H.fnSource(js, n)).join('\n\n');
   function world(opts) {
     const els = {};
     const el = id => els[id] || (els[id] = { id, innerHTML: '', textContent: '', value: '', checked: false, style: {}, disabled: false, onclick: null, onchange: null, dataset: {}, addEventListener() {}, querySelectorAll() { return []; } });
@@ -95,6 +96,7 @@ H.uiScripts().forEach(([label, js]) => {
     vm.runInContext('renderPayShiftsForm', w)(OWED, STAFF);
     w.el('payAmount').value = '200';
     await w.el('paySubmitBtn').onclick();
+    if (opts.ops) await w.el('confirmGo').onclick(); // card S4: the pay asks first, in the app's own sheet
     return (w.toasts[0] || [''])[0];
   }
   async function rulesFor(opts) {

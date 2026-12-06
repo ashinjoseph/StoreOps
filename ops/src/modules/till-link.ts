@@ -33,6 +33,7 @@ import { lockRow } from "../db/tx";
 import * as audit from "../lib/audit";
 import type { Config } from "../lib/config";
 import { formatDate } from "../lib/dates";
+import { checkReason, REASON_MAX, REASON_MIN } from "../lib/reason";
 import type { Sleep } from "../till/client";
 import { daysBetween, isRealDay } from "../till/days";
 import { tillClientFor } from "../till/index";
@@ -48,13 +49,10 @@ export const CLIENT_MAX_WAIT_MS = 3_000;
 export const WARN_DAYS = 14;
 const DEADLINE_SLACK_MS = 20;
 
-export const REASON_MIN = 3;
-export const REASON_MAX = 300;
+export { REASON_MAX, REASON_MIN } from "../lib/reason";
 
 const LINK_LOCK = "select pg_advisory_xact_lock(hashtextextended('ops.till_link', 0))";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-// eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 
 // ── The key's expiry ───────────────────────────────────────
 
@@ -501,10 +499,9 @@ export async function unlinkStaff(db: Tx, input: unknown, actor: Actor, deps: { 
   const staffId = textOf(o["staffId"]);
   const person = staffId === "" ? null : await db.maybeOne<PersonRow>("select staff_id, name, active from ops.staff where staff_id = $1", [staffId]);
   if (person === null) throw new Error("There is no such person.");
-  const reason = textOf(o["reason"]).trim();
-  if ([...reason].length < REASON_MIN || [...reason].length > REASON_MAX || CONTROL.test(reason)) {
-    throw new Error(`A reason is needed: ${REASON_MIN} to ${REASON_MAX} characters, on one line.`);
-  }
+  // The one reason rule (ops/src/lib/reason.ts, card S4), in the words this module has always given.
+  const needed = `A reason is needed: ${REASON_MIN} to ${REASON_MAX} characters, on one line.`;
+  const reason = checkReason(textOf(o["reason"]), { length: needed, control: needed });
   await lockRow(db, "staff", person.staff_id);
   await db.query(LINK_LOCK);
   const l = await db.maybeOne<LinkRow>(`select ${LINK_COLUMNS} from ops.till_staff_links where staff_id = $1 and ended_at is null for update`, [person.staff_id]);

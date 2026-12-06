@@ -22,6 +22,7 @@ import type { Tx } from "../db/tx";
 import * as audit from "../lib/audit";
 import type { Config } from "../lib/config";
 import { formatDate, formatDateTime } from "../lib/dates";
+import { checkReason, REASON_MAX, REASON_MIN } from "../lib/reason";
 import { DEFAULT_DAYS, isArchived } from "./archive";
 import { type Business, isBusiness } from "./businesses";
 import * as drafts from "./drafts";
@@ -38,8 +39,7 @@ export const SET_ASIDE_ROLES: readonly string[] = ["admin", "manager"];
 export const EMPLOYEE_DAYS = 7;
 export const FILE_NAME_MAX = 120;
 export const NOTE_MAX = 300;
-export const REASON_MIN = 3;
-export const REASON_MAX = 300;
+export { REASON_MAX, REASON_MIN } from "../lib/reason";
 export const PAGE_MAX = 50;
 export const PAGE_DEFAULT = 20;
 export const MB = 1024 * 1024;
@@ -483,11 +483,8 @@ export async function setAside(tx: Tx, input: { id?: unknown; aside?: unknown; r
     // A confirmed original's receipt is on the books (card P5-05b): it is voided first, then set aside if need be.
     if (row.status === "confirmed") throw new Error("This receipt is on the books: it cannot be set aside. Void it first (it goes back to Read, waiting for review); then it can be set aside if it is not a receipt.");
     if (row.status !== "waiting" && row.status !== "drafted") throw new Error("Only an original that is waiting or read can be set aside.");
-    const raw = typeof input.reason === "string" ? input.reason : "";
-    if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(raw)) throw new Error("The reason cannot contain a line break or other control character.");
-    const reason = raw.trim().replace(/\s+/g, " ");
-    const n = [...reason].length;
-    if (n < REASON_MIN || n > REASON_MAX) throw new Error(`Say why it is set aside, in ${REASON_MIN} to ${REASON_MAX} characters.`);
+    // The one reason rule (ops/src/lib/reason.ts, card S4), in the words this module has always given.
+    const reason = checkReason(input.reason, { length: `Say why it is set aside, in ${REASON_MIN} to ${REASON_MAX} characters.`, control: "The reason cannot contain a line break or other control character." });
     await tx.query("update ops.receipt_originals set status = 'set_aside', set_aside_reason = $2, set_aside_by = $3, set_aside_at = $4 where receipt_id = $1", [row.receipt_id, reason, viewer.staffId, now]);
     await audit.write(tx, { actorId: viewer.staffId, action: "receipt_original.set_aside", targetType: "receipt_originals", targetId: row.receipt_id, before: { status: row.status }, after: { status: "set_aside", reason } }, { now });
     // A drafted original's draft leaves the live list with it (kept, unchanged; card P5-05a).

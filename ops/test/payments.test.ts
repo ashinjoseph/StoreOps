@@ -387,7 +387,8 @@ describe("undo is a void", () => {
     expect(await db.one<any>("select voided_at, voided_by, void_reason from ops.payments where payment_id = $1", [out.paymentId])).toEqual({ voided_at: LATER, voided_by: "S_006", void_reason: "Paid twice" });
     expect((await db.one<any>("select count(*)::int as n from ops.payment_items where payment_id = $1", [out.paymentId])).n).toBe(3);
     const undoAudit = (await audits()).find((a) => a.action === "payment.undo");
-    expect(undoAudit).toEqual({ actor_id: "S_006", action: "payment.undo", target_type: "payments", target_id: out.paymentId, before: JSON.stringify({ staffId: "S_003", amount: 300.5, itemCount: 3 }), after: null, details: null });
+    // Card S4: the reason given is kept in the audit row too.
+    expect(undoAudit).toEqual({ actor_id: "S_006", action: "payment.undo", target_type: "payments", target_id: out.paymentId, before: JSON.stringify({ staffId: "S_003", amount: 300.5, itemCount: 3 }), after: JSON.stringify({ reason: "Paid twice" }), details: null });
   });
 
   it("every read leaves a voided payment out: by id, its items, the person's list, the recent list, paid amounts, the history", async () => {

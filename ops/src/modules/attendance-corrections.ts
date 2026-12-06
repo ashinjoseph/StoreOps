@@ -50,6 +50,7 @@ import * as audit from "../lib/audit";
 import { diffHours, formatDate, parseDate } from "../lib/dates";
 import { attendanceId } from "../lib/ids";
 import { roundMoney } from "../lib/money";
+import { checkReason as sharedCheckReason } from "../lib/reason";
 import { viewerCanSeePay } from "../auth/roles";
 import * as attendance from "./attendance";
 
@@ -61,8 +62,7 @@ const EDGE_MS = 6 * 3_600_000;
 const MAX_SPAN_MS = 24 * 3_600_000;
 /** Notes are capped at this many characters; the newest text is kept (see capNotes). */
 export const NOTES_CAP = 2000;
-export const REASON_MIN = 3;
-export const REASON_MAX = 300;
+export { REASON_MAX, REASON_MIN } from "../lib/reason";
 
 export interface CorrectionRecord {
   attendanceId: string;
@@ -313,13 +313,8 @@ const paidRefusal = (paid: number, payHidden = false): string =>
   payHidden ? "Cannot correct: this day has been paid, in part or in full. Ask an admin." : "Cannot correct: $" + paid.toFixed(2) + " has been paid against this day. Undo the payment first.";
 const tillRefusal = (name: string): string => "Close " + name + "'s till first.";
 
-function checkReason(value: unknown): string {
-  const text = typeof value === "string" ? value.trim() : "";
-  if (text.length < REASON_MIN || text.length > REASON_MAX) throw new Error(`A reason is required: ${REASON_MIN} to ${REASON_MAX} characters.`);
-  // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u001f\u007f-\u009f]/.test(text)) throw new Error("The reason cannot contain control characters (such as a line break).");
-  return text;
-}
+// The one reason rule (ops/src/lib/reason.ts, card S4), in the words this module has always given.
+const checkReason = (value: unknown): string => sharedCheckReason(value);
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const isBlank = (v: unknown): boolean => v === undefined || v === null || (typeof v === "string" && v.trim() === "");

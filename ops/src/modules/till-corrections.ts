@@ -50,7 +50,8 @@ import * as audit from "../lib/audit";
 import type { Config } from "../lib/config";
 import { formatDate, TZ } from "../lib/dates";
 import { roundMoney } from "../lib/money";
-import { actorMayFix, type Actor, capNotes, markOwn, REASON_MAX, REASON_MIN } from "./attendance-corrections";
+import { actorMayFix, type Actor, capNotes, markOwn } from "./attendance-corrections";
+import { checkReason as sharedCheckReason } from "../lib/reason";
 import * as recalc from "./commission-recalc";
 import * as sales from "./sales";
 import * as tillSessions from "./till-sessions";
@@ -461,12 +462,9 @@ function whole<T extends object>(r: T | null): Record<string, unknown> | null {
 
 const isBlank = (v: unknown): boolean => v === undefined || v === null || (typeof v === "string" && v.trim() === "");
 
+/** The one reason rule (ops/src/lib/reason.ts, card S4), in the words this module has always given. */
 export function checkReason(value: unknown): string {
-  const text = typeof value === "string" ? value.trim() : "";
-  if (text.length < REASON_MIN || text.length > REASON_MAX) throw new Error(`A reason is required: ${REASON_MIN} to ${REASON_MAX} characters.`);
-  // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u001f\u007f-\u009f]/.test(text)) throw new Error("The reason cannot contain control characters (such as a line break).");
-  return text;
+  return sharedCheckReason(value);
 }
 
 /** An entered money figure: blank is null; otherwise a finite number the table can hold, rounded to cents. */

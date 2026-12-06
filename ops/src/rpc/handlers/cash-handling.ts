@@ -62,11 +62,15 @@ export const rpcRecordCashHandover: RpcHandler = async (ctx, rawInput) => {
   );
 };
 
-/** The cash manager or an admin: void a handover (never delete it); its cash returns to the holder. */
-export const rpcVoidCashHandover: RpcHandler = async (ctx, handoverId) => {
+/**
+ * The cash manager or an admin: void a handover (never delete it); its cash returns to the holder. A reason,
+ * when the page sends one after the id (the old RPC took none), passes the one reason rule and is kept in the
+ * audit row (card S4). None is still accepted: the old app and the parity cases send none.
+ */
+export const rpcVoidCashHandover: RpcHandler = async (ctx, handoverId, reason) => {
   const session = who(ctx);
   if (!(await isPrivileged(ctx, session))) throw new Error("FORBIDDEN: only the cash manager or an admin can void a handover");
-  return cashHandling.voidHandover(ctx.db, handoverId as string, session.staffId, ctx.now);
+  return cashHandling.voidHandover(ctx.db, handoverId as string, session.staffId, ctx.now, reason);
 };
 
 /** One cashier's balance and per-shift breakdown: yours, or anyone's if privileged. */

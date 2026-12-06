@@ -36,6 +36,7 @@ import type { Db } from "../db/client";
 import type { Tx } from "../db/tx";
 import * as audit from "../lib/audit";
 import type { Config } from "../lib/config";
+import { checkReason, REASON_MAX, REASON_MIN } from "../lib/reason";
 import { archiveAfterDays, isArchived } from "./archive";
 import { type Business, type SignKind, type SignView, SIGN_KINDS, addSign, checkHst, checkLine, checkNotes, checkSign, describeSign, displayName, isBusiness, normalise, signKey } from "./businesses";
 import * as costs from "./costs";
@@ -45,8 +46,7 @@ import { companiesOf } from "../auth/sessions";
 
 export const REVIEW_ROLES: readonly string[] = ["admin", "manager"];
 export const READ_ROLES: readonly string[] = ["admin", "manager", "payroll_admin"];
-export const REASON_MIN = 3;
-export const REASON_MAX = 300;
+export { REASON_MAX, REASON_MIN } from "../lib/reason";
 export const PAGE_MAX = 50;
 export const PAGE_DEFAULT = 20;
 export const SUPPLIER_NAME_MAX = 120;
@@ -60,10 +60,6 @@ const ORIGINAL_ID = /^ro[0-9a-f]{24}$/;
 const PURCHASE_ID = /^pr[0-9a-f]{24}$/;
 const SUPPLIER_ID = /^sp[0-9a-f]{20}$/;
 export const SUPPLIER_LOCK = "select pg_advisory_xact_lock(hashtextextended('ops.suppliers', 0))";
-// eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
-// eslint-disable-next-line no-control-regex
-const DIRECTION = /[\u202a-\u202e\u2066-\u2069]/g;
 
 const hex = (b: Uint8Array): string => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 const newSupplierId = (): string => "sp" + hex(crypto.getRandomValues(new Uint8Array(10)));
@@ -78,14 +74,9 @@ function mayReview(actor: Actor): void {
   if (!REVIEW_ROLES.includes(actor.role)) throw new Error("Only an admin or a manager can review, confirm or void a receipt.");
 }
 
-/** A reason a person gives: one line, 3 to 300 characters, white space made single. */
+/** A reason a person gives: the one reason rule (ops/src/lib/reason.ts, card S4), in the words this module has always given. */
 function cleanReason(raw: unknown, tooShort: string, fail: (m: string) => Error): string {
-  const text = typeof raw === "string" ? raw : "";
-  if (CONTROL.test(text)) throw fail("The reason cannot contain a line break or other control character.");
-  const reason = text.replace(DIRECTION, "").trim().replace(/\s+/g, " ");
-  const n = [...reason].length;
-  if (n < REASON_MIN || n > REASON_MAX) throw fail(tooShort);
-  return reason;
+  return checkReason(raw, { length: tooShort, control: "The reason cannot contain a line break or other control character.", fail });
 }
 
 // ── What was changed (decision 8; pure) ───────────────────

@@ -4,6 +4,7 @@
 // `createdBy` in the page's input is ignored, as the old RPCs built their own).
 import { requirePayViewer } from "../../auth/roles";
 import { parseDate } from "../../lib/dates";
+import { checkReasonIfGiven } from "../../lib/reason";
 import * as rules from "../../modules/commission-rules";
 import type { RuleRecord } from "../../modules/commission-rules";
 import type { RpcContext, RpcHandler } from "../types";
@@ -86,5 +87,8 @@ export const rpcUpdateCommissionRule: RpcHandler = async (ctx, input) => {
   const active = field(input, "active");
   const effectiveTo = field(input, "effectiveTo") !== undefined ? (field(input, "effectiveTo") ? parseDate(field(input, "effectiveTo")) : null) : undefined;
   const notes = field(input, "notes");
-  return pageRecord(await rules.update(ctx.db, { ruleId, name, threshold, percentage, fixedAmount, active, effectiveTo, notes, actorId }, ctx.now));
+  // Why (card S4): the page sends one when it turns a rule off. When the input carries one it passes the one
+  // reason rule and is kept in the audit row; an input without one is taken as before (the old app's).
+  const reason = checkReasonIfGiven(field(input, "reason"));
+  return pageRecord(await rules.update(ctx.db, { ruleId, name, threshold, percentage, fixedAmount, active, effectiveTo, notes, actorId, reason }, ctx.now));
 };

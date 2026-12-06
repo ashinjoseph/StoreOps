@@ -44,6 +44,7 @@ import type { Config } from "../lib/config";
 import { formatDate, parseDate, wallClock } from "../lib/dates";
 import { newId } from "../lib/ids";
 import { formatMoney, roundMoney } from "../lib/money";
+import { checkReasonIfGiven } from "../lib/reason";
 import * as staff from "./staff";
 import type { StaffRecord } from "./staff";
 import * as tillSessions from "./till-sessions";
@@ -624,7 +625,7 @@ export async function record(db: Tx, config: Config, input: RecordInput | null |
  * balance returns to exactly what it was with the mistake still legible. The handover's row is locked first,
  * so two voids at once leave one audit row and the second is told it is already voided. (CashHandling.voidHandover)
  */
-export async function voidHandover(db: Tx, handoverId: string | null | undefined, actorId: string | null | undefined, now: Date): Promise<{ handoverId: string; status: "voided"; amount: number }> {
+export async function voidHandover(db: Tx, handoverId: string | null | undefined, actorId: string | null | undefined, now: Date, reason?: unknown): Promise<{ handoverId: string; status: "voided"; amount: number }> {
   if (!handoverId) throw new Error("handoverId required");
   if (!actorId) throw new Error("actorId required");
   const id: unknown = handoverId;
@@ -640,6 +641,9 @@ export async function voidHandover(db: Tx, handoverId: string | null | undefined
 
   const by = String(actorId);
   if (hasNul(by)) throw new Error("actorId cannot contain a null character");
+  // A reason, when given (the Operations app's page always gives one; the old RPC took none), passes the one
+  // reason rule before anything is written and is kept in the audit row (card S4). The table has no column for it.
+  const why = checkReasonIfGiven(reason);
   await db.query("update ops.cash_handovers set status = 'voided', voided_by = $2, voided_at = $3 where handover_id = $1", [id, by, now]);
 
   await audit.write(
@@ -650,6 +654,7 @@ export async function voidHandover(db: Tx, handoverId: string | null | undefined
       targetType: "cash_handovers",
       targetId: id as string,
       before: { amount: h.amount, from: h.fromStaffId, to: h.toStaffId, recordedBy: h.recordedBy },
+      ...(why === null ? {} : { after: { reason: why } }),
       details: "Voided " + formatMoney(h.amount) + " handover recorded by " + h.recordedBy,
     },
     { now },

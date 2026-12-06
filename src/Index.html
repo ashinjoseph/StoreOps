@@ -1278,6 +1278,17 @@
   html.ops-app label:has(> input[type="checkbox"]) { min-height: 44px; display: flex; align-items: center; gap: 8px; }
   html.ops-app input[type="checkbox"], html.ops-app input[type="radio"] { width: 22px; height: 22px; flex: 0 0 auto; }
 
+  /* Card S4: the one confirm sheet (confirmSheet_). The facts as label and value rows; the action in red when it takes something back. */
+  html.ops-app .confirm-facts { margin: 0 0 10px; }
+  html.ops-app .confirm-fact { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 8px 0; border-bottom: 1px solid #eef0f4; font-size: 14px; color: #1a1a1a; }
+  html.ops-app .confirm-fact-l { flex: 0 0 auto; color: #4a4e59; }
+  html.ops-app .confirm-fact-v { min-width: 0; font-weight: 700; text-align: right; overflow-wrap: anywhere; }
+  html.ops-app .confirm-note { margin: 0 0 12px; font-size: 13px; line-height: 1.5; color: #4a4e59; }
+  html.ops-app .confirm-err { min-height: 18px; font-size: 13px; font-weight: 600; color: #b91c1c; }
+  html.ops-app .sheet-submit.confirm-danger { background: #b91c1c; }
+  html.ops-app .sheet-submit.confirm-danger:active { background: #991b1b; }
+  html.ops-app .sheet-submit.confirm-danger:disabled { background: #b0b6c5; }
+
   html.ops-app :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]) { font-size: 16px !important; min-height: 44px; }
   html.ops-app :is([style*="font-size:9px"], [style*="font-size: 9px"], [style*="font-size:9.5px"], [style*="font-size:10px"], [style*="font-size: 10px"], [style*="font-size:10.5px"], [style*="font-size: 10.5px"], [style*="font-size:11px"], [style*="font-size: 11px"], [style*="font-size:11.5px"], [style*="font-size: 11.5px"]) { font-size: 12px !important; }
   /* Every class the page gives less than 12px of text (a test keeps this list whole). */
@@ -2056,6 +2067,246 @@
       if (!sheetHist_ || !sheetOpen_) return;
       sheetHist_ = false;                       // Back used the entry up
       if (sheetChanged_()) { sheetPushHistory_(); askDiscard_(); } else closeSheet();
+    });
+  }
+
+  // ── One confirm sheet (card S4; ADR-0040, "Changed (Dec 6): one confirm sheet, one reason rule") ──
+  // Operations app only: inside Apps Script every confirm( of the page stays as it is. Each action the older screens
+  // asked with the browser's own box (pay, pay a bonus, undo a payment, void a handover, cancel a shift or a proposed
+  // commission, force a re-run, deactivate a rule or a product, clear or send the shopping list), and Approve, which did
+  // not ask, asks here: a title that says the action, the facts in plain words, a reason where one is asked (the
+  // server's own rule, ops/src/lib/reason.ts: 3 to 300 characters, one line), Cancel and the action button in the
+  // action's own words, never the default focus, red when it takes something back. A second tap while the call is on
+  // its way does nothing (and the transport would join it to the first). Then the sheet closes, a toast says what
+  // happened, and the screen is loaded again as before; a refusal is said in the sheet, which stays.
+  //   o: { title, subtitle, facts: [[label, text]], note, reason (the field's label: a reason is asked), action,
+  //        danger, cancel (the Cancel button's words), go(reason) -> the call, done(answer) -> the toast's words
+  //        (a string: '✓ ' and success; [text, kind]: as given), after(answer) -> the screen again }
+  function reasonText_(v) {
+    return String(v == null ? '' : v).replace(/[\u202a-\u202e\u2066-\u2069]/g, '').trim().replace(/\s+/g, ' ');
+  }
+  function reasonProblem_(v) {
+    if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(String(v == null ? '' : v))) return 'The reason cannot contain control characters (such as a line break).';
+    const n = Array.from(reasonText_(v)).length;
+    return n < 3 || n > 300 ? 'A reason is required: 3 to 300 characters.' : '';
+  }
+  function confirmSheet_(o) {
+    const facts = (o.facts || []).filter(f => f && f[1] !== undefined && f[1] !== null && f[1] !== '');
+    const bodyHTML =
+      (facts.length ? '<div class="confirm-facts">' + facts.map(f =>
+        '<div class="confirm-fact"><span class="confirm-fact-l">' + esc(f[0]) + '</span><span class="confirm-fact-v">' + esc(f[1]) + '</span></div>').join('') + '</div>' : '') +
+      (o.note ? '<div class="confirm-note">' + esc(o.note) + '</div>' : '') +
+      (o.reason ? '<div class="sheet-field"><label for="confirmReason">' + esc(o.reason) + ' (3 to 300 characters)</label><input type="text" id="confirmReason" autocomplete="off"></div>' : '') +
+      '<div class="confirm-err" id="confirmErr" role="alert"></div>';
+    const actionsHTML =
+      '<button type="button" class="sheet-cancel" onclick="closeSheet()">' + esc(o.cancel || 'Cancel') + '</button>' +
+      '<button type="button" class="sheet-submit' + (o.danger ? ' confirm-danger' : '') + '" id="confirmGo">' + esc(o.action) + '</button>';
+    openSheet({
+      title: o.title, subtitle: o.subtitle || '', bodyHTML, actionsHTML,
+      onShown: () => { const f = $('confirmReason'); if (f && f.focus) f.focus(); },
+    });
+    const go = $('confirmGo');
+    const reasonField = o.reason ? $('confirmReason') : null;
+    if (reasonField) reasonField.addEventListener('input', () => { $('confirmErr').textContent = ''; });
+    let busy = false;
+    go.onclick = async () => {
+      if (busy) return;
+      const field = o.reason ? $('confirmReason') : null;
+      const problem = field ? reasonProblem_(field.value) : '';
+      if (problem) { $('confirmErr').textContent = problem; return; }
+      busy = true;
+      haptic();
+      go.disabled = true;
+      $('confirmErr').textContent = '';
+      try {
+        const answer = (await (field ? o.go(reasonText_(field.value)) : o.go())) || {};
+        closeSheet();
+        const said = o.done ? o.done(answer) : o.action;
+        if (Array.isArray(said)) toast(said[0], said[1]); else toast('✓ ' + said, 'success');
+        if (o.after) o.after(answer);
+      } catch (e) {
+        if (e && e.message && e.message.indexOf('NOT_LOGGED_IN') !== -1) { handleRpcError(e); return; }
+        $('confirmErr').textContent = (e && e.message) || String(e);
+        busy = false;
+        go.disabled = false;
+      }
+    };
+  }
+  const PAY_METHOD_WORDS_ = { cash: 'Cash', bank: 'Bank', etransfer: 'e-Transfer', other: 'Other' };
+
+  // The sheets of each place that asked (card S4, Operations app only). Each sends exactly the call the old code sent
+  // after the browser's box, plus the reason where one is asked, and then does what the old code did.
+  function askCancelShift_(cell, staff, date) {
+    confirmSheet_({
+      title: 'Cancel this shift', subtitle: staff.name,
+      facts: [['Who', staff.name], ['Day', fmtDate(date)], ['Scheduled', (cell.scheduledStart || '?') + ' to ' + (cell.scheduledEnd || '?')]],
+      note: 'The shift comes off the schedule. Nothing else changes.',
+      action: 'Cancel this shift', cancel: 'Keep it', danger: true,
+      go: () => call('rpcCancelScheduledShift', state.token, cell.attendanceId, 'Cancelled via UI'),
+      done: () => 'Shift cancelled',
+      after: () => loadScheduleTab(),
+    });
+  }
+  function askClearShoppingList_() {
+    confirmSheet_({
+      title: 'Clear the shopping list',
+      note: 'Every item goes, bought and to-buy, and the list starts fresh.',
+      action: 'Clear the list', danger: true,
+      go: () => call('rpcClearShoppingList', state.token),
+      done: r => ['✓ Cleared ' + (r.cleared || 0) + ' item(s)', 'warning'],
+      after: () => { state.lastGenerated = null; loadShoppingTab(); },
+    });
+  }
+  function askGenerateShoppingList_() {
+    confirmSheet_({
+      title: 'Generate the to-buy list',
+      note: 'The to-buy list is made and, if WhatsApp is set up, sent. The list stays as it is: items leave only when checked off or cleared.',
+      action: 'Generate & send',
+      go: () => call('rpcGenerateShoppingList', state.token),
+      done: r => (r.empty ? ['Nothing to order', 'warning'] : (r.whatsapp && r.whatsapp.sent ? 'Generated & sent' : 'Generated')),
+      after: r => { if (!r.empty) { state.lastGenerated = r; loadShoppingTab(); } },
+    });
+  }
+  function askDeactivateProduct_(productId) {
+    confirmSheet_({
+      title: 'Deactivate this product',
+      note: 'It stays in the data but no longer appears in the active list. It can be reactivated.',
+      action: 'Deactivate this product', danger: true,
+      go: () => call('rpcDeactivateProduct', state.token, productId),
+      done: () => ['✓ Product deactivated', 'warning'],
+      after: () => loadProductsTab(true),
+    });
+  }
+  // The days a shift payment pays, oldest first, as the server walks them (Payments.payShifts).
+  function payDaysOf_(shifts, amount) {
+    const out = [];
+    let left = Math.round(amount * 100) / 100;
+    (shifts || []).forEach(s => {
+      if (left <= 0.005) return;
+      const rem = Number(s.remaining) || 0;
+      const take = Math.round(Math.min(rem, left) * 100) / 100;
+      out.push(fmtDate(s.dateStr) + ': ' + money(take) + (take < rem - 0.005 ? ' of ' + money(rem) : ', in full'));
+      left = Math.round((left - take) * 100) / 100;
+    });
+    return out;
+  }
+  function askPayShifts_(staff, shifts, shiftsOwed, amount, method, notes) {
+    const over = amount > shiftsOwed + 0.005;
+    confirmSheet_({
+      title: 'Pay ' + staff.staffName, subtitle: money(amount) + ' for shifts worked',
+      facts: [['To', staff.staffName], ['Amount', money(amount)], ['Method', PAY_METHOD_WORDS_[method] || method]]
+        .concat(payDaysOf_(shifts, amount).map(d => ['Day', d]))
+        .concat([['Notes', notes]]),
+      note: over ? 'That is more than the ' + money(shiftsOwed) + ' owed for these days: it will be refused.' : 'Oldest days first. It is recorded as paid at once.',
+      action: 'Pay ' + money(amount),
+      go: () => call('rpcPayShifts', state.token, { staffId: staff.staffId, amount, method, notes }),
+      done: result => {
+        const skipped = result.skippedNoRate ? result.skippedNoRate.length : 0;
+        return 'Paid ' + money(amount) + ' · ' + paidShiftsText_(result.summary || {}) + (skipped ? ' · ' + dayCount_(skipped) + ' with no rate not paid' : '');
+      },
+      after: () => loadPayrollTab(),
+    });
+  }
+  function askPayBonus_(bonusId, staffName, remaining, amount, method, notes) {
+    confirmSheet_({
+      title: 'Pay a bonus to ' + staffName, subtitle: money(amount),
+      facts: [['To', staffName], ['Amount', money(amount)], ['Method', PAY_METHOD_WORDS_[method] || method],
+        ['Of the bonus', amount >= remaining - 0.005 ? money(remaining) + ', in full' : money(amount) + ' of ' + money(remaining) + '; the rest stays owed'], ['Notes', notes]],
+      action: 'Pay ' + money(amount),
+      go: () => call('rpcPayBonus', state.token, { bonusId, amount, method, notes }),
+      done: result => 'Paid ' + money(amount) + (result.isPartial ? ' (partial)' : ''),
+      after: () => loadPayrollTab(),
+    });
+  }
+  // The last full week, Monday to Sunday, in Toronto: the week the engine runs (getPreviousWeekRange).
+  function lastWeekText_() {
+    const today = dayDate_(torontoToday_());
+    if (!today) return '';
+    const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - ((today.getDay() + 6) % 7) - 7);
+    const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
+    return fmtDate(monday) + ' to ' + fmtDate(sunday);
+  }
+  function askForceRun_() {
+    confirmSheet_({
+      title: 'Force a re-run', subtitle: 'Commissions',
+      facts: [['Week', lastWeekText_()]],
+      note: 'The engine runs again for the last full week (Monday to Sunday) even though it has run, with the rules in force that Monday. Nothing it proposes is payable until it is approved.',
+      reason: 'Why run it again',
+      action: 'Force re-run', danger: true,
+      go: reason => call('rpcRunCommissionEngine', state.token, true, reason),
+      done: r => (r.skipped ? ['Commissions for that week were already computed.', 'warning']
+        : 'Re-run: ' + (r.bonusesProposed ? r.bonusesProposed.length : 0) + ' commission(s) proposed, total ' + money(r.totalAmount || 0)),
+      after: () => loadCommissionsTab(),
+    });
+  }
+  function askCancelCommission_(p) {
+    confirmSheet_({
+      title: 'Cancel this proposed commission', subtitle: p.staffName || '',
+      facts: [['Who', p.staffName], ['Amount', money(p.amount)], ['For', p.reason], ['Till', p.company]],
+      note: 'It is not paid and leaves the list. A forced re-run of its week can propose it again.',
+      reason: 'Why cancel it',
+      action: 'Cancel this commission', cancel: 'Keep it', danger: true,
+      go: reason => call('rpcCancelBonus', state.token, p.bonusId, reason),
+      done: () => ['✓ Commission cancelled', 'warning'],
+      after: () => loadCommissionsTab(),
+    });
+  }
+  function askApproveCommission_(p) {
+    confirmSheet_({
+      title: 'Approve this commission', subtitle: p.staffName || '',
+      facts: [['Who', p.staffName], ['Amount', money(p.amount)], ['For', p.reason], ['Till', p.company]],
+      note: (p.staffName || 'They') + ' will be owed ' + money(p.amount) + ': it becomes payable, and is paid from the Payroll screen.',
+      action: 'Approve ' + money(p.amount),
+      go: () => call('rpcApproveBonus', state.token, p.bonusId),
+      done: () => 'Approved ' + money(p.amount) + ' for ' + (p.staffName || 'them'),
+      after: () => loadCommissionsTab(),
+    });
+  }
+  function askRuleOff_(r) {
+    const person = (state.rulesStaff || []).find(s => s.staffId === r.staffId);
+    const target = r.appliesTo === 'all_staff' ? 'all staff' : (person && person.name ? person.name : 'staff ' + (r.staffId || ''));
+    const pays = r.ruleType === 'fixed'
+      ? money(r.fixedAmount) + ' a week, to ' + target + (r.threshold > 0 ? ', once sales reach ' + money(r.threshold) : '')
+      : r.percentage + '% over ' + money(r.threshold) + ', to ' + target;
+    confirmSheet_({
+      title: 'Deactivate this rule', subtitle: r.name || '',
+      facts: [['Rule', r.name], ['Till', r.company], ['Pays', r.ruleId && r.appliesTo ? pays : '']],
+      note: 'It stays in the list, marked inactive, and the engine no longer uses it. Reactivate brings it back.',
+      reason: 'Why deactivate it',
+      action: 'Deactivate this rule', danger: true,
+      go: reason => call('rpcUpdateCommissionRule', state.token, { ruleId: r.ruleId, active: false, reason }),
+      done: () => ['✓ Rule deactivated', 'warning'],
+      after: () => loadRulesTab(),
+    });
+  }
+  function askVoidHandover_(id, h) {
+    const items = (h.items || []).length;
+    confirmSheet_({
+      title: 'Void this handover', subtitle: (h.fromName || '') + (h.toName ? ' → ' + h.toName : ''),
+      facts: [['From', h.fromName], ['To', h.toName], ['Amount', h.amount === undefined ? '' : money(h.amount)], ['Handed over', h.handedOnStr],
+        ['Recorded by', h.recordedByName], ['Settled', items ? items + ' shift' + (items === 1 ? '' : 's') : '']],
+      note: 'The row stays on the record, marked voided, and ' + (h.amount === undefined ? 'the cash' : money(h.amount)) + ' goes back onto ' + (h.fromName ? h.fromName + '\'s' : 'the cashier\'s') + ' balance.',
+      reason: 'Why void it',
+      action: 'Void this handover', danger: true,
+      go: reason => call('rpcVoidCashHandover', state.token, id, reason),
+      done: () => ['✓ Handover voided', 'warning'],
+      after: () => loadCashTab(true),
+    });
+  }
+  function askUndoPayment_(id, p) {
+    const items = p.items || [];
+    const shifts = items.filter(i => i.itemType === 'shift').length;
+    const bonuses = items.filter(i => i.itemType === 'bonus').length;
+    confirmSheet_({
+      title: 'Undo this payment', subtitle: p.staffName || '',
+      facts: [['Who', p.staffName], ['Amount', p.totalAmount === undefined ? '' : money(p.totalAmount)], ['Paid on', p.paidOn ? fmtDate(p.paidOn) : ''], ['Method', PAY_METHOD_WORDS_[p.method] || p.method],
+        ['It paid', [shifts ? dayCount_(shifts) : '', bonuses ? bonuses + ' bonus' + (bonuses === 1 ? '' : 'es') : ''].filter(Boolean).join(' and ')]],
+      note: 'What it paid is owed again: its days, and a bonus it paid in full goes back to pending. The payment stays on the record, marked undone. This cannot be redone automatically: pay again if it was right.',
+      reason: 'Why undo it',
+      action: 'Undo this payment', danger: true,
+      go: reason => call('rpcUndoPayment', state.token, id, reason),
+      done: () => ['✓ Payment undone', 'warning'],
+      after: () => loadHistoryTab(),
     });
   }
 
@@ -3414,6 +3665,7 @@
     };
     const cancelBtn = $('cancelSchedBtn');
     if (cancelBtn) cancelBtn.onclick = async () => {
+      if (isOpsApp_()) return askCancelShift_(cell, staff, date);
       if (!confirm('Cancel this scheduled shift?')) return;
       cancelBtn.disabled = true;
       try {
@@ -4676,6 +4928,7 @@
   }
 
   async function clearShoppingList() {
+    if (isOpsApp_()) return askClearShoppingList_();
     if (!confirm('Clear the entire list and start fresh? This removes all items (bought and to-buy).')) return;
     const btn = $('clearListBtn');
     if (btn) { btn.disabled = true; btn.textContent = 'Clearing…'; }
@@ -4722,6 +4975,7 @@
   }
 
   async function generateShoppingList() {
+    if (isOpsApp_()) return askGenerateShoppingList_();
     if (!confirm('Generate the to-buy list and (if configured) send it via WhatsApp?' +
                  ' The list stays as-is — items only leave when checked off or cleared.')) return;
     const btn = $('genListBtn');
@@ -5625,6 +5879,7 @@
   }
 
   async function deactivateProduct(productId) {
+    if (isOpsApp_()) return askDeactivateProduct_(productId);
     if (!confirm('Deactivate this product? It stays in the data (soft-delete) but won\'t appear in the active list.')) return;
     try {
       await call('rpcDeactivateProduct', state.token, productId);
@@ -5836,6 +6091,7 @@
     $('paySubmitBtn').onclick = async () => {
       const amount = parseFloat($('payAmount').value);
       if (isNaN(amount) || amount <= 0) return toast('Enter a positive amount', 'error');
+      if (isOpsApp_()) return askPayShifts_(staff, unpaidShifts, shiftsOwed, amount, $('payMethod').value, $('payNotes').value.trim());
       if (!confirm('Pay ' + money(amount) + ' to ' + staff.staffName + '?')) return;
       $('paySubmitBtn').disabled = true;
       $('paySubmitBtn').textContent = 'Paying…';
@@ -5946,6 +6202,7 @@
     $('bonusSubmitBtn').onclick = async () => {
       const amount = parseFloat($('bonusAmount').value);
       if (isNaN(amount) || amount <= 0) return toast('Enter a positive amount', 'error');
+      if (isOpsApp_()) return askPayBonus_(bonusId, staffName, remaining, amount, $('bonusMethod').value, $('bonusNotes').value.trim());
       if (!confirm('Pay ' + money(amount) + ' to ' + staffName + '?')) return;
       $('bonusSubmitBtn').disabled = true;
       $('bonusSubmitBtn').textContent = 'Paying…';
@@ -6129,11 +6386,13 @@
       if (runBtn) runBtn.onclick = () => triggerCommissionRun(false);
       const forceBtn = $('runEngineForceBtn');
       if (forceBtn) forceBtn.onclick = () => {
+        if (isOpsApp_()) return askForceRun_();
         if (!confirm('Force re-run? This will compute again for the same week even if a run already exists.')) return;
         triggerCommissionRun(true);
       };
       view.querySelectorAll('[data-approve]').forEach(b => {
         b.onclick = async () => {
+          if (isOpsApp_()) return askApproveCommission_(proposed.find(p => p.bonusId === b.dataset.approve) || { bonusId: b.dataset.approve });
           haptic();
           b.disabled = true;
           try {
@@ -6148,6 +6407,7 @@
       });
       view.querySelectorAll('[data-cancel]').forEach(b => {
         b.onclick = async () => {
+          if (isOpsApp_()) return askCancelCommission_(proposed.find(p => p.bonusId === b.dataset.cancel) || { bonusId: b.dataset.cancel });
           if (!confirm('Cancel this proposed commission?')) return;
           haptic();
           b.disabled = true;
@@ -6391,6 +6651,7 @@
       });
       view.querySelectorAll('[data-deactivate-rule]').forEach(b => {
         b.onclick = async () => {
+          if (isOpsApp_()) return askRuleOff_(rules.find(r => r.ruleId === b.dataset.deactivateRule) || { ruleId: b.dataset.deactivateRule });
           if (!confirm('Deactivate this rule? It stays in the system but is no longer used by the engine.')) return;
           haptic();
           b.disabled = true;
@@ -11863,6 +12124,7 @@
 
     view.querySelectorAll('[data-void]').forEach(btn => {
       btn.onclick = async () => {
+        if (isOpsApp_()) return askVoidHandover_(btn.dataset.void, ledger.find(h => h.handoverId === btn.dataset.void) || {});
         if (!confirm('Void this handover? The row stays on the record, marked voided, and the cash goes back onto the cashier\'s balance.')) return;
         haptic();
         btn.disabled = true;
@@ -12081,6 +12343,7 @@
     });
     view.querySelectorAll('[data-undo]').forEach(btn => {
       btn.onclick = async () => {
+        if (isOpsApp_()) return askUndoPayment_(btn.dataset.undo, items.find(p => p.paymentId === btn.dataset.undo) || {});
         if (!confirm('Undo this payment? This cannot be redone automatically.')) return;
         haptic();
         btn.disabled = true;

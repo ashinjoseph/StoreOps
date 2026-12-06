@@ -357,6 +357,8 @@ export interface UpdateInput {
   effectiveTo?: unknown;
   notes?: unknown;
   actorId?: unknown;
+  /** Why, already checked (card S4): kept in the audit row only. Null or absent: none given. */
+  reason?: string | null;
 }
 
 /**
@@ -416,7 +418,7 @@ export async function update(db: Tx, input: UpdateInput, now: Date): Promise<Rul
       targetType: "commission_rules",
       targetId: id,
       before,
-      after: { name: input.name, threshold: input.threshold, percentage: input.percentage, active: input.active, effectiveTo: input.effectiveTo },
+      after: { name: input.name, threshold: input.threshold, percentage: input.percentage, active: input.active, effectiveTo: input.effectiveTo, ...(input.reason ? { reason: input.reason } : {}) },
     },
     { now },
   );
