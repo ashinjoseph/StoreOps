@@ -2727,3 +2727,18 @@ New: `rpcStartExport` and `POST /files/export/<file>` (`ops/src/exports/`), `ops
 the ticket is two rows of the append-only audit log. Changed: `ops/test/app-role-writes.test.ts` lists the new
 call as covered by its suite; `tests/suites/ui-receipts.js` gives its lifted screen a stub of the new button
 function. Written first and seen failing, and against nine deliberate mutations.
+
+### The receipt archive rule costs more than it saves: the guides now say not to set it (Dec 6)
+
+The setup checklist told the owner to add a storage rule moving receipt files
+to R2's "infrequent access" class after 30 days (the plan of Nov 28). The
+owner's Cloudflare usage for the period showed 5 infrequent-access writes and 5
+reads billed US$9.00 and US$0.90: those operations are billed by the million,
+rounded up, with none included, while ordinary storage is free for the first
+10 GB. The checklist and the receipts page now say not to add the rule, to
+remove one that exists, and to set `receipt_archive_after_days` to 3650. The
+app never moved a file (it only counts days), so the one code change is on
+the Settings screen: 3650 is "archiving off" and is no longer warned about,
+and the setting's description says so (`ops/test/settings-s5.test.ts`, seen
+failing first; `ops/test/receipt-archive.test.ts` expects the new words).
+

@@ -1944,6 +1944,16 @@ opened in a browser at phone size after each wave with no page error.
   last four digits; the iPhone download flow was reasoned, not tried.
 - `AGENTS.md` still says the page is about 6k lines (it is about 12k).
 
+**A cost found on the owner's Cloudflare bill (Dec 6).** US$9.90 of metered
+usage in the period from Nov 27: 5 R2 "infrequent access" writes (US$9.00) and
+5 reads (US$0.90), billed by the million and rounded up. The checklist's advice
+to move old receipt files to that class (card P5-12c, the owner's choice of
+Nov 28) is wrong for a store this size and has been reversed in the guides: no
+such rule on any bucket, and `receipt_archive_after_days` set to 3650. Which
+bucket's rule made the ten operations is for the owner to look up (R2, each
+bucket, Settings, Object lifecycle rules); the tools available here cannot
+read a bucket's rules or the bill.
+
 Not started: the consolidation list (section C of the review: after the
 switch), the paid plan, and whether the nightly Google Sheet copy is still
 wanted. Asked and not yet answered: narrowing `config` and `sessions` to

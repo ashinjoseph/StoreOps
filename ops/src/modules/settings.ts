@@ -124,7 +124,7 @@ const DESCRIPTIONS: Readonly<Record<string, string>> = {
   assistant_proposals_per_day: "How many proposals one assistant key may make in a day.",
   assistant_show_max_mb: "The largest receipt file an assistant is shown at once (MB, 1 to 25). A larger one is not shown.",
   receipt_max_mb: "The largest receipt photo or PDF the Receipts screen accepts (MB, 1 to 25).",
-  receipt_archive_after_days: "After this many days a receipt file counts as archived, and the Receipts screen does not open it unasked (1 to 3650). It must be the same number of days as the storage's own archive rule: change both together. To switch it off, use a large number such as 3650.",
+  receipt_archive_after_days: "After this many days a receipt file counts as archived, and the Receipts screen does not open it unasked (1 to 3650). Use 3650 to switch this off, which is right unless the storage has a rule that moves old files to cheaper storage (not advised: at this size it costs more than it saves). With such a rule, use the rule's number of days. A large number such as 3650 means no file is held back.",
   hst_rate_percent: "The HST rate (percent) a receipt's tax is checked against: 0 to 30, up to three decimals. Ontario is 13.",
   price_rise_flag_percent: "A cost more than this many percent above the supplier's previous one is flagged on the Costs screen (0.1 to 500). It applies to receipts confirmed after the change.",
 };
@@ -145,6 +145,8 @@ interface NumberRule {
   decimals?: number;
 }
 
+/** The most receipt_archive_after_days takes, and its "archiving off" value (ten years: no file is that old). */
+const ARCHIVE_OFF_DAYS = 3650;
 const MONEY_MAX = 1_000_000;
 const money = (): NumberRule => ({ min: 0, max: MONEY_MAX });
 const threshold = (def: string): NumberRule => ({ min: 0, max: MONEY_MAX, zeroReadsAs: def });
@@ -166,7 +168,7 @@ const NUMBER_RULES: Readonly<Record<string, NumberRule>> = {
   assistant_proposals_per_day: { min: 1, max: 5000, integer: true },
   assistant_show_max_mb: { min: 1, max: 25, integer: true },
   receipt_max_mb: { min: 1, max: 25, integer: true },
-  receipt_archive_after_days: { min: 1, max: 3650, integer: true },
+  receipt_archive_after_days: { min: 1, max: ARCHIVE_OFF_DAYS, integer: true },
   hst_rate_percent: { min: 0, max: 30, decimals: 3 },
   price_rise_flag_percent: { min: 0.1, max: 500, decimals: 2 },
 };
@@ -394,11 +396,15 @@ export function warningsFor(config: Config, env: Readonly<Record<string, unknown
     if (gaps.length > 0) out.push({ group: "Till", text: `The till link is on but cannot be used: ${gaps.join("; ")}.` });
   }
 
-  // The app counts days; the storage's rule (set up with 30) does the moving. They cannot be compared from here.
+  // The app counts days; a storage rule, if there is one, does the moving. They cannot be compared from here.
+  // 3650 (the most the setting takes) is "archiving off": what the setup guide asks for since Dec 6, when the
+  // storage rule turned out to cost more than it saves. It is never warned about.
   const stored = config.value("receipt_archive_after_days", "").trim();
   if (stored !== "") {
     const days = archiveAfterDays(config);
-    if (days > archive.DEFAULT_DAYS) {
+    if (days >= ARCHIVE_OFF_DAYS) {
+      // switched off on purpose
+    } else if (days > archive.DEFAULT_DAYS) {
       out.push({ group: "Other", text: `Receipt files count as archived after ${days} days. If the storage's own rule still moves them after ${archive.DEFAULT_DAYS}, the Receipts screen will open archived files unasked and each opening costs a small fee. Make the two the same.` });
     } else if (days < archive.DEFAULT_DAYS) {
       out.push({ group: "Other", text: `Receipt files count as archived after ${days} days. If the storage's own rule still moves them after ${archive.DEFAULT_DAYS}, the Receipts screen will hold back previews it could have shown. Make the two the same.` });

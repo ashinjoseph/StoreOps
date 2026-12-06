@@ -379,11 +379,13 @@ describe("every answer that describes an original carries archived, worked out o
 // ── The settings screen ───────────────────────────────────
 
 describe("the setting receipt_archive_after_days on the Settings screen", () => {
-  it("is listed in Other, default 30, with words that say it must match the storage rule and how to switch it off", async () => {
+  it("is listed in Other, default 30, with words that say how to switch it off and when a storage rule's days apply", async () => {
     const list = await ok("rpcGetSettings", [T[ADMIN]]);
     const row = list.settings.find((s: any) => s.key === "receipt_archive_after_days");
     expect(row).toMatchObject({ default: "30", group: "Other", read: "number", value: null });
-    expect(row.description).toMatch(/same number of days as the storage/); // card S5: said in the owner's words
+    // Dec 6: the storage rule costs more than it saves, so the words now say 3650 (off) first, and the rule's days only if there is a rule.
+    expect(row.description).toMatch(/Use 3650 to switch this off/);
+    expect(row.description).toMatch(/With such a rule, use the rule's number of days/);
     expect(row.description).toMatch(/large number such as 3650/);
   });
 

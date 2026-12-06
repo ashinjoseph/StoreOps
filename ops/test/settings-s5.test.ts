@@ -274,6 +274,16 @@ describe("warnings, each at its edge, none when the pair agrees", () => {
     expect(await warned()).toEqual([expect.stringMatching(/after 29 days.*hold back previews/)]);
   });
 
+  it("archiving switched off (3650, the most the setting takes) is not warned about: it is what the setup guide asks for", async () => {
+    // Dec 6: the storage rule that moved files to the cheaper class cost more than it saved, so the guide now says
+    // no rule and 3650 here. A warning about differing from a rule's 30 days would then be telling the owner off
+    // for following it.
+    await config({ receipt_archive_after_days: "3650" });
+    expect(await warned()).toEqual([]);
+    await config({ receipt_archive_after_days: "3649" });
+    expect(await warned()).toEqual([expect.stringMatching(/after 3649 days/)]);
+  });
+
   it("each warning shows in its own group", async () => {
     await config({ cstore_epos_from: "2026-11-20", till_enabled: "true", receipt_archive_after_days: "31" });
     const w = (await listed()).warnings;

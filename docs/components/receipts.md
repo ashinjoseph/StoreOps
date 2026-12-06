@@ -939,6 +939,18 @@ changed, nothing changes; if something did, the new one replaces the old
 
 ### Archived files (card P5-12c)
 
+> **Corrected Dec 6, 2026: do not set the storage rule this section describes.**
+> The owner's first Cloudflare bill for it showed why: infrequent-access
+> operations are billed by the million, rounded up, with none included, so five
+> files moved and five reads cost US$9.90 in one month
+> ([R2 pricing](https://developers.cloudflare.com/r2/pricing/)), where ordinary
+> storage is free for the first 10 GB. At this store's size the archive class
+> costs far more than it saves (it would pay only above about 1,800 GB of old
+> receipts). The app's behaviour below is unchanged and harmless: with no rule on
+> the bucket, set `receipt_archive_after_days` to 3650 and no file is treated as
+> archived. The steps are in the
+> [hosted setup checklist](../guides/hosted-setup-checklist.md).
+
 The owner's choice (Nov 28): recent receipt files stay at hand, and **after one
 month they move to cheaper archive storage**, the way a bank shows older
 statements. The move is **not the app's work**. It is a rule set on the
