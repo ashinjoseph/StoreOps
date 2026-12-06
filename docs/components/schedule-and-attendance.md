@@ -283,6 +283,13 @@ name.
   stores it blank, and the Schedule calls answer `rateAtAttendance: null` for
   such a day. Everything else the close writes is as before. The Schedule cell
   sheet shows no rate and is unchanged in both apps.
+- **The names stay beside the days** (Operations app, card S3): the Schedule grid
+  is as wide as its columns (`width: max(100%, 740px)`: 96 px for the names, 92 px a
+  day), because the name cell is `position: sticky; left: 0` and a sticky element
+  cannot leave the box it sits in. At 320 the names wrap (they are not cut) and the
+  first day is whole beside them; a fading edge on the right shows that the grid
+  scrolls and is gone at the end. The markup of the grid is unchanged in both apps
+  (`ui-schedule-corrections` holds it).
 
 ## Code map
 
@@ -306,6 +313,7 @@ name.
 | `ops/test/day-correction-unchanged.test.ts` | card S1, through the real router: a day closed at 16:00:37 and opened at 08:00:12, corrected with the times the sheet sends (to the minute), keeps its times to the second and its hours; a real edit still changes them |
 | `ops/test/attendance.test.ts` | the Operations app's port of the schedule calls |
 | `ops/test/no-rate.test.ts` | the till close stores a blank rate blank, a real 0 as 0 and a rate as itself, every other column as before; the Schedule answers for people with a rate pinned against the pre-change code (card P4-11b) |
+| `ui-phone` | card S3: the sticky name column's cause fixed (the grid as wide as its columns, the name cell still sticky), the fading edge, the wrapped names; all under `html.ops-app` |
 | `ui-no-rate` | the Schedule cell sheet byte-identical to a frozen copy in both apps, for every role |
 
 The Apps Script side has no dedicated suite yet; attendance is exercised
@@ -317,6 +325,9 @@ state machine and the paid-day guard is on the
 
 - **Dec 2026 (card S1):** opening a day's correction and saving it unchanged no
   longer moves its hours by 0.01 (the server compares before writing).
+- **Dec 6, 2026 (card S3, the mobile review):** on a phone the name column stays in
+  view while the grid scrolls sideways (it had never stayed: 618 px of grid in a 288 px
+  box); names wrap; the grid shows that it scrolls.
 - **Dec 6, 2026 (card R5, the owner):** a manager may correct their own day
   and another manager's (never an admin's or a payroll admin's), with their
   own pay shown on their own day; the audit row of their own day begins

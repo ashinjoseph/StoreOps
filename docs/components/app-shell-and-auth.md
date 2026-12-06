@@ -148,6 +148,34 @@ table.
   Nothing of this runs inside Apps Script: the CSS is under `html.ops-app`, the
   transport is not loaded, and the page's `call`, sign-out, `leaveApp`,
   `enterApp` and `toast` are held byte for byte by hash.
+- **A form is not lost by a stray tap, and its buttons stay in reach** (Operations
+  app, card S3). A tap on the backdrop, the ✕, a Cancel or Close button, Escape or
+  the phone's Back asks "Discard what you typed?" (**Keep editing**, the default, or
+  **Discard**) when any input, select, textarea or checkbox of the sheet differs from
+  what the sheet opened with; a sheet nobody typed in closes at once, and a save
+  closes without asking because the sheet's own code calls `closeSheet()`, which
+  never asks. The check is one general function (`sheetChanged_`) beside
+  `openSheet`/`closeSheet`; the sheet's author writes nothing for it.
+  A sheet is a column (header, a body that scrolls, the action row that stays at the
+  bottom above the home bar) on the dynamic viewport. Fields are 16 px or more and
+  the viewport lets the person pinch-zoom; no text is under 12 px; every button is
+  at least 44 x 44 and 8 px from the next. The PIN is not shown as it is typed (the
+  sign-in page, the in-place sign-in, the Staff screen). All of it is CSS under
+  `html.ops-app` or run-time code behind `isOpsApp_()`; Apps Script's `openSheet` and
+  `closeSheet` are held byte for byte by a frozen copy.
+  **What a sheet's author must know now:** (1) a successful save closes with
+  `closeSheet()`, and `openSheet()` again for a result sheet; never call
+  `requestCloseSheet_()` from a save. (2) Put the Save/Done buttons in `actionsHTML`,
+  not at the end of `bodyHTML`: the action row is the part that stays; the body is
+  what scrolls. (3) A Cancel or Close button is `<button class="sheet-cancel"
+  onclick="closeSheet()">`: that exact attribute is what asks the question; a button
+  that does something else has its own handler and class. (4) A field the sheet
+  draws or sets itself as it opens (markup `value`, `onShown`, a body drawn again with
+  the same ids) is what it opened with; what a person types is not, so never "reset"
+  a field to clear it after open without `openSheet` again. (5) A new inline
+  `font-size` under 12px, a new class with text under 12px (add it to the floor list in
+  the S3 block, a test names it) and a button under 44px are caught by the suite;
+  write new CSS under `html.ops-app`, or the suite fails.
 - **Days and money on the shared page** (Operations app): a day is shown as
   that day (`dayDate_`, never a time zone); "today" is Toronto's day
   (`todayMidnight`, `todayISO`); `money` prints thousands separators. Inside
@@ -182,11 +210,21 @@ table.
 | `ops/test/staging-timings.test.ts` | card R8: the deploy's one timings line; never a token, a PIN or a name; a slow call is not a failure |
 | `ops/test/page-cache.test.ts` | card R8: the app page is `no-cache` with its ETag (a 304 on a repeat open); anything without an ETag, and the public pages, stay `no-store` |
 | `ops/test/staging-config.test.ts` | the staging Worker's bindings and buckets, and (card R8) the placement region in both environments |
+| `ui-phone` | card S3: the card's CSS all under `html.ops-app` (sticky name column's cause, masked PIN, the sheet as a column with its buttons kept, 44 px, 16 px, 12 px floor list made from the page's own CSS); the discard question as sequences on a small sheet and on the real missed-shift and till-correction sheets (typed then backdrop / ✕ / Cancel / Escape / Back asks; Keep editing keeps; Discard closes; untouched closes at once; a save closes without asking; a body drawn again does not reset what the sheet opened with; a figure typed in the first 60 ms counts); the R3 in-place sign-in returns to the same values; the PIN fields and the viewport changed at run time in the Operations app only; Apps Script's `openSheet`/`closeSheet` byte for byte (frozen `_lib/sheet-before-s3.txt`) |
 | `ui-dates` | a day shown on the right day and "today" Toronto's, in four process time zones |
 | `ui-money-format` | thousands separators in the Operations app; Apps Script's text unchanged |
 
 ## History
 
+- **Dec 6, 2026 (card S3, the mobile review, items B3 and B4):** in the Operations app the
+  Schedule's name column stays beside the days while the grid scrolls (it never did:
+  `position: sticky` is held inside the box of the element it sits in and the grid was
+  only as wide as the screen), with an edge on the side that scrolls; the sign-in PIN
+  is shown as discs; a sheet with something typed in it asks before a stray tap, Escape
+  or Back closes it; a sheet's buttons stay at the bottom above the home bar on the
+  dynamic viewport; the title wraps clear of the ✕; the viewport allows pinch-zoom and
+  fields are 16 px; text is 12 px or more; buttons are 44 x 44 and 8 px apart
+  ([ADR-0040](../adr/0040-a-tap-is-answered-by-the-page-before-the-server.md#changed-dec-6-forms-on-a-phone)).
 - **Dec 6, 2026 (card R8, the owner: taps are "glitchy"):** the Worker runs next
   to its database (`placement` `aws:us-west-2`); a call's fixed part is 3 round
   trips, not 6; every `/rpc` answer carries `Server-Timing` and the deploy prints

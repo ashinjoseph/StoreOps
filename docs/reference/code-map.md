@@ -126,7 +126,7 @@ Roles: `admin`, `manager`, `payroll_admin`, `employee`.
 
 | File | Lines | Served by | Client functions |
 |---|---:|---|---:|
-| `src/Index.html` | 11705 | `doGet` (no `?v`) | 417 |
+| `src/Index.html` | 11989 | `doGet` (no `?v`) | 430 |
 | `src/Public.html` | 352 | `doGet` `?v=recon` | 10 |
 | `src/PublicSales.html` | 357 | `doGet` `?v=sales` | 9 |
 

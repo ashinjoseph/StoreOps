@@ -2526,3 +2526,33 @@ Changed, for the new behaviour: `ops/test/reconcile.test.ts` (the minor band,
 row's cashiers), `public-report.test.ts` (two added row fields); the lifted
 helper lists of `ui-recon-unverified.js`, `ui-reconcile-past.js`, `ui-no-rate.js`.
 Written first and seen failing against the code before the card.
+
+### The app on a phone: names stay beside the schedule, the PIN is hidden, a form is not lost by a stray tap, and Save is always in reach (card S3; the mobile review of Dec 5, items B3 and B4)
+
+The mobile review measured the hosted app at 320 and 390 wide and found eight things on a phone. In the
+Operations app only; inside Apps Script every screen renders and behaves exactly as it did (a frozen copy
+of `openSheet`/`closeSheet` is compared byte for byte).
+
+- **The Schedule's names stay beside the days.** The name column was meant to be sticky and never stayed at
+  320: the grid was 288 px wide with 618 px of columns running out of it, and a sticky element cannot leave
+  the box it sits in. The grid is now as wide as its columns; names wrap; a fading edge on the right shows
+  that it scrolls and is gone at the end.
+- **The sign-in PIN is shown as discs** (the sign-in page and the in-place sign-in; the Staff screen's PIN
+  fields already were). It stays a number-pad field with autofill off, and is `type=text` with masking, so no
+  password manager offers to save it; a browser that cannot mask text gets `type=password`.
+- **A stray tap does not lose what was typed.** A tap on the backdrop, the ✕, Cancel or Close, Escape or the
+  phone's Back on a sheet with something typed in it asks "Discard what you typed?" (Keep editing, or
+  Discard). A sheet nobody typed in closes at once; a save closes without asking.
+- **Save is always in reach.** A sheet is a header, a body that scrolls and an action row that stays at the
+  bottom above the home bar, on the dynamic viewport so the address bar does not hide it; the title wraps
+  clear of the ✕. Checked at 320x568, 390x844 and 844x390 on the six long sheets.
+- **Pinch zoom is allowed and fields do not zoom the page**: the viewport tag is changed at run time, fields
+  are 16 px or more.
+- **Text is 12 px or more and every button is 44 x 44 and 8 px from the next** (the header buttons, the ✕, "←
+  More", the week arrows, Receive, Void, Edit and Deactivate, "Show items", the checkbox rows).
+
+New: `tests/suites/ui-phone.js` (with the frozen `tests/suites/_lib/sheet-before-s3.txt`). Changed:
+`ui-errors.js` lifts one more function (`opsHidePin_`, which the in-place sign-in now calls) and gives its
+stub elements `setAttribute`. Written first and seen failing, and against ten deliberate mutations. A dated
+section "Changed (Dec 6): forms on a phone" in
+[ADR-0040](docs/adr/0040-a-tap-is-answered-by-the-page-before-the-server.md); no new decision.

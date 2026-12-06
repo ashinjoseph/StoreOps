@@ -79,3 +79,44 @@ it did.
 - **Disabling every write button while pending:** the main ones already do; the audit
   found no button worth a change, and one guard in the transport covers the rest.
 - **A full-screen spinner:** it would hide the screen the person is looking at.
+
+## Changed (Dec 6): forms on a phone
+
+Card S3, from the mobile review (measured at 320 and 390 wide). Same rule as the rest of this
+record: the Operations app only; inside Apps Script the page renders and behaves as it did.
+
+- **The Schedule's names stay.** The name cell was `position: sticky` already; it stayed only
+  while the grid was as wide as the screen. A sticky element is held inside the box of the
+  element it sits in, and the grid (a block-level grid) was 288 px wide with 618 px of columns
+  running out of it. The grid is now `width: max(100%, 740px)`.
+- **The PIN is masked, not typed as a password.** The sign-in and in-place sign-in fields are
+  `type=text inputmode=numeric` with `-webkit-text-security: disc`, `autocomplete=off` and the
+  opt-outs the password managers read (`data-lpignore`, `data-1p-ignore`, `data-bwignore`):
+  iOS and Android bring up the number pad for `inputmode=numeric`, and a field that is not
+  `type=password` is never offered to Keychain, Google Password Manager or a browser's "save
+  password". Where the browser does not know the property (`CSS.supports` says so) the page sets
+  `type=password` instead: it hides whatever else it does. Not run: iOS WebKit (not installed
+  here), a phone, or a password manager. Reasoned from the standards; in Chromium the discs
+  and the attributes were measured, the number pad and the (absent) save prompt were not. The Staff screen's PIN fields were
+  `type=password` already.
+- **A sheet asks before it throws away what was typed.** A tap on the backdrop, the ✕, a
+  Cancel / Close button, Escape or the phone's Back asks "Discard what you typed?"; the values
+  are compared with what each field opened with (one check, `sheetChanged_`, no per-sheet
+  code). `closeSheet()` itself never asks, so a save, a result sheet and the sign-in of another
+  person close as before. The sheet adds one history entry so Back closes the sheet, not the
+  page.
+- **A sheet is a column.** Header, a body that scrolls, an action row that stays at the bottom
+  above the home bar, on `dvh` with a `vh` fallback; the title wraps clear of the ✕.
+- **Zoom and size.** Fields are at least 16 px (iOS zooms the page on focus below that), the
+  viewport tag is changed at run time to allow zoom (`opsViewport_`: the tag is shared with
+  Apps Script, which keeps forbidding it), text is at least 12 px (a floor list the suite builds
+  from the page's own CSS), and every button is at least 44 x 44 and 8 px from the next.
+
+### Alternatives (this change)
+
+- **`type=password` for the PIN:** fails closed, but a password manager may offer to save a
+  PIN that opens a till; kept only as the fallback.
+- **A scroll listener for the fading edge and a wrapper for the grid:** would change the
+  grid's markup, which a frozen test holds in both apps; the CSS-only fade is on the body rows.
+- **Per-sheet "dirty" flags:** dozens of sheets, each needing the same code; one comparison with
+  what each field opened with covers them and the next one.

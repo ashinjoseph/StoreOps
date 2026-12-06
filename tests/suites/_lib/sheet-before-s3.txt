@@ -1,0 +1,18 @@
+// Frozen copy of the sheet's open and close code as it was before card S3 (commit 2851ce5): openSheet, closeSheet and the
+// two lines that wire the X and the backdrop. ui-phone.js requires the current page, inside Apps Script (the lines of
+// card S3 that are for the Operations app taken out), to hold exactly this, byte for byte.
+  function openSheet(opts) {
+    $('sheetTitle').textContent = opts.title || '';
+    $('sheetSubtitle').textContent = opts.subtitle || '';
+    $('sheetBody').innerHTML = opts.bodyHTML || '';
+    $('sheetActions').innerHTML = opts.actionsHTML || '';
+    $('backdrop').classList.add('show');
+    $('sheet').classList.add('show');
+    if (opts.onShown) setTimeout(opts.onShown, 50);
+  }
+  function closeSheet() {
+    $('backdrop').classList.remove('show');
+    $('sheet').classList.remove('show');
+  }
+  $('sheetClose').onclick = closeSheet;
+  $('backdrop').onclick = closeSheet;

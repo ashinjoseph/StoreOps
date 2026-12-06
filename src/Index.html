@@ -1217,6 +1217,136 @@
   }
   .toast-action:active { background: rgba(255,255,255,0.34); }
 
+  /* ── Operations app only (card S3): the app on a phone ──────────────────────────────────────
+     Everything from here to "end of card S3" hangs off html.ops-app: Apps Script gets none of it. A test reads every
+     selector, and reads the viewport and the PIN fields' changes at run time (isOpsApp_()).
+       1. The Schedule's name column stays beside the days while the grid scrolls sideways. position: sticky
+          is held inside the box of the element it sits in (the grid), and the grid was only as wide as the
+          screen while its days ran on past it: the grid is now as wide as its columns (96 px for the names, 92 px for each day, more where the screen is wider).
+       2. The PIN is not shown (-webkit-text-security; the field is type=text so no password manager is offered
+          it, and the page falls back to type=password where the property does not exist: see opsHidePin_).
+       3. A sheet is a column: header, a body that scrolls, and the buttons, which stay at the bottom above the
+          home bar. The height follows the visible screen (dvh), so the address bar does not hide the buttons.
+       4. Nothing under 12 px of text, no field under 16 px (iOS zooms the page on focus below that: the page
+          also lets the person pinch-zoom, see opsViewport_), and every button at least 44 x 44. */
+  html.ops-app .schedule-scroll {
+    overscroll-behavior-x: contain;
+    /* A fading edge on the side that scrolls: the cover moves with the content, so at the end it hides the shadow. */
+    background:
+      linear-gradient(to left, #fff 25%, rgba(255,255,255,0)) 100% 0 / 36px 100% no-repeat local,
+      linear-gradient(to left, rgba(26,37,64,0.22), rgba(26,37,64,0)) 100% 0 / 20px 100% no-repeat scroll,
+      #fff;
+  }
+  html.ops-app .schedule-grid { width: max(100%, 740px); grid-template-columns: 96px repeat(7, minmax(0, 1fr)) !important; }
+  html.ops-app .schedule-staff-cell { min-width: 0; overflow-wrap: anywhere; box-shadow: 4px 0 6px -3px rgba(26,37,64,0.22); }
+  html.ops-app .schedule-head.schedule-staff-cell { z-index: 2; }
+  html.ops-app .sched-status { white-space: normal; text-align: center; }
+
+  html.ops-app .pin-hidden { -webkit-text-security: disc; }
+
+  html.ops-app .sheet { display: flex; flex-direction: column; overflow: hidden; max-height: 92vh; max-height: 92dvh; padding-bottom: 0; }
+  html.ops-app .sheet-header { flex: 0 0 auto; padding-right: 64px; }
+  html.ops-app .sheet-title { overflow-wrap: anywhere; }
+  html.ops-app .sheet-subtitle { overflow-wrap: anywhere; }
+  html.ops-app .sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding-bottom: 24px; }
+  html.ops-app .sheet-actions { flex: 0 0 auto; margin-top: 0; background: #fff; border-top: 1px solid #e2e4ea; box-shadow: 0 -8px 10px -8px rgba(26,37,64,0.28); padding: 12px 18px calc(12px + env(safe-area-inset-bottom, 0px)); }
+  html.ops-app .sheet-actions:empty { padding: 0 0 env(safe-area-inset-bottom, 0px); border-top: 0; box-shadow: none; }
+  html.ops-app .sheet-close { width: 44px; height: 44px; top: 6px; right: 6px; background: transparent; isolation: isolate; }
+  html.ops-app .sheet-close::before { content: ''; position: absolute; left: 7px; top: 7px; width: 30px; height: 30px; border-radius: 15px; background: rgba(255,255,255,0.18); z-index: -1; }
+
+  html.ops-app .header { padding-top: calc(8px + env(safe-area-inset-top)); padding-bottom: 8px; }
+  html.ops-app .header { padding-left: 12px; padding-right: 8px; }
+  /* Refresh, the name and sign-out: the two buttons are 44 px each with the name between them, so nothing else needs 8 px. */
+  html.ops-app .header-user { gap: 2px; min-width: 0; }
+  html.ops-app .header-title { flex: 1 1 auto; min-width: 0; margin-right: 4px; overflow-wrap: anywhere; }
+  html.ops-app .user-pill { flex: 0 1 auto; min-width: 72px; padding: 5px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  html.ops-app .logout-btn { width: 44px; height: 44px; background: transparent; position: relative; isolation: isolate; }
+  html.ops-app .logout-btn::before { content: ''; position: absolute; left: 6px; top: 6px; width: 32px; height: 32px; border-radius: 16px; background: rgba(255,255,255,0.12); z-index: -1; }
+  html.ops-app .logout-btn:active::before { background: rgba(255,255,255,0.24); }
+  html.ops-app .week-nav-btn { width: 44px; height: 44px; }
+  html.ops-app .week-nav { gap: 8px; }
+  html.ops-app :is(button, [role="button"], summary, label.btn-primary, label.payroll-btn) { min-height: 44px; min-width: 44px; }
+  html.ops-app :is(.history-toggle, .more-back, .recon-hist-toggle) { display: inline-flex; align-items: center; }
+  html.ops-app .history-toggle { margin-right: 8px; }
+  html.ops-app .cash-mini { min-height: 44px; }
+  html.ops-app .sc-col { flex-basis: 44px; min-width: 44px; }
+  html.ops-app .sc-track { gap: 8px; }
+  html.ops-app .seg { gap: 8px; }
+  html.ops-app .proposed-actions { gap: 8px; }
+  html.ops-app .recon-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+  html.ops-app #runEngineForceBtn { margin-top: 8px; }
+  html.ops-app label:has(> input[type="checkbox"]) { min-height: 44px; display: flex; align-items: center; gap: 8px; }
+  html.ops-app input[type="checkbox"], html.ops-app input[type="radio"] { width: 22px; height: 22px; flex: 0 0 auto; }
+
+  html.ops-app :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]) { font-size: 16px !important; min-height: 44px; }
+  html.ops-app :is([style*="font-size:9px"], [style*="font-size: 9px"], [style*="font-size:9.5px"], [style*="font-size:10px"], [style*="font-size: 10px"], [style*="font-size:10.5px"], [style*="font-size: 10.5px"], [style*="font-size:11px"], [style*="font-size: 11px"], [style*="font-size:11.5px"], [style*="font-size: 11.5px"]) { font-size: 12px !important; }
+  /* Every class the page gives less than 12px of text (a test keeps this list whole). */
+  html.ops-app .field label,
+  html.ops-app .tab,
+  html.ops-app .today-card-label,
+  html.ops-app .recent-title,
+  html.ops-app .variance-pill,
+  html.ops-app .lotto-log > summary::after,
+  html.ops-app .ins-title,
+  html.ops-app .ins-badge,
+  html.ops-app .cash-inhand-cap,
+  html.ops-app .cash-hero-cap,
+  html.ops-app .cash-sec-l,
+  html.ops-app .cash-covers,
+  html.ops-app .cash-flag-t,
+  html.ops-app .cash-settles-h,
+  html.ops-app .cash-tag,
+  html.ops-app .week-today-link,
+  html.ops-app .schedule-head,
+  html.ops-app .sched-status,
+  html.ops-app .sched-time,
+  html.ops-app .sched-empty,
+  html.ops-app .sched-flag,
+  html.ops-app .payroll-totals-label,
+  html.ops-app .payroll-rate,
+  html.ops-app .payroll-warn-chip,
+  html.ops-app .filter-field label,
+  html.ops-app .sales-total-label,
+  html.ops-app .sales-row.header,
+  html.ops-app .sc-amt,
+  html.ops-app .sc-legend,
+  html.ops-app .seg-note,
+  html.ops-app .cs-name,
+  html.ops-app .sc-lbl,
+  html.ops-app .day-caret,
+  html.ops-app .ds-sub,
+  html.ops-app .ds-note,
+  html.ops-app .day-note,
+  html.ops-app .tl-sub,
+  html.ops-app .tl-fig,
+  html.ops-app .tl-note,
+  html.ops-app .tl-pair,
+  html.ops-app .recon-hist-toggle,
+  html.ops-app .history-items,
+  html.ops-app .history-toggle,
+  html.ops-app .mypay-row.header,
+  html.ops-app .mypay-badge,
+  html.ops-app .mypay-row,
+  html.ops-app .more-item-meta,
+  html.ops-app .recon-badge,
+  html.ops-app .recon-hist-title,
+  html.ops-app .recon-trow.head,
+  html.ops-app .pv-var,
+  html.ops-app .sales-row > div[data-label]::before,
+  html.ops-app .recon-trow > div[data-label]::before,
+  html.ops-app .si-meta,
+  html.ops-app .si-flag,
+  html.ops-app .sheet-field label,
+  html.ops-app details.misc-block summary,
+  html.ops-app details.misc-block summary::after,
+  html.ops-app .product-row-meta,
+  html.ops-app .badge-warn,
+  html.ops-app .badge-inactive,
+  html.ops-app .product-margin-preview .meta {
+    font-size: 12px;
+  }
+  /* end of card S3 */
+
   /* ── Operations app only (card R8): a tap is seen at once ───────────────────────────────
      Everything the finger can press dims the moment it lands: opacity and brightness only, so nothing moves
      (no layout shift) and nothing waits for the server. The default -webkit-tap-highlight-color stays
@@ -1478,6 +1608,7 @@
           '<button class="btn-secondary" id="reauthCancel" style="width:100%;margin-top:8px;padding:10px;border:1px solid #d8dae1;background:#fff;border-radius:10px;font-size:14px">Not now</button>' +
         '</div>';
       document.body.appendChild(box);
+      opsHidePin_(box.querySelector('#reauthPin'));   // this form is shown in the Operations app only
       const err = msg => { const el = box.querySelector('#reauthErr'); el.textContent = msg; el.classList.add('show'); };
       const done = () => { box.remove(); reauthPending_ = null; };
       // The staff list, so someone else can be chosen; the person who was signed in stays selected.
@@ -1793,14 +1924,140 @@
     $('sheetActions').innerHTML = opts.actionsHTML || '';
     $('backdrop').classList.add('show');
     $('sheet').classList.add('show');
+    if (isOpsApp_()) opsSheetOpened_();
     if (opts.onShown) setTimeout(opts.onShown, 50);
   }
   function closeSheet() {
     $('backdrop').classList.remove('show');
     $('sheet').classList.remove('show');
+    if (isOpsApp_()) opsSheetClosed_();
   }
   $('sheetClose').onclick = closeSheet;
   $('backdrop').onclick = closeSheet;
+
+  // ── Operations app only (card S3): a form with something typed in it is not lost by a stray tap ──
+  // A tap on the backdrop, the ✕, a Cancel or Close button, Escape, or the phone's Back asks first when any field of
+  // the sheet holds something other than it opened with. A sheet nobody typed in closes at once, and a save closes
+  // without asking (it calls closeSheet itself). One general check: no sheet has code of its own for this.
+  //   sheetBase_: the field values when the sheet opened (by element, and by id, so a body that is drawn again
+  //   with the same ids is still compared with what it opened with); a field with no entry (it came after the
+  //   open) is compared with the value it was drawn with.
+  let sheetOpen_ = false;
+  let sheetBase_ = null;
+  let sheetEdited_ = false;     // a person has typed in the open body since it was drawn (an input or change event)
+  let sheetHist_ = false;       // a history entry was added for the open sheet, so Back closes the sheet
+  let sheetHistSkip_ = 0;       // popstates caused by our own history.back()
+  function sheetFields_() {
+    const sh = $('sheet');
+    const all = sh && sh.querySelectorAll ? Array.prototype.slice.call(sh.querySelectorAll('input, select, textarea')) : [];
+    return all.filter(el => !/^(button|submit|reset|hidden|file|image)$/.test(el.type || ''));
+  }
+  function fieldValue_(el) {
+    if (el.type === 'checkbox' || el.type === 'radio') return el.checked ? '1' : '0';
+    return String(el.value == null ? '' : el.value);
+  }
+  function fieldDrawn_(el) {   // what the field was drawn with, before anyone typed
+    if (el.type === 'checkbox' || el.type === 'radio') return el.defaultChecked ? '1' : '0';
+    if (el.tagName === 'SELECT') {
+      const opts = Array.prototype.slice.call(el.options || []);
+      const o = opts.filter(x => x.defaultSelected)[0] || opts[0];
+      return o ? String(o.value) : '';
+    }
+    return String(el.defaultValue == null ? '' : el.defaultValue);
+  }
+  function sheetSnapshot_() {
+    const m = new Map();
+    sheetFields_().forEach(el => { const v = fieldValue_(el); m.set(el, v); if (el.id) m.set('#' + el.id, v); });
+    return m;
+  }
+  function sheetChanged_() {
+    if (!sheetBase_) return false;
+    return sheetFields_().some(el => {
+      const was = sheetBase_.has(el) ? sheetBase_.get(el) : (el.id && sheetBase_.has('#' + el.id) ? sheetBase_.get('#' + el.id) : fieldDrawn_(el));
+      return fieldValue_(el) !== was;
+    });
+  }
+  function opsSheetOpened_() {
+    const fresh = !sheetOpen_;
+    sheetOpen_ = true;
+    if (fresh) { $('sheetBody').scrollTop = 0; sheetPushHistory_(); }
+    sheetBase_ = sheetSnapshot_();
+    sheetEdited_ = false;
+    // A sheet whose code sets a field right after it opens (onShown runs at 50 ms) opened with that value, unless a person has already typed.
+    setTimeout(() => { if (sheetOpen_ && !sheetEdited_) sheetBase_ = sheetSnapshot_(); }, 60);
+  }
+  function opsSheetClosed_() {
+    sheetOpen_ = false;
+    sheetBase_ = null;
+    const ask = document.getElementById('discardAsk');
+    if (ask) ask.remove();
+    sheetDropHistory_();
+  }
+  function requestCloseSheet_() {
+    if (!isOpsApp_()) { closeSheet(); return; }
+    // A money field that was tapped and not typed in is cleared while it has focus and put back when it loses it.
+    const a = document.activeElement;
+    if (a && a !== document.body && typeof a.blur === 'function') a.blur();
+    if (!sheetChanged_()) { closeSheet(); return; }
+    askDiscard_();
+  }
+  function askDiscard_() {
+    if (document.getElementById('discardAsk')) return;
+    const box = document.createElement('div');
+    box.id = 'discardAsk';
+    box.setAttribute('role', 'alertdialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-labelledby', 'discardAskTitle');
+    box.style.cssText = 'position:fixed;inset:0;z-index:2100;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px';
+    box.innerHTML =
+      '<div style="background:#fff;border-radius:14px;width:100%;max-width:340px;padding:18px;box-shadow:0 8px 30px rgba(0,0,0,.3)">' +
+        '<div id="discardAskTitle" style="font-size:17px;font-weight:800;color:#1a2540;margin-bottom:14px">Discard what you typed?</div>' +
+        '<div style="display:flex;gap:8px">' +
+          '<button type="button" id="discardKeep" style="flex:1;padding:12px;border-radius:11px;font-size:15px;font-weight:700;background:#1a2540;color:#fff">Keep editing</button>' +
+          '<button type="button" id="discardGo" style="flex:1;padding:12px;border-radius:11px;font-size:15px;font-weight:700;background:#f0f1f5;color:#1a1a1a">Discard</button>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(box);
+    const keep = () => { box.remove(); };
+    box.querySelector('#discardKeep').onclick = keep;
+    box.querySelector('#discardGo').onclick = () => { box.remove(); closeSheet(); };
+    box.addEventListener('click', ev => { if (ev.target === box) keep(); });
+    setTimeout(() => { const k = box.querySelector('#discardKeep'); if (k && k.focus) k.focus(); }, 0);
+  }
+  function sheetPushHistory_() {
+    try {
+      if (!sheetHist_ && window.history && typeof history.pushState === 'function') { history.pushState({ opsSheet: 1 }, ''); sheetHist_ = true; }
+    } catch (e) { /* no history: Back leaves the page as it always did */ }
+  }
+  function sheetDropHistory_() {
+    if (!sheetHist_) return;
+    sheetHist_ = false;
+    sheetHistSkip_++;
+    try { history.back(); } catch (e) { sheetHistSkip_--; }
+  }
+  if (isOpsApp_()) {
+    $('sheetClose').onclick = requestCloseSheet_;
+    $('backdrop').onclick = requestCloseSheet_;
+    ['input', 'change'].forEach(type => $('sheet').addEventListener(type, () => { sheetEdited_ = true; }, true));
+    // The Cancel and Close buttons of the sheets all carry onclick="closeSheet()": they ask the same question.
+    $('sheet').addEventListener('click', ev => {
+      const b = ev.target && ev.target.closest ? ev.target.closest('button.sheet-cancel') : null;
+      if (!b || b.getAttribute('onclick') !== 'closeSheet()') return;
+      ev.stopPropagation();
+      requestCloseSheet_();
+    }, true);
+    document.addEventListener('keydown', ev => {
+      if (ev.key !== 'Escape' || !sheetOpen_ || document.getElementById('reauth')) return;
+      const ask = document.getElementById('discardAsk');
+      if (ask) ask.remove(); else requestCloseSheet_();
+    });
+    window.addEventListener('popstate', () => {
+      if (sheetHistSkip_) { sheetHistSkip_--; return; }
+      if (!sheetHist_ || !sheetOpen_) return;
+      sheetHist_ = false;                       // Back used the entry up
+      if (sheetChanged_()) { sheetPushHistory_(); askDiscard_(); } else closeSheet();
+    });
+  }
 
   // ============================================================
   //  LOGIN
@@ -2018,6 +2275,33 @@
   function isOpsApp_() { return typeof window !== 'undefined' && window.STOREOPS_APP === 'ops'; }
   // Styles that only the Operations app needs (its money has thousands separators, so its figures are longer) hang off this.
   if (isOpsApp_()) document.documentElement.classList.add('ops-app');
+  // Operations app only (card S3): a PIN is not shown as it is typed, and nothing keeps it. type=text with
+  // -webkit-text-security (the .pin-hidden class) is not a "password" to Safari, Chrome or a password manager (none
+  // offers to save or fill it), and inputmode=numeric brings up the number pad on iOS and Android; where the browser
+  // does not know that property the field is type=password instead (it hides, whatever else it does). The Staff
+  // screen's PIN fields are type=password already.
+  function opsHidePin_(el) {
+    if (!el || !isOpsApp_()) return;
+    const masks = typeof CSS !== 'undefined' && !!CSS.supports && CSS.supports('-webkit-text-security', 'disc');
+    el.setAttribute('type', masks ? 'text' : 'password');
+    el.setAttribute('inputmode', 'numeric');
+    el.setAttribute('autocomplete', 'off');
+    el.setAttribute('autocorrect', 'off');
+    el.setAttribute('autocapitalize', 'off');
+    el.setAttribute('spellcheck', 'false');
+    el.setAttribute('data-lpignore', 'true');
+    el.setAttribute('data-1p-ignore', 'true');
+    el.setAttribute('data-bwignore', 'true');
+    el.setAttribute('data-form-type', 'other');
+    el.classList.add('pin-hidden');
+  }
+  // Operations app only (card S3): the person may pinch-zoom (the Apps Script page forbids it), and fields are
+  // 16 px or more so the page is not zoomed when one is focused (see the CSS).
+  function opsViewport_() {
+    const m = document.querySelector('meta[name="viewport"]');
+    if (m) m.setAttribute('content', 'width=device-width, initial-scale=1, viewport-fit=cover');
+  }
+  if (isOpsApp_()) { opsViewport_(); opsHidePin_(document.getElementById('loginPin')); }
   // Operations app only (card R8). transport.js drops the answer of any call sent under an earlier value of
   // window.STOREOPS_SESSION and forgets the calls still on their way: the value changes whenever the person who is
   // signed in changes (someone signs out, someone signs in).

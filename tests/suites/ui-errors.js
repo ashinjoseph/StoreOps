@@ -19,7 +19,7 @@ const H = require('./_lib/harness');
 const DOM = require('./_lib/dom');
 const t = H.suite('A failed call: plain words, the sheet and its figures kept, sign in again in place');
 
-const NEEDED = ['esc', 'money', 'moneyInput', 'wireMoneyInputs', 'isOpsApp_', 'isReadMethod_', 'call', 'rpcCodeOf_', 'plainRpcMessage_', 'sheetIsOpen_', 'handleRpcError', 'closeShiftForm', 'deviceTokensKept_', 'deviceTokenFor_', 'keepDeviceToken_'];
+const NEEDED = ['esc', 'money', 'moneyInput', 'wireMoneyInputs', 'isOpsApp_', 'isReadMethod_', 'call', 'rpcCodeOf_', 'plainRpcMessage_', 'sheetIsOpen_', 'handleRpcError', 'closeShiftForm', 'deviceTokensKept_', 'deviceTokenFor_', 'keepDeviceToken_', 'opsHidePin_'];   // opsHidePin_ (card S3): the in-place sign-in hides its PIN box
 const ASYNC = ['failedCall_', 'signInAgainInPlace_'];
 const tick = () => new Promise(r => setImmediate(r));
 const jobs = [];
@@ -36,7 +36,7 @@ H.uiScripts().forEach(([label, js]) => {
     const makeEl = () => {
       const n = { style: {}, _html: '', _dom: DOM.fromHTML(''), setAttribute() {}, remove() { body.children = body.children.filter(x => x !== n); n._attached = false; },
         querySelector(sel) { return n._dom.get(sel.replace(/^#/, '')); } };
-      Object.defineProperty(n, 'innerHTML', { get: () => n._html, set: h => { n._html = h; n._dom = DOM.fromHTML(h); } });
+      Object.defineProperty(n, 'innerHTML', { get: () => n._html, set: h => { n._html = h; n._dom = DOM.fromHTML(h); Object.keys(n._dom.nodes).forEach(id => { n._dom.nodes[id].setAttribute = () => {}; }); } });
       return n;
     };
     const answers = opts.answers.slice();
