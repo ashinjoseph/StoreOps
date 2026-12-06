@@ -234,7 +234,7 @@ describe("payShifts", () => {
       ["A_20260603_S_003", 44.98, true],
     ]);
     expect(out.summary).toEqual({ shiftsOwedBefore: S3_OWED, shiftsOwedAfter: 269.71, fullyPaidCount: 2, partialCount: 1 });
-    expect(out.paymentId).toMatch(/^P_20260610_110000_[0-9a-z]{1,3}$/);
+    expect(out.paymentId).toMatch(/^P_20260610_110000_[0-9a-z]{10}$/); // ten random characters since Dec 6 (three collided at one instant)
     for (const i of out.itemsCreated) expect(i.itemId).toMatch(/^IT_20260610_110000_[0-9a-z]{1,10}$/);
     expect(c.texts.filter((t) => t.includes("insert into ops.payment_items"))).toHaveLength(1);
 

@@ -169,6 +169,9 @@ the payroll RPCs. A payroll suite (oldest-first, overpayment, undo) is on the
 
 ## History
 
+- **Dec 6, 2026:** in the Operations app a payment's id ends in ten random
+  characters, not three: two payments in the same second could share an id
+  (the second was refused with a server error; nothing was written).
 - **Dec 2026 (card S1, review B9):** this page no longer says paying stops on a
   schedule mismatch: the check never fired, in either app. The Operations app
   removed the dead server check and the page's panel (`renderPayMismatch_`); what

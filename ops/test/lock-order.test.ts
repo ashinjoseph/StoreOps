@@ -128,6 +128,11 @@ describe("every other pair the till correction meets on one cashier, at the same
     );
     expect(bad).toEqual([]);
     expect(Number((await db.one<{ n: string }>("select count(*) as n from ops.payments")).n)).toBe(TIMES);
+    // Fifty payments at one frozen instant: with the old three random characters two of them shared an id about
+    // once in forty runs (payments_pkey, answered SERVER_ERROR), which is what failed this test on the staging
+    // run of Dec 6. A payment's id now ends in ten, as its items', a handover's and a bonus's already did.
+    const ids = (await db.query<{ payment_id: string }>("select payment_id from ops.payments")).map((r) => r.payment_id);
+    expect(ids.filter((id) => !/^P_\d{8}_\d{6}_[0-9a-z]{10}$/.test(id))).toEqual([]);
   }, 120_000);
 
   it(`with a correction of another of their days: ${TIMES} times, both ok`, async () => {

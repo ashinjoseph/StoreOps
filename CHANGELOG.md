@@ -2611,3 +2611,16 @@ expectations of `mcp-receipts`, `receipt-drafts`, `receipt-kinds`,
 `receipt-review`, `receipt-revisions` and `receipt-emails` for the words and
 counts above; two by-hand saves in `ui-receipts.js` now give the kind and the
 date. Written first and seen failing, and against ten deliberate mutations.
+
+### A payment's id can no longer collide with another made in the same second (Dec 6)
+
+In the Operations app a payment's id ended in three random characters, as in
+the old app; its items, a handover and a bonus already ended in ten. Two
+payments recorded in the same second could share an id about once in 46,000
+pairs: the second was refused with a server error and nothing was written.
+Card S1's new test, which records fifty payments at one frozen instant, hit it
+on the staging run of Dec 6 (about one run in forty). A payment's id now ends
+in ten random characters. Ids already stored are untouched, and nothing reads
+the random part. `ops/test/lock-order.test.ts` asserts the shape (seen failing
+first); `ops/test/payments.test.ts` expected the old shape and now expects the
+new one.

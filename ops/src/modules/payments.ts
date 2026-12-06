@@ -626,7 +626,7 @@ export async function payShifts(db: Tx, input: PayShiftsInput, deps: PaymentDeps
   }
   const method = checkMethod(input.method);
 
-  const paymentId = newId("P", { now });
+  const paymentId = newId("P", { now, chars: 10 });
   await insertPayment(db, { paymentId, staffId, now, amount, method, actorId, notes: String(input.notes || "") });
 
   // The walk: oldest first.
@@ -737,7 +737,7 @@ export async function payBonus(db: Tx, input: PayBonusInput, deps: PaymentDeps):
   if (amount > remaining + 0.005) throw new Error("Overpayment rejected: trying to pay " + formatMoney(amount) + " but only " + formatMoney(remaining) + " remaining on this bonus.");
   const method = checkMethod(input.method);
 
-  const paymentId = newId("P", { now });
+  const paymentId = newId("P", { now, chars: 10 });
   await insertPayment(db, { paymentId, staffId: bonus.staffId, now, amount, method, actorId, notes: String(input.notes || "Bonus: " + (bonus.reason || bonus.type)) });
 
   const isPartial = amount < remaining - 0.005;
