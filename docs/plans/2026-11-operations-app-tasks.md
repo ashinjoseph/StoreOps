@@ -1852,9 +1852,39 @@ exemptions; `PAY_RULE` now also covers the commission calls); root suites
 - `tests/suites/sales-insights.js` fails when the process time zone is far
   east (Pacific/Kiritimati); it did before these cards, and CI runs in UTC.
 
-Still open from the review: A11, A13, the "should" list (B1 to B11), the
+**A11 and A13 (the owner, Dec 6: "do both"), landed:**
+
+| Card | Review item | What it does | Records |
+|---|---|---|---|
+| R7 | A13 | The database refuses the app's own role any change to a payment's or a handover's amount, person or day, to a payment item, to a bonus's amount, person, rule or run, and to who, which till and which day of a till session or a sales row. Voiding and undoing still work. The list of what the app may update is `ops/src/db/app-updates.json`; tests compare it with the catalog and with every UPDATE in the code. Confirmed on the hosted staging database | ADR-0039; migration 0022 |
+| R6 | A11 | An admin or payroll admin can recalculate a past week's commissions after its sales changed: a preview, then unapproved and unpaid bonuses are cancelled and re-proposed, a paid one gets a proposal for the difference, and nothing is taken back. Recorded as one audit row; a changed week is marked on the Commissions screen | ADR-0038; no migration |
+
+After both: ops tests 99 files, 6,989; parity 1,020 passed (26 case
+exemptions); root suites 4,606 assertions in 52 suites.
+
+**The fictional store is loaded on staging (Dec 6)** and the owner has tried
+it on a phone: "functionality looks good, but some clicks were glitchy":
+nothing happened, then it worked; signing out; a toast; an iPhone, Chrome.
+Card R8 (in progress): run the Worker next to the database (a placement
+hint for `aws:us-west-2`), show that a tap was taken, sign out at once,
+drop late answers from an ended session, and print call timings at each
+deploy.
+
+**The owner's answers on R6 and R7 (Dec 6):**
+
+- Someone paid more commission than the corrected sales give: **flag it to
+  the admin or manager at the moment they make the correction** (card R10,
+  in progress; a manager is told without figures or names).
+- A commission a person cancelled by hand **is proposed again** by a
+  recalculation when the sales still earn it (as built).
+- The database **keeps its own log** of changes to a person's role, pay
+  rate, PIN and on/off switch, and an admin is warned of any made outside
+  the app (card R9, in progress; migration 0023).
+
+Still open from the review: the "should" list (B1 to B11), the
 consolidation list, the paid plan, and whether the nightly Google Sheet copy
-is still wanted.
+is still wanted. Asked and not yet answered: narrowing `config` and
+`sessions` to the columns the app updates.
 
 ## Phase 6 — App
 
