@@ -1896,7 +1896,10 @@
     ];
     if (mgr) {
       jobs.push(['rpcGetSalesDashboard', [state.token, f],  TTL_SEMI]);
-      jobs.push(['rpcGetCommissionRuns', [state.token, 12], TTL_SEMI]);
+      // Commissions are hidden from a manager in the Operations app (card R5): not warmed for one there.
+      if (!(isOpsApp_() && role === 'manager')) {
+        jobs.push(['rpcGetCommissionRuns', [state.token, 12], TTL_SEMI]);
+      }
       jobs.push(['rpcGetReconciliation', [state.token],     TTL_SEMI]);
     }
     if (pay) {
@@ -1950,7 +1953,7 @@
     { tab: 'sales',       icon: '📊', label: 'Sales',            meta: 'Trends, patterns & daily takings', roles: ['admin', 'manager', 'payroll_admin'] },
     { tab: 'recon',       icon: '⚖️', label: 'Reconcile',        meta: 'Cash & card vs Clover, daily',    roles: ['admin', 'manager', 'payroll_admin'] },
     { tab: 'payroll',     icon: '💰', label: 'Payroll',          meta: 'Pay owed shifts & bonuses',       roles: ['admin', 'payroll_admin'] },
-    { tab: 'commissions', icon: '🎯', label: 'Commissions',      meta: 'Run engine, approve runs',        roles: ['admin', 'manager', 'payroll_admin'] },
+    { tab: 'commissions', icon: '🎯', label: 'Commissions',      meta: 'Run engine, approve runs',        roles: ['admin', 'manager', 'payroll_admin'], opsRoles: ['admin', 'payroll_admin'] },
     { tab: 'rules',       icon: '⚙️', label: 'Commission Rules', meta: 'Create & manage commission rules', roles: ['admin', 'payroll_admin'] },
     { tab: 'settings',    icon: '🛠️', label: 'Settings',         meta: 'Floats, limits, messages, Clover', roles: ['admin'], opsOnly: true },
     { tab: 'staff',       icon: '👥', label: 'Staff',            meta: 'Add people, PINs, roles, pay rates', roles: ['admin', 'manager'], opsOnly: true },
@@ -1967,8 +1970,10 @@
   function isOpsApp_() { return typeof window !== 'undefined' && window.STOREOPS_APP === 'ops'; }
   // Styles that only the Operations app needs (its money has thousands separators, so its figures are longer) hang off this.
   if (isOpsApp_()) document.documentElement.classList.add('ops-app');
+  // `opsRoles`, where an entry has it, replaces `roles` in the Operations app: there commissions
+  // are hidden from a manager (card R5); inside Apps Script the drawer is as before.
   function moreItemsFor_(items, role, opsApp) {
-    return items.filter(function (it) { return it.roles.indexOf(role) >= 0 && (!it.opsOnly || opsApp); });
+    return items.filter(function (it) { return ((opsApp && it.opsRoles) || it.roles).indexOf(role) >= 0 && (!it.opsOnly || opsApp); });
   }
 
   function setupRoleVisibility() {
@@ -3000,7 +3005,7 @@
         '<div style="font-size:11px;color:#6a6e79">Times like 09:00, 17:30. 24-hour format.</div>';
     }
 
-    // Corrections after the fact: an admin, or a manager on an employee's day (card R4), in the
+    // Corrections after the fact: an admin, or a manager on an employee's day (card R4; their own or a manager's since card R5), in the
     // Operations app only (ADR-0023).
     const offers = scheduleCellOffers_(state.me.role, isOpsApp_(), cell ? cell.status : null, date, torontoToday_(), isOpsApp_() ? scheduleTarget_(staffId) : null);
     if (offers.correct || offers.addWorked) {
@@ -3098,8 +3103,9 @@
   // ── Schedule corrections after the fact (Operations app only) ──
   // rpcGetAttendanceDay / rpcCorrectAttendance exist only in the Operations app
   // (ADR-0023), so nothing here is offered inside Apps Script. An admin may fix
-  // anyone's day; a manager an employee's only, never their own or a manager's
-  // or an admin's (card R4, ADR-0037). The server checks again.
+  // anyone's day; a manager their own, an employee's or another manager's,
+  // never an admin's or a payroll admin's (card R5, ADR-0037). The server
+  // checks again.
 
   // What a tapped cell offers besides the schedule controls; today or a past
   // day (Toronto) only. `target` is { self, role } for the cell's person.
@@ -3110,7 +3116,7 @@
   function scheduleCellOffers_(role, opsApp, status, date, today, target) {
     const none = { correct: false, addWorked: false, startStill: false, give: false };
     if (!opsApp || (role !== 'admin' && role !== 'manager')) return none;
-    if (role === 'manager' && !(target && !target.self && target.role === 'employee')) return none;
+    if (role === 'manager' && !managerMayFix_(target)) return none;
     if (!date || !today || date > today) return none;
     return {
       correct: !!status,
@@ -3118,6 +3124,12 @@
       startStill: date === today && (!status || status === 'scheduled'),
       give: status === 'scheduled' || status === 'in_progress' || status === 'worked',
     };
+  }
+
+  // A manager may fix their own day, an employee's or another manager's (card R5);
+  // `target` is { self, role }; an unknown role is offered nothing.
+  function managerMayFix_(target) {
+    return !!target && (target.self === true || target.role === 'employee' || target.role === 'manager');
   }
 
   // The cell's person as scheduleCellOffers_ needs them: is it me, and their role
@@ -3182,11 +3194,12 @@
   }
 
   // Who may take a shift: everyone else on the week whose day is empty,
-  // scheduled or did-not-work; for a manager, employees only and not themself.
+  // scheduled or did-not-work; for a manager, those whose day they may fix:
+  // themself, employees and managers (card R5).
   function giveShiftPeople_(staffId, date, weekData, role, roles, me) {
     return (weekData.staff || []).filter(s => {
       if (s.staffId === staffId) return false;
-      if (role === 'manager' && (s.staffId === me || (roles || {})[s.staffId] !== 'employee')) return false;
+      if (role === 'manager' && !managerMayFix_({ self: s.staffId === me, role: (roles || {})[s.staffId] || null })) return false;
       const c = (weekData.cells || []).find(x => x.staffId === s.staffId && x.date === date);
       return !c || !c.status || c.status === 'scheduled' || c.status === 'cancelled';
     }).map(s => {
@@ -3450,17 +3463,18 @@
     };
   }
 
-  // ── Till corrections after the close (Operations app only, admin) ──
+  // ── Till corrections after the close (Operations app only, admin and manager) ──
   // The two till-correction calls exist only in the Operations app
   // (ADR-0023), so nothing here is offered inside Apps Script. The server
   // works every figure out again with the close's own arithmetic; the preview
   // here mirrors the close sheet's and the saved figures are the server's.
 
-  // What a till row offers: "Correct this till", to an admin in the
-  // Operations app, on a closed (or validated) till only.
+  // What a till row offers: "Correct this till", to an admin or (card R5) a
+  // manager in the Operations app, on a closed (or validated) till only. Whose
+  // till a manager may correct (not an admin's) the server checks and says.
   function tillRowOffers_(role, opsApp, status) {
     const closed = status === 'closed' || status === 'validated';
-    return { correct: !!opsApp && role === 'admin' && closed };
+    return { correct: !!opsApp && (role === 'admin' || role === 'manager') && closed };
   }
 
   // The control under a till row on the Sales screen. A sales row exists only
@@ -3518,7 +3532,9 @@
       '<div>Cash removed ' + tillFigure_(s.cashRemovedAtClose, 'not worked out') + ' · Total ' + (r ? money(r.total) : 'not entered') + '</div>' +
       '<div>Cash from this till already handed over: <strong>' + money(d.handedOver) + '</strong></div>' +
       '<div>' + (d.reconciled ? 'This day has been reconciled.' : 'This day has not been reconciled.') + '</div>' +
-      (d.commissionRunsTouched && d.commissionRunsTouched.length
+      (d.commissionsHidden
+        ? (d.commissionRunCovers ? '<div>A commission run covers this day: an admin or payroll admin will re-run it.</div>' : '<div>No commission run covers this day.</div>')
+        : d.commissionRunsTouched && d.commissionRunsTouched.length
         ? '<div>Commission runs over this day: ' + d.commissionRunsTouched.map(x => 'week ending ' + esc(x.weekEnd || '?') + ' (' + esc(x.status) + ')').join(', ') + '</div>'
         : '<div>No commission run covers this day.</div>') +
       '</div>';
@@ -3598,6 +3614,13 @@
     return input;
   }
 
+  // The answer's lines about commission runs that used the old figures. A manager's
+  // answer names no run, week or state, only that one covers the day (card R5).
+  function commissionStaleNotes_(res) {
+    if (res.commissionsHidden) return res.commissionRunCovers ? ['A commission run covers this day and used the old sales figures: an admin or payroll admin will re-run it.'] : [];
+    return (res.commissionRunsTouched || []).map(x => 'Commission run ' + esc(x.weekEnd ? 'for the week ending ' + x.weekEnd : x.runId) + ' used the old sales figures and has not been recalculated.');
+  }
+
   // What the server says has changed and gone stale, in words.
   function tillCorrectionResultHTML_(res) {
     const t = (v, blank) => esc(tillFigure_(v, blank));
@@ -3608,7 +3631,7 @@
       'Day\'s total ' + t(res.totalBefore, 'not entered') + ' → ' + t(res.totalAfter, 'not entered') + '.';
     const notes = [];
     if (res.staleReconcile) notes.push('This day was reconciled on the old figures: run the reconcile for it again.');
-    (res.commissionRunsTouched || []).forEach(x => notes.push('Commission run ' + esc(x.weekEnd ? 'for the week ending ' + x.weekEnd : x.runId) + ' used the old sales figures and has not been recalculated.'));
+    commissionStaleNotes_(res).forEach(n => notes.push(n));
     if (res.nextLottoSession) notes.push('The next cstore close (' + esc(res.nextLottoSession.date) + ') worked out its expected cash from the old reserve count: check it too.');
     notes.forEach(n => { html += '<div class="tc-stale" style="font-size:12px;color:#92611a;margin-top:8px">' + n + '</div>'; });
     return html + '</div>';
@@ -3699,7 +3722,7 @@
 
   // What the Sales day offers: "Enter a shift that was not put in", to an
   // admin in the Operations app, for a day before today (or no day chosen).
-  // A manager too (card R4): for an employee's shift only, which the person list and the server keep to.
+  // A manager too (card R4; card R5): for their own shift, an employee's or a manager's, which the person list and the server keep to.
   function missedShiftOffers_(role, opsApp, day, today) {
     return { enter: !!opsApp && (role === 'admin' || role === 'manager') && !!today && (!day || day < today) };
   }
@@ -3851,15 +3874,15 @@
       '<div style="font-size:13px;margin-top:8px">' + missedShiftHoursText_(res) + '</div>';
     const notes = [];
     if (res.staleReconcile) notes.push('This day was reconciled on the old figures: run the reconcile for it again.');
-    (res.commissionRunsTouched || []).forEach(x => notes.push('Commission run ' + esc(x.weekEnd ? 'for the week ending ' + x.weekEnd : x.runId) + ' used the old sales figures and has not been recalculated.'));
+    commissionStaleNotes_(res).forEach(n => notes.push(n));
     if (res.nextLottoSession) notes.push('The next cstore close (' + esc(res.nextLottoSession.date) + ') worked out its expected cash from the old reserve count: check it too.');
     notes.forEach(n => { html += '<div class="tc-stale" style="font-size:12px;color:#92611a;margin-top:8px">' + n + '</div>'; });
     return html + '</div>';
   }
 
-  // The people a manager may enter a shift for: employees, never themself.
+  // The people a manager may enter a shift for: themself, employees and managers (card R5).
   function missedShiftPeopleFor_(people, roles, me) {
-    return (people || []).filter(p => p.staffId !== me && (roles || {})[p.staffId] === 'employee');
+    return (people || []).filter(p => managerMayFix_({ self: p.staffId === me, role: (roles || {})[p.staffId] || null }));
   }
 
   // The day before `today` ('YYYY-MM-DD').
@@ -3877,7 +3900,7 @@
     let people;
     try {
       people = await cachedCall('rpcGetStaffDirectory', [state.token], TTL_REF);
-      // A manager is offered only the people they may enter a shift for: employees, not themself (card R4).
+      // A manager is offered only the people they may enter a shift for: themself, employees and managers (card R5).
       if (state.me && state.me.role === 'manager') people = missedShiftPeopleFor_(people, await scheduleRoles_(), state.me.staffId);
     } catch (e) {
       handleRpcError(e, $('sheetBody'));
@@ -5688,8 +5711,8 @@
 
   // Is the Monday run paused? Only the Operations app has the setting, so in Apps Script the answer is no
   // and no call is made. In the Operations app one small read of its own (rpcGetCommissionRunPaused) answers
-  // it for the three roles that open this screen (the settings list is for admins only). A failed read just
-  // means no line.
+  // it for the roles that open this screen there, an admin and a payroll admin (card R5; the settings list is
+  // for admins only). A failed read just means no line.
   async function commissionRunPaused_(force) {
     if (!isOpsApp_()) return false;
     try {
@@ -6327,6 +6350,7 @@
     groups.forEach(g => {
       html += '<div style="' + headingStyle + '">' + esc(g.name) + '</div>';
       if (g.name === 'Till') html += tillWarnHTML_(data && data.tillKeyExpiry);
+      if (g.name === 'Sign-in') html += lockoutWarnHTML_(g.items);
       if (g.name === 'Public report') html += reportLinkHTML_(data && data.reportLink);
       g.items.forEach(s => {
         const valueHTML = s.isDefault
@@ -6799,6 +6823,18 @@
   //  the server per load of the screen; the server decides, and its
   //  messages are shown as they are. A manager's Staff screen never gets here.
   // ============================================================
+  // Card R5 (ADR-0034): a phone that has signed in before is never locked out, so the wrong-PIN lockout
+  // only holds back new phones, and a day (1440 minutes) is recommended. The real Sheet stores 60 and the
+  // import carries it: while the stored value is below 1440, say so. A blank reads the default, 1440.
+  function lockoutWarnHTML_(items) {
+    const s = (items || []).find(x => x.key === 'login_lockout_mins');
+    if (!s || s.isDefault || s.value === null || s.value === undefined || String(s.value).trim() === '') return '';
+    const n = Number(s.value);
+    if (!(n > 0) || n >= 1440) return '';
+    return '<div id="lockoutWarn" data-lockout-warning="1" role="alert" style="background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:8px;padding:8px 10px;font-size:12px;font-weight:600;margin:0 0 10px;overflow-wrap:anywhere">⚠️ ' +
+      esc('Wrong-PIN lockout is ' + n + ' minutes. Phones that have signed in before are never locked out, so a day (1440) is recommended.') + '</div>';
+  }
+
   function tillWarnHTML_(k) {
     if (!k || !k.warn || !k.message) return '';
     return '<div data-till-warning="1" role="alert" style="background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:8px;padding:8px 10px;font-size:12px;font-weight:600;margin:0 0 10px;overflow-wrap:anywhere">⚠️ ' + esc(k.message) + '</div>';

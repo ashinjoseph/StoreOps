@@ -69,6 +69,9 @@ afterAll(async () => {
 beforeEach(async () => {
   for (const t of ["sessions", "login_failures", "signin_refusals", "device_tokens", "signin_passes", "audit_log", "config"]) await owner.query(`delete from ops.${t}`);
   for (const s of STAFF) await owner.query("update ops.staff set active = $2, role = $3, pin_hash = $4 where staff_id = $1", [s[0], s[3], s[2], hashes.get(s[0]) ?? null]);
+  // Card R5: the default name lock is now a day (signin-lockout-day.test.ts). These card R1 tests are about the hour,
+  // so they set it as the real Sheet stores it, 60.
+  await owner.query("insert into ops.config (key, value) values ('login_lockout_mins', '60')");
 });
 
 // ── Calling through the real router ─────────────────────────
@@ -124,7 +127,9 @@ const audits = () => owner.query<{ actor_id: string | null; action: string; targ
 
 const REFUSED = "Invalid name or code";
 const REFUSED_BYTES = '{"ok":true,"result":{"success":false,"error":"Invalid name or code"}}';
-const NAME_LOCKED = (n: number) => `Too many wrong tries for this name. Try again in ${n} minute${n === 1 ? "" : "s"}, or ask a manager to let you sign in.`;
+// Card R5: an hour or more left is said in whole hours, rounded up ("about 1 hour").
+const NAME_LOCKED = (n: number) =>
+  `Too many wrong tries for this name. Try again in ${n < 60 ? `${n} minute${n === 1 ? "" : "s"}` : `about ${Math.ceil(n / 60)} hour${Math.ceil(n / 60) === 1 ? "" : "s"}`}, or ask a manager to let you sign in.`;
 const ADDRESS_LOCKED = (n: number) => `Too many wrong tries from this network. Try again in ${n} minute${n === 1 ? "" : "s"}, or ask a manager to let you sign in.`;
 const ALL_PAUSED = (n: number) =>
   `Sign-in on new phones is paused for ${n} minute${n === 1 ? "" : "s"}: there have been too many wrong tries. A phone that has signed in here before still works, or ask a manager to let you sign in.`;

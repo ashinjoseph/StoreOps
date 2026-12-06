@@ -265,9 +265,10 @@ export async function healthGate(deps: HealthDeps): Promise<Outcome> {
 /**
  * The only way to learn that the pepper the seed hashed the PINs with (the GitHub secret OPS_STAGING_PIN_PEPPER)
  * is the Worker's PIN_PEPPER, which nothing can read back: sign in with it. ONE attempt per run, never a retry: a
- * refused attempt counts towards the app's own lockout (login_max_fails, 5, within login_lockout_mins, 60, of the
- * first refusal, per name), so a wrong pepper costs one failure per run and a sixth run within that hour finds
- * the name locked; the lock ends 60 minutes after the first refused attempt. A success clears the count.
+ * refused attempt counts towards the app's own lockout (login_max_fails, 5, within login_lockout_mins of the first
+ * refusal, per name: 1440, a day, in the staging seed since card R5), so a wrong pepper costs one failure per run
+ * and a sixth run within that day finds the name locked; the lock ends 1440 minutes after the first refused
+ * attempt. A success clears the count.
  */
 export const PEPPER_MISMATCH = "the PIN was refused: OPS_STAGING_PIN_PEPPER in GitHub is not the same value as PIN_PEPPER on the Worker (or the Worker has none)";
 
@@ -332,7 +333,7 @@ export async function signInCheck(deps: SignInDeps): Promise<Outcome> {
     if (/^Too many (failed attempts|wrong tries)|^Sign-in on new phones is paused/.test(said)) {
       lines.push(
         error(
-          `The fictional admin is locked out by the app's own lockout (5 refused sign-ins within 60 minutes), so this run's PIN was not even checked. The earlier refusals mean OPS_STAGING_PIN_PEPPER in GitHub is not the same value as PIN_PEPPER on the Worker. Make the two the same (${FICTIONAL_SECTION}, item 1), wait until 60 minutes after the first refused attempt, then re-run.`,
+          `The fictional admin is locked out by the app's own lockout (5 refused sign-ins within login_lockout_mins of the first: a day, 1440 minutes, in the staging seed), so this run's PIN was not even checked. The earlier refusals mean OPS_STAGING_PIN_PEPPER in GitHub is not the same value as PIN_PEPPER on the Worker. Make the two the same (${FICTIONAL_SECTION}, item 1), then wait until the lockout ends (the app said: ${said}) or have an admin press Let them sign in on the Staff screen, then re-run.`,
         ),
       );
     } else if (said === "Account is inactive" || said.startsWith("This account is switched off")) {
@@ -340,7 +341,7 @@ export async function signInCheck(deps: SignInDeps): Promise<Outcome> {
     } else {
       lines.push(
         error(
-          `${PEPPER_MISMATCH}. Put the Worker's PIN_PEPPER value in the GitHub secret OPS_STAGING_PIN_PEPPER (${FICTIONAL_SECTION}, item 1); the PINs already stored were hashed with the GitHub value, so see item 7 to start again. Each refused run counts towards the app's lockout (5 within an hour).`,
+          `${PEPPER_MISMATCH}. Put the Worker's PIN_PEPPER value in the GitHub secret OPS_STAGING_PIN_PEPPER (${FICTIONAL_SECTION}, item 1); the PINs already stored were hashed with the GitHub value, so see item 7 to start again. Each refused run counts towards the app's lockout (5 within a day in the staging seed).`,
         ),
       );
     }

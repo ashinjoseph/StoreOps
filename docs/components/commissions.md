@@ -25,6 +25,35 @@ The **Commissions** screen lists each weekly run and its **proposed** bonuses.
 An approver (payroll admin or admin) approves or cancels each one. Approved
 bonuses appear as owed on [Payroll](payroll.md) and on the person's My Pay.
 
+## Who sees commissions
+
+The owner, Dec 6 (card R5): "Commission can be hidden from manager." In the
+Operations app commissions are pay, under the one rule for pay
+(`viewerCanSeePay`): an **admin** and a **payroll admin** see the runs, the
+rules and the paused line; a **manager** and an employee do not.
+
+- `rpcGetCommissionRuns` and `rpcGetCommissionRules` refuse a manager with the
+  router's words for a role it does not list (*FORBIDDEN: requires admin or
+  payroll_admin, got manager*; the runs keep their old `rpcGetCommissionRuns: `
+  prefix). The frozen contract still lists a manager for both (the old app
+  answered one), so the handlers refuse (`requirePayViewer` in
+  `ops/src/auth/roles.ts`), and the parity run declares the difference inside
+  `PAY_RULE` (`ops/parity/deliberate.ts`). `rpcGetCommissionRunPaused` lists
+  only an admin and a payroll admin in `ops/contracts/rpc-ops.json`.
+- The More drawer does not offer **Commissions** to a manager in the
+  Operations app (its entry carries `opsRoles`), and the warm-up after sign-in
+  does not ask for the runs for one, so no screen a manager opens calls a
+  refused read. Inside Apps Script the drawer and the screen are as before.
+- A till correction or a missed shift tells a manager only that a commission
+  run covers the day, never which (see
+  [shifts and close](shifts-and-close.md#corrections-after-the-close)).
+- A manager's **own** commission, once approved, is still on their My Pay
+  (`rpcGetMyOwedSummary`), and their own payments on History, as for anyone.
+- Nothing else a manager can call carries a commission figure or a person's
+  percentage: the audit log, the bonus list, Payroll and Settings were already
+  refused to a manager; the sales, reconcile, staff, cash and start-up answers
+  hold none (`ops/test/manager-own-day.test.ts` checks every one).
+
 ## Pausing the Monday run (Operations app)
 
 In the Sheet an admin paused the weekly run by removing the trigger from a
@@ -43,9 +72,9 @@ Commissions group of [Settings](settings.md).
   week is caught up.
 - The Commissions screen shows one line when the setting is on: **The Monday run
   is paused (Settings).** It learns this from one small read of its own,
-  `rpcGetCommissionRunPaused` (admin, manager and payroll admin: the roles that
-  open the screen; the settings list is for admins only). Apps Script never
-  asks: the setting does not exist there.
+  `rpcGetCommissionRunPaused` (admin and payroll admin: the roles that open
+  the screen since card R5; the settings list is for admins only). Apps Script
+  never asks: the setting does not exist there.
 - Pausing and un-pausing is a `config.update` row in the audit log, with who.
 
 ## How it works
@@ -97,6 +126,9 @@ admin decides whether to re-run it.
 - **Proposed, never paid automatically**
   ([ADR-0011](../adr/0011-commissions-are-proposed-then-approved.md)). A wrong
   rule costs a cancelled proposal, not money.
+- **A manager sees no commission figure** (Operations app, card R5): not the
+  runs, not the rules, not the runs over a corrected day; only their own on My
+  Pay.
 - **One run per week.** Re-running needs `force`, and the per-rule guards still
   prevent duplicates.
 - **A fee and a sales commission don't block each other.** Each bonus records
@@ -116,18 +148,25 @@ admin decides whether to re-run it.
 | RPC | `src/WebApp.gs`: `rpcGetCommissionRuns`, `rpcRunCommissionEngine`, `rpcGetProposedBonuses`, `rpcApproveBonus`, `rpcCancelBonus`, `rpcGetCommissionRules`, `rpcCreateCommissionRule`, `rpcUpdateCommissionRule` |
 | UI | `src/Index.html`: `renderCommissionsTab`, `triggerCommissionRun`, `renderRulesTab`, `openRuleForm` |
 | Trigger | Sheet menu: **Install Weekly Auto-Trigger**; Mondays at `commission_run_hour` |
+| Who sees (Operations app) | `ops/src/auth/roles.ts`: `requirePayViewer`, `viewerCanSeePay`; the handlers in `ops/src/rpc/handlers/commissions.ts` and `commission-rules.ts`; `ops/src/modules/till-corrections.ts` `commissionsFor`; page: `MORE_ITEMS` (`opsRoles`), `moreItemsFor_`, `prefetchTabs` |
 | Pause (Operations app) | `ops/src/cron.ts`: `runWeeklyCommissions` reads `commission_run_paused`; `ops/src/rpc/handlers/commission-pause.ts`: `rpcGetCommissionRunPaused`; `src/Index.html`: `commissionRunPaused_` |
 
 ## Tests
 
 | Suite | Holds down |
 |---|---|
-| `ops/test/cron.test.ts` (the pause) | paused: no run, no bonus, exactly one `commissions.run_skipped` row and a result that says it was skipped; not paused (unset, false, blank, any other word): identical to before; paused then un-paused runs the week; the manual Run engine still works while paused; the setting accepts only true or false through `rpcUpdateSetting`; the small read answers the three roles and refuses the rest |
+| `ops/test/cron.test.ts` (the pause) | paused: no run, no bonus, exactly one `commissions.run_skipped` row and a result that says it was skipped; not paused (unset, false, blank, any other word): identical to before; paused then un-paused runs the week; the manual Run engine still works while paused; the setting accepts only true or false through `rpcUpdateSetting`; the small read answers an admin and a payroll admin and refuses the rest |
+| `ops/test/manager-own-day.test.ts` (who sees) | card R5: the runs, the rules and the paused line answer an admin and a payroll admin and refuse a manager (router and handler, the current role mid-session) and an employee; no other answer a manager can get holds a run total, a percentage or another person's bonus; their own commission on My Pay |
+| `ops-ui-build` (the drawer) | card R5: in the Operations app no Commissions entry and no commission warm-up for a manager; inside Apps Script the drawer is the frozen one for every role; the three reads named only by their own screens |
 | `tests/suites/ui-audit-log.js` (the line) | "The Monday run is paused (Settings)." shows only in the Operations app and only when paused; Apps Script makes no call |
 | `commission-fixed` | a fee pays with or without sales; fee and commission both pay; order doesn't matter; once per week; stops when the rule ends; inactive pays nothing; deleted rule stops blocking; legacy rows still block; threshold makes a fee conditional; percentage rules unchanged; zero-paying rules refused |
 
 ## History
 
+- **Dec 6, 2026 (card R5, the owner):** commissions are hidden from a manager
+  in the Operations app: the runs, the rules and the paused line are refused,
+  the drawer does not offer the screen, and a till correction says only that a
+  run covers the day. Their own commission stays on My Pay.
 - **Nov 2026 (card P4-13):** the pause setting `commission_run_paused` and the
   line on the Commissions screen (Operations app only; nothing to port).
 - **#23 (Sep 2026):** fixed-amount rules, for a weekly management fee.

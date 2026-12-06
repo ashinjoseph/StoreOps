@@ -99,7 +99,8 @@ role on purpose. What's new or changed is visible in `audit_log`.
 In the Operations app one rule decides who sees pay (a rate, an amount owed, a
 payment): `viewerCanSeePay(session)` in `ops/src/auth/roles.ts` (card R2,
 review A3). An admin and a payroll admin see everyone's; a manager and an
-employee only their own. Every call that answers pay, after card R2:
+employee only their own. Every call that answers pay, after card R2 (and
+card R5, Dec 6: a manager's own day and the commissions):
 
 | Call | admin | payroll admin | manager | employee |
 |---|---|---|---|---|
@@ -110,18 +111,24 @@ employee only their own. Every call that answers pay, after card R2:
 | `rpcGetStaffAdmin`, `rpcCreateStaff` (Staff) | rates | not callable | no rate, email, notes or cash | not callable |
 | `rpcScheduleShift`, `rpcCancelScheduledShift`, `rpcAdjustAttendanceHours` (`rateAtAttendance`) | every day's rate | not callable | **own day's only** (was every day's) | not callable |
 | `rpcGetWeekSchedule` | no rate (hours only) | no rate | no rate | no rate |
-| `rpcEditAttendanceTimes`, `rpcGetAttendanceDay`, `rpcPreviewRateChange`, `rpcPreviewMissedShift`, `rpcGetTillCorrection` | everyone's | not callable | not callable | not callable |
+| `rpcEditAttendanceTimes`, `rpcPreviewRateChange` | everyone's | not callable | not callable | not callable |
+| `rpcGetAttendanceDay`, `rpcCorrectAttendance`, `rpcPreviewMissedShift`, `rpcEnterMissedShift` (a day's rate, paid, owed) | everyone's | not callable | **own day's only** (card R5); an employee's or a manager's day without pay; an admin's refused | not callable |
+| `rpcGetTillCorrection`, `rpcCorrectTillSession` (which commission runs cover the day) | every run | not callable | **only that a run covers the day** (card R5); an admin's till refused | not callable |
 | `rpcGetProposedBonuses`, `rpcApproveBonus`, `rpcCancelBonus`, `rpcPayBonus`, `rpcPayShifts`, `rpcUndoPayment` | everyone's | everyone's | not callable | not callable |
-| `rpcGetCommissionRuns` | a run's total for all staff | the same | **the same** (an aggregate, not per person) | not callable |
-| `rpcGetCommissionRules` | every rule, with a person's own percentage where a rule is for one person | the same | **the same** | not callable |
+| `rpcGetCommissionRuns` | a run's total for all staff | the same | **refused** (card R5; was the same) | not callable |
+| `rpcGetCommissionRules` | every rule, with a person's own percentage where a rule is for one person | the same | **refused** (card R5; was the same) | not callable |
+| `rpcGetCommissionRunPaused` (the Commissions screen's paused line) | yes or no | the same | **refused** (card R5) | not callable |
 | `rpcGetMyShiftState`, `rpcGetBootstrap`, `rpcCloseShift` | own | own | own | own |
 | `rpcGetAuditLog` (before/after of pay changes) | all | not callable | not callable | not callable |
 | `rpcRunBackupNow`, the nightly copy's line | counts only | not callable | not callable | not callable |
 | Cash handovers (`rpcGetCashPosition` and the rest) | not pay: unchanged | | | |
 
-The commission runs' totals and the commission rules (a percentage per rule,
-some for one named person) are still shown to a manager, as in the old app and
-the frozen contract; whether they count as pay is a question for the owner.
+Commissions are pay (the owner, Dec 6: "Commission can be hidden from
+manager."; card R5). The two old calls still list a manager in the frozen
+contract, so their handlers refuse one with the router's own words
+(`requirePayViewer`, the same `viewerCanSeePay`), and the parity run declares
+the difference inside `PAY_RULE`. A manager's own commission, once approved,
+stays on their My Pay (`rpcGetMyOwedSummary`), like an employee's.
 
 ## The public pages
 

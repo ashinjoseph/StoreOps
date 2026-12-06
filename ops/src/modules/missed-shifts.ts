@@ -36,7 +36,7 @@ import { diffHours, formatDate, parseDate, TZ, wallClock } from "../lib/dates";
 import { attendanceId, tillSessionId } from "../lib/ids";
 import { roundMoney } from "../lib/money";
 import * as attendance from "./attendance";
-import { dayValue, daysBetween, NOTES_CAP, readInstant, realDay, whoseDayRefusal } from "./attendance-corrections";
+import { dayValue, daysBetween, markOwn, NOTES_CAP, OWN_DAY_MARK, payHiddenFor, readInstant, realDay, whoseDayRefusal } from "./attendance-corrections";
 import * as tc from "./till-corrections";
 import * as tillSessions from "./till-sessions";
 
@@ -322,14 +322,16 @@ function overlapRefusal(company: string, s: Placed): string {
 async function work(db: Db, input: MissedShiftInput, actorId: string, config: Config, now: Date, write: Tx | null, actorRole: string): Promise<MissedShiftResult> {
   if (!actorId) throw new Error("actorId required");
 
-  // 1. The person (active or not), locked first. Card R4: a manager may enter an employee's shift
-  //    only, never their own (the person's current role, read under the lock).
+  // 1. The person (active or not), locked first. Card R4, as card R5 changed it: a manager may enter
+  //    their own shift, an employee's or another manager's, never an admin's or a payroll admin's (the
+  //    person's current role, read under the lock).
   const staffId = input.staffId;
   const named = typeof staffId === "string" && staffId !== "";
   if (write && named) await lockRow(write, "staff", staffId as string);
   const person = named ? await readPerson(db, staffId as string) : null;
   if (!person) throw new Error("Staff not found: " + String(staffId));
-  const refusal = whoseDayRefusal({ staffId: actorId, role: actorRole }, person);
+  const actor = { staffId: actorId, role: actorRole };
+  const refusal = whoseDayRefusal(actor, person);
   if (refusal) throw new Error(refusal);
 
   // 2. The till; the person need not be authorised for it today, but the answer says so.
@@ -516,7 +518,12 @@ async function work(db: Db, input: MissedShiftInput, actorId: string, config: Co
     };
   } else {
     const paid = await attendance.paidAmount(db, attId);
-    if (paid > 0) throw new Error("Cannot enter: $" + paid.toFixed(2) + " has been paid against this day. Undo the payment first.");
+    // The amount only to someone who may see this person's pay (card R5).
+    if (paid > 0) {
+      throw new Error(
+        payHiddenFor(actor, person.staff_id) ? "Cannot enter: this day has been paid, in part or in full. Ask an admin." : "Cannot enter: $" + paid.toFixed(2) + " has been paid against this day. Undo the payment first.",
+      );
+    }
     change = "promoted";
     const kept = before.rate_at_attendance !== null && Number(before.rate_at_attendance) > 0 ? Number(before.rate_at_attendance) : currentRate;
     attAfter = { ...before, status: "worked", actual_start: start, actual_end: end, hours_worked: hours, rate_at_attendance: kept, modified_by: actorId, modified_at: now };
@@ -594,7 +601,7 @@ async function work(db: Db, input: MissedShiftInput, actorId: string, config: Co
         targetId: sessionId,
         before: null,
         after: { session: whole(sessionOut), sales: whole(salesOut), attendance: whole(attAfter), attendanceChange: change },
-        details: reason as string,
+        details: markOwn(actor, person.staff_id, OWN_DAY_MARK, reason as string),
       },
       { now },
     );

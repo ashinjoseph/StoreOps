@@ -148,6 +148,13 @@ the link it makes, and until then the close message carries no report link: the
 `public_report_url` that came over from the Sheet points at the old app. The
 links are shown once; copy them. Pressing it again stops the old link at once.
 
+**Then set the wrong-PIN lockout to a day** (Settings, Sign-in,
+`login_lockout_mins`: **1440**). The Sheet stores 60 and the import carries it;
+the Settings screen shows a warning (*Wrong-PIN lockout is 60 minutes. …*)
+until you save 1440. A phone that has signed in before is never locked out,
+so the day-long lock only holds back phones that are new
+([ADR-0034](../adr/0034-sign-in-limits-and-known-devices.md#changed-dec-6-the-owner)).
+
 ## 7. Use it as staging (the owner's choice, Nov 26)
 
 The same local setup is the staging environment for now: the app and the

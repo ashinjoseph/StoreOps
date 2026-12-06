@@ -224,7 +224,7 @@ export async function login(deps: LoginDeps, name: string, code: string, options
   }
   await lockName(db, typed);
   if (device !== null) await lockBucket(db, "device", device);
-  if (device === null) await housekeeping(db, now);
+  if (device === null) await housekeeping(db, now, nameLimits(config).lockoutMs);
 
   const via = device !== null ? " (known phone)" : "";
   const blocked = async (bucket: string, minutesLeft: number, message: string): Promise<LoginResult> => {

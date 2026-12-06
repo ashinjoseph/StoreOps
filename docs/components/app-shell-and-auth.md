@@ -11,10 +11,15 @@
 
 - **Sign in** with your name and a 4-digit PIN. The last name used is
   remembered on the device. After 5 wrong PINs in an hour, that name is locked
-  for the rest of the hour.
+  for the rest of the hour (Apps Script). In the Operations app the lock lasts
+  **a day** by default (`login_lockout_mins` 1440; card R5): it only holds back
+  phones that have not signed in before, and its words say hours from an hour
+  left (*Try again in about 23 hours, or ask a manager to let you sign in.*).
+  A value stored in Settings still wins; the Settings screen warns while it is
+  under 1440.
 - **In the Operations app, a phone you have signed in on before is never
   locked out by someone else's wrong PINs** (it keeps a device token for you).
-  A new phone meets three limits: 5 wrong tries an hour for a name, 20 from
+  A new phone meets three limits: 5 wrong tries for a name (then a day's lock), 20 an hour from
   one network, 200 in the whole store; each says so in words and ends "or
   ask a manager to let you sign in" (the Staff screen's **Let them sign in**).
   A wrong name, a wrong PIN, a switched-off person and a person with no PIN
@@ -71,7 +76,7 @@ table.
 | Script properties | `session:<token>`, `loginFails:<name>` |
 | `audit_log` | `login.success`, `login.fail` (with reason), `login.logout` |
 | Browser `localStorage` | `storeops_token`, `storeops_last_name`; in the Operations app also `storeops_devices` (one device token per name; kept on sign-out) |
-| `ops.login_failures`, `ops.signin_refusals` (Operations app) | refused sign-ins per name; per address (keyed hash), overall and per known phone; 24 hours |
+| `ops.login_failures`, `ops.signin_refusals` (Operations app) | refused sign-ins per name; per address (keyed hash), overall and per known phone; 24 hours (a name's rows for the whole lock when Settings makes it longer) |
 | `ops.device_tokens`, `ops.signin_passes` (Operations app) | SHA-256 of each known phone's token; one-time passes from "Let them sign in" |
 
 ## Rules it must not break
@@ -86,6 +91,9 @@ table.
   device token for the name typed is counted on its own and never stopped by
   the name, address or overall limit
   ([ADR-0034](../adr/0034-sign-in-limits-and-known-devices.md)).
+- **A name's lock lasts exactly its length** (Operations app): a day by
+  default, ending at 1440 minutes from the first refusal, not a minute before;
+  housekeeping never removes a name's rows while its lock holds.
 - **The audit log never holds a typed name** of a refused sign-in, and an
   address is never stored in clear.
 - **The page inside Apps Script is unchanged:** it sends `rpcLogin(name,
@@ -125,6 +133,7 @@ table.
 | `ui-login-pin` | the PIN lengths the page takes, in each app |
 | `ui-signin-devices` | the Operations page sends and keeps the device token per name, never elsewhere; the Apps Script handler is the old one byte for byte; each refusal's words are shown |
 | `ops/test/signin-limits.test.ts` | through the real router: each limit at its edge and its hour running out; a stranger locking a name while the known phone signs in; a new phone let in once by a manager; the device token's life; twelve at once; one answer (bytes and timing); the audit rows and their cap; a 5,000-character name; no address in clear |
+| `ops/test/signin-lockout-day.test.ts` | card R5: the default lock is a day, through the real router: the words in hours then minutes, one minute before the day is up, at it, one minute after; housekeeping does not end it early; a known phone is never stopped; a stored 60 still wins; a stored 2880 lasts 2880; the Staff screen's "locked out" follows the default |
 | `ops/test/auth-login.test.ts` | the port against the real `Auth.gs`, with card R1's differences stated once |
 | `ui-errors` | a failed call is plain words; an expired session mid-close keeps the sheet's figures, and the same person signing in has the call sent again |
 | `ui-dates` | a day shown on the right day and "today" Toronto's, in four process time zones |
@@ -132,6 +141,12 @@ table.
 
 ## History
 
+- **Dec 6, 2026 (card R5, the owner):** in the Operations app the name's
+  wrong-PIN lock lasts a day by default (`login_lockout_mins` 1440, was 60),
+  said in hours; housekeeping keeps a name's rows for a lock longer than a day;
+  the Settings screen warns while the stored value is under 1440
+  ([ADR-0034](../adr/0034-sign-in-limits-and-known-devices.md#changed-dec-6-the-owner)).
+  The More drawer no longer offers Commissions to a manager there.
 - **Dec 2026 (card R3, review items A5, A9, A10):** days are shown on the right
   day and "today" is Toronto's; money has thousands separators; a failed call
   is plain words and an expired session no longer loses a sheet's figures (all

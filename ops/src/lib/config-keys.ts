@@ -45,7 +45,8 @@ export const CONFIG_KEYS = {
   vape_business_name: setting("text", "YV Vape Shop"),
   session_hours: setting("number", "24"),
   login_max_fails: setting("number", "5"),
-  login_lockout_mins: setting("number", "60"),
+  // Card R5 (ADR-0034): a day. The old app's default was 60; a known phone is never locked out.
+  login_lockout_mins: setting("number", "1440"),
   commission_run_day: setting("number", "1"),
   commission_run_hour: setting("number", "9"),
   // Operations app only (card P4-13): pauses the weekly run. See OPS_ONLY_KEYS.

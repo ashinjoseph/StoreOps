@@ -30,7 +30,7 @@ const NEEDED = ['esc', 'money', 'signedMoney_', 'moneyInput', 'compactMoney', 'd
   'torontoWall_', 'torontoToday_', 'torontoInstant_', 'instantFromLocal_',
   'missedShiftOffers_', 'missedShiftControl_', 'missedShiftShape_', 'missedShiftShapeFrom_', 'missedShiftFiguresHTML_', 'missedShiftHTML_',
   'missedShiftValues_', 'missedShiftInput_', 'missedClock_', 'missedShiftHoursText_', 'missedShiftSummaryHTML_', 'missedShiftResultHTML_',
-  'missedShiftDayBefore_', 'missedShiftPeopleFor_', 'scheduleRoles_', 'openMissedShift_', 'renderSalesBody', 'salesTillWanted_', 'salesTillHostHTML_', 'salesTillDayHostHTML_', 'loadSalesTill_'];
+  'missedShiftDayBefore_', 'missedShiftPeopleFor_', 'managerMayFix_', 'commissionStaleNotes_', 'scheduleRoles_', 'openMissedShift_', 'renderSalesBody', 'salesTillWanted_', 'salesTillHostHTML_', 'salesTillDayHostHTML_', 'loadSalesTill_'];
 const MINE = NEEDED.filter(n => /^missed|^openMissedShift_$/.test(n));
 
 const pending = [];
@@ -325,8 +325,9 @@ H.uiScripts().forEach(([label, js]) => {
     pending.push(fn(w, 'openMissedShift_')('2026-09-12').then(() => {
       t.eq('a manager: the staff list, then the roles', w.calls.map(c => c[0]), ['rpcGetStaffDirectory', 'rpcGetStaffAdmin']);
       const body = w.sheets[w.sheets.length - 1].bodyHTML;
-      t.ok('a manager is offered the employees only, never themself, another manager or an admin',
-        body.indexOf('value="S_004"') !== -1 && body.indexOf('value="S_003"') !== -1 && body.indexOf('value="S_ME"') === -1 && body.indexOf('value="S_009"') === -1);
+      // Card R5: themself and the managers too; never an admin.
+      t.ok('a manager is offered the employees, themself and the managers, never an admin',
+        body.indexOf('value="S_004"') !== -1 && body.indexOf('value="S_003"') !== -1 && body.indexOf('value="S_ME"') !== -1 && body.indexOf('value="S_009"') === -1);
     }));
     const aw = world({ role: 'admin', ops: true, sales: {}, answer: (m) => (m === 'rpcGetStaffDirectory' ? ALL : {}) });
     pending.push(fn(aw, 'openMissedShift_')('2026-09-12').then(() => {
@@ -335,7 +336,17 @@ H.uiScripts().forEach(([label, js]) => {
     }));
     const text = fn(world({ role: 'manager', ops: true }), 'missedShiftHoursText_');
     t.eq('a manager is told the hours, never a rate or an amount', text(answerOf({ payHidden: true, attendance: { hoursWorked: 8, rateAtAttendance: null, owed: null } })), 'The day is added as worked: 8 hours.');
-    t.eq('missedShiftPeopleFor_: employees only, never oneself', fn(world({ role: 'manager', ops: true }), 'missedShiftPeopleFor_')(ALL, { S_004: 'employee', S_003: 'employee', S_ME: 'employee', S_009: 'admin' }, 'S_ME').map(p => p.staffId), ['S_004', 'S_003']);
+    const pick = fn(world({ role: 'manager', ops: true }), 'missedShiftPeopleFor_');
+    t.eq('missedShiftPeopleFor_: employees, managers and oneself; never an admin, a payroll admin or a person whose role is unknown (card R5)',
+      pick(ALL.concat([{ staffId: 'S_M2', name: 'Hal Brook' }, { staffId: 'S_PA', name: 'Fay Ruiz' }, { staffId: 'S_X', name: 'Nobody Known' }]), { S_004: 'employee', S_003: 'employee', S_ME: 'manager', S_009: 'admin', S_M2: 'manager', S_PA: 'payroll_admin' }, 'S_ME').map(p => p.staffId),
+      ['S_004', 'S_003', 'S_ME', 'S_M2']);
+    t.eq('their own name even when the roles could not be loaded', pick(ALL, {}, 'S_ME').map(p => p.staffId), ['S_ME']);
+    // Their own shift: the server shows them their pay (payHidden is not set), so the page does too.
+    t.eq('a manager entering their own shift is told the hours and what they are owed', text(answerOf({ attendance: { hoursWorked: 8, rateAtAttendance: 21, owed: 168 } })), 'The day is added as worked: 8 hours ($168.00 owed).');
+    // Commissions hidden from a manager: the result says only that a run covers the day.
+    const res = fn(world({ role: 'manager', ops: true }), 'missedShiftResultHTML_')(answerOf({ commissionRunsTouched: [], commissionsHidden: true, commissionRunCovers: true }));
+    t.ok('a manager\'s result says a commission run covers the day and an admin or payroll admin will re-run it, naming no run',
+      res.indexOf('A commission run covers this day and used the old sales figures: an admin or payroll admin will re-run it.') !== -1 && res.indexOf('week ending') === -1);
   }
 
   t.section('The page wires it');

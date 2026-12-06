@@ -22,9 +22,13 @@ import type { Db } from "../db/client";
 
 export const MIN_MS = 60_000;
 
-/** Name bucket defaults: login_max_fails / login_lockout_mins in Settings may change them, as before this card. */
+/**
+ * Name bucket defaults: login_max_fails / login_lockout_mins in Settings may change them, as before this card.
+ * Card R5 (ADR-0034, "Changed (Dec 6, the owner)"): the lock lasts a day by default. A phone that has signed in
+ * before is never stopped by it, so it only holds back phones that are not known: 5 guesses a day per name.
+ */
 export const NAME_MAX_REFUSALS = 5;
-export const NAME_WINDOW_MINUTES = 60;
+export const NAME_WINDOW_MINUTES = 1440;
 
 /** One window for the address, all and device buckets, and for the audit cap. An hour: the name lock's own length. */
 export const WINDOW_MS = 60 * MIN_MS;
@@ -139,11 +143,15 @@ export async function addRefusal(db: Db, bucket: Bucket, key: Uint8Array, now: D
 
 export const clearBucket = (db: Db, bucket: Bucket, key: Uint8Array) => db.query("delete from ops.signin_refusals where bucket = $1 and bucket_key = $2", [bucket, key]);
 
-/** Remove what is older than KEEP_MS: refusal rows, failed-name rows and device tokens past their life. */
-export async function housekeeping(db: Db, now: Date): Promise<void> {
+/**
+ * Remove what is older than KEEP_MS: refusal rows, failed-name rows and device tokens past their life. A name's
+ * failed rows are kept for the name lock's whole length when that is longer (`nameLockMs`, from Settings, up to
+ * a week): removing its first row early would end the lock early (card R5).
+ */
+export async function housekeeping(db: Db, now: Date, nameLockMs: number = KEEP_MS): Promise<void> {
   const keepFrom = new Date(now.getTime() - KEEP_MS);
   await db.query("delete from ops.signin_refusals where refused_at < $1", [keepFrom]);
-  await db.query("delete from ops.login_failures where failed_at < $1", [keepFrom]);
+  await db.query("delete from ops.login_failures where failed_at < $1", [new Date(now.getTime() - Math.max(KEEP_MS, nameLockMs))]);
   await db.query("delete from ops.device_tokens where last_used_at < $1", [new Date(now.getTime() - DEVICE_UNUSED_MS)]);
   await db.query("delete from ops.signin_passes where expires_at <= $1", [now]);
 }
@@ -154,10 +162,17 @@ export const ALL_KEY = new Uint8Array(0);
 /** "1 minute", "50 minutes". */
 export const minutes = (n: number): string => `${n} minute${n === 1 ? "" : "s"}`;
 
+/** Card R5: under an hour, "50 minutes"; an hour or more, "about 1 hour", "about 24 hours" (whole hours, rounded up: never sooner than it is). */
+export const minutesOrHours = (n: number): string => {
+  if (n < 60) return minutes(n);
+  const h = Math.ceil(n / 60);
+  return `about ${h} hour${h === 1 ? "" : "s"}`;
+};
+
 /** What the person is told. None says how many tries were made or whether the name exists. */
 export const MESSAGES = {
   refused: "Invalid name or code",
-  name: (n: number) => `Too many wrong tries for this name. Try again in ${minutes(n)}, or ask a manager to let you sign in.`,
+  name: (n: number) => `Too many wrong tries for this name. Try again in ${minutesOrHours(n)}, or ask a manager to let you sign in.`,
   address: (n: number) => `Too many wrong tries from this network. Try again in ${minutes(n)}, or ask a manager to let you sign in.`,
   all: (n: number) =>
     `Sign-in on new phones is paused for ${minutes(n)}: there have been too many wrong tries. A phone that has signed in here before still works, or ask a manager to let you sign in.`,

@@ -396,9 +396,10 @@ describe("who may call: the real router with the merged contract", () => {
   });
   const input = (extra: Record<string, unknown> = {}) => ({ ...correctionOf(id, VAPE_F), closingCashCounted: 1250, ...extra });
 
-  it("the contract lists both as admin only, needing a session", () => {
-    expect(contract.get("rpcGetTillCorrection")).toMatchObject({ params: ["token", "sessionId"], roles: ["admin"], needs_session: true, migrate: true });
-    expect(contract.get("rpcCorrectTillSession")).toMatchObject({ params: ["token", "input"], roles: ["admin"], needs_session: true, migrate: true });
+  // Card R5: an admin or a manager (whose till a manager may correct: manager-own-day.test.ts).
+  it("the contract lists both as admin and manager, needing a session", () => {
+    expect(contract.get("rpcGetTillCorrection")).toMatchObject({ params: ["token", "sessionId"], roles: ["admin", "manager"], needs_session: true, migrate: true });
+    expect(contract.get("rpcCorrectTillSession")).toMatchObject({ params: ["token", "input"], roles: ["admin", "manager"], needs_session: true, migrate: true });
   });
 
   it("both answer an admin", async () => {
@@ -409,11 +410,11 @@ describe("who may call: the real router with the merged contract", () => {
     expect(out.result).toMatchObject({ varianceBefore: 270, varianceAfter: 0 });
   });
 
-  it("both refuse a manager, a payroll admin and an employee, and change nothing", async () => {
-    for (const [sid2, role] of [["S_002", "manager"], ["S_006", "payroll_admin"], ["S_004", "employee"]]) {
+  it("both refuse a payroll admin and an employee, and change nothing", async () => {
+    for (const [sid2, role] of [["S_006", "payroll_admin"], ["S_004", "employee"]]) {
       const t = await tokenOf(sid2 as string);
-      expect((await call("rpcGetTillCorrection", [t, id])).error?.message).toBe(`FORBIDDEN: requires admin, got ${role}`);
-      expect((await call("rpcCorrectTillSession", [t, input()])).error?.message).toBe(`FORBIDDEN: requires admin, got ${role}`);
+      expect((await call("rpcGetTillCorrection", [t, id])).error?.message).toBe(`FORBIDDEN: requires admin or manager, got ${role}`);
+      expect((await call("rpcCorrectTillSession", [t, input()])).error?.message).toBe(`FORBIDDEN: requires admin or manager, got ${role}`);
     }
     expect((await sessRow(id)).closing_cash_counted).toBe(1520);
     expect(await audits()).toEqual([]);
@@ -428,8 +429,8 @@ describe("who may call: the real router with the merged contract", () => {
   });
 
   it("a role or actorId planted in the input changes nothing: the audit row names the session's person", async () => {
-    const manager = await tokenOf("S_002");
-    expect((await call("rpcCorrectTillSession", [manager, input({ role: "admin", actorId: "S_001" })])).error?.message).toBe("FORBIDDEN: requires admin, got manager");
+    const employee = await tokenOf("S_003");
+    expect((await call("rpcCorrectTillSession", [employee, input({ role: "admin", actorId: "S_001" })])).error?.message).toBe("FORBIDDEN: requires admin or manager, got employee");
     const admin = await tokenOf("S_001");
     expect((await call("rpcCorrectTillSession", [admin, input({ role: "employee", actorId: "S_006", staffId: "S_003", status: "open", company: "cstore" })])).ok).toBe(true);
     const a = await audits();
@@ -439,9 +440,9 @@ describe("who may call: the real router with the merged contract", () => {
   });
 
   it("the handlers check the role themselves too (a defence if the contract file were wrong)", async () => {
-    for (const who of [session("S_002", "manager"), session("S_006", "payroll_admin"), session("S_004", "employee")]) {
-      await expect(rpc(rpcCorrectTillSession, who, [input()])).rejects.toThrow(`FORBIDDEN: requires admin, got ${who.role}`);
-      await expect(rpc(rpcGetTillCorrection, who, [id])).rejects.toThrow(`FORBIDDEN: requires admin, got ${who.role}`);
+    for (const who of [session("S_006", "payroll_admin"), session("S_004", "employee")]) {
+      await expect(rpc(rpcCorrectTillSession, who, [input()])).rejects.toThrow(`FORBIDDEN: requires admin or manager, got ${who.role}`);
+      await expect(rpc(rpcGetTillCorrection, who, [id])).rejects.toThrow(`FORBIDDEN: requires admin or manager, got ${who.role}`);
     }
     await expect(rpc(rpcCorrectTillSession, null, [input()])).rejects.toThrow("NOT_LOGGED_IN");
     await expect(rpc(rpcGetTillCorrection, null, [id])).rejects.toThrow("NOT_LOGGED_IN");

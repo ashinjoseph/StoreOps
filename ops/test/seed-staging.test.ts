@@ -20,7 +20,7 @@ import * as notifier from "../src/modules/notifier";
 import * as clover from "../src/modules/clover";
 import { tillClientFor } from "../src/till";
 import { fictionalPeople } from "../src/staging/fictional-store";
-import { ALREADY, FICTIONAL, MARKER_ACTION, MARKER_LOG_ID, OUTWARD_OVERRIDES, pinProblem, seedStaging } from "../src/staging/seed";
+import { ALREADY, FICTIONAL, MARKER_ACTION, MARKER_LOG_ID, OUTWARD_OVERRIDES, pinProblem, seedStaging, SETTING_OVERRIDES } from "../src/staging/seed";
 import { exportWorkbook } from "../tools/export-sheet";
 import { main as importMain } from "../tools/import";
 import { main as toolMain } from "../tools/seed-staging";
@@ -237,8 +237,17 @@ describe("an empty database: the fictional store is loaded", () => {
     expect(withoutMarker).toEqual(a["audit_log"]);
     const staff = (await sql(db.ownerUrl, "select (to_jsonb(x) - 'pin_hash')::text as j from ops.staff x")).map((x) => x["j"]).sort();
     expect(staff).toEqual((await sql(direct.ownerUrl, "select (to_jsonb(x) - 'pin_hash')::text as j from ops.staff x")).map((x) => x["j"]).sort());
-    const cfg = async (d: TestDb) => (await sql(d.ownerUrl, "select key, value from ops.config where not (key = any($1::text[])) order by key", [Object.keys(OUTWARD_OVERRIDES)])).map((r) => `${r["key"]}=${r["value"]}`);
+    const cfg = async (d: TestDb) => (await sql(d.ownerUrl, "select key, value from ops.config where not (key = any($1::text[])) order by key", [[...Object.keys(OUTWARD_OVERRIDES), ...Object.keys(SETTING_OVERRIDES)]])).map((r) => `${r["key"]}=${r["value"]}`);
     expect(await cfg(db)).toEqual(await cfg(direct));
+  });
+
+  it("card R5: the wrong-PIN lockout is stored as a day (1440), where the fixture (the old app) has 60", async () => {
+    expect(SETTING_OVERRIDES).toEqual({ login_lockout_mins: "1440" });
+    const stored = await sql(db.ownerUrl, "select value from ops.config where key = 'login_lockout_mins'");
+    expect(stored).toEqual([{ value: "1440" }]);
+    const fixtureConfig = boot.tabs.find((t) => t.tab === "config") as SheetTab;
+    expect(String(fixtureConfig.rows.find((r) => r[0] === "login_lockout_mins")?.[1] ?? "")).toBe("60");
+    expect(await sql(direct.ownerUrl, "select value from ops.config where key = 'login_lockout_mins'")).toEqual([{ value: "60" }]);
   });
 
   it("every person's stored PIN is the owner's, under the given pepper, and nothing else verifies", async () => {

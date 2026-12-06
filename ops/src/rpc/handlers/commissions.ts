@@ -10,6 +10,7 @@
 // Dates: rpcGetCommissionRuns sent weekStart, weekEnd and computedAt as ISO text (toISOString), so they
 // are real values on the page today, not null. rpcRunCommissionEngine's answer went through a JSON round
 // trip, so its week dates are ISO text too.
+import { requirePayViewer } from "../../auth/roles";
 import { endOfDay, getPreviousWeekRange, parseDate } from "../../lib/dates";
 import * as commissions from "../../modules/commissions";
 import * as staff from "../../modules/staff";
@@ -35,9 +36,13 @@ function weekInstants(r: commissions.RunRecord): { weekStart: string | null; wee
   };
 }
 
-/** Admin, manager or payroll admin: the commission runs, newest computed first, at most `limit` (12 when it is missing, zero or not a number). */
+/**
+ * Admin or payroll admin: the commission runs, newest computed first, at most `limit` (12 when it is missing, zero
+ * or not a number). The frozen contract still lists a manager (the old app answered one); card R5 refuses a
+ * manager here (requirePayViewer: commissions are pay), a deliberate difference the parity harness declares.
+ */
 export const rpcGetCommissionRuns: RpcHandler = async (ctx, limit) => {
-  who(ctx);
+  requirePayViewer(ctx.session);
   const count = Number(limit) || 12;
   const names = new Map((await staff.getAll(ctx.db)).map((s) => [s.staffId, s.name]));
   return (await commissions.getAllRuns(ctx.db))

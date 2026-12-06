@@ -118,7 +118,8 @@ const fixInput = (staffId: string, patch: Record<string, unknown> = {}) => ({
 // ── Who may act on whose day ────────────────────────────────
 
 describe("who: an admin anyone's day; a manager an employee's only (the four calls)", () => {
-  const REFUSAL = "A manager cannot correct their own day or another manager's: ask an admin.";
+  // Card R5: a manager may now correct their own day and another manager's (manager-own-day.test.ts); never an admin's.
+  const REFUSAL = "A manager cannot correct an admin's day: ask an admin.";
   const missed = (staffId: string) => ({
     staffId,
     company: "vape",
@@ -136,14 +137,14 @@ describe("who: an admin anyone's day; a manager an employee's only (the four cal
     reason: "Tablet was down",
   });
 
-  it("the contract lists all four as admin and manager, needing a session; till corrections stay admin only", () => {
+  it("the contract lists all four as admin and manager, needing a session; till corrections too since card R5", () => {
     for (const n of ["rpcGetAttendanceDay", "rpcCorrectAttendance", "rpcPreviewMissedShift", "rpcEnterMissedShift"]) expect(contract.get(n)).toMatchObject({ roles: ["admin", "manager"], needs_session: true });
-    for (const n of ["rpcGetTillCorrection", "rpcCorrectTillSession"]) expect(contract.get(n)).toMatchObject({ roles: ["admin"] });
+    for (const n of ["rpcGetTillCorrection", "rpcCorrectTillSession"]) expect(contract.get(n)).toMatchObject({ roles: ["admin", "manager"] });
   });
 
-  it("a manager: an employee's day yes; their own, another manager's, a payroll admin's, an admin's no, in words; nothing written", async () => {
+  it("a manager: an employee's day yes; a payroll admin's, an admin's no, in words; nothing written (their own and a manager's: card R5)", async () => {
     expect(await as("S_002", "rpcGetAttendanceDay", "S_003", YESTERDAY)).toMatchObject({ staffId: "S_003", canCorrect: true, payHidden: true });
-    for (const target of ["S_002", "S_008", "S_006", "S_001"]) {
+    for (const target of ["S_006", "S_001"]) {
       expect(await as("S_002", "rpcGetAttendanceDay", target, YESTERDAY)).toEqual({ refused: REFUSAL });
       expect(await as("S_002", "rpcCorrectAttendance", fixInput(target))).toEqual({ refused: REFUSAL });
       expect(await as("S_002", "rpcPreviewMissedShift", missed(target))).toEqual({ refused: REFUSAL });
@@ -175,12 +176,12 @@ describe("who: an admin anyone's day; a manager an employee's only (the four cal
     }
   });
 
-  it("the person's CURRENT role decides: an employee promoted to manager is no longer a manager's to correct", async () => {
+  it("the person's CURRENT role decides: an employee promoted to admin is no longer a manager's to correct", async () => {
     expect(await as("S_002", "rpcCorrectAttendance", fixInput("S_005"))).toMatchObject({ created: true });
-    await owner.query("update ops.staff set role = 'manager' where staff_id = 'S_005'");
+    await owner.query("update ops.staff set role = 'admin' where staff_id = 'S_005'");
     expect(await as("S_002", "rpcCorrectAttendance", fixInput("S_005", { actualEnd: iso("14:00", YESTERDAY) }))).toEqual({ refused: REFUSAL });
     // and an actor's role is the session's, never the input's
-    expect(await as("S_002", "rpcCorrectAttendance", fixInput("S_002", { role: "admin", actorId: "S_001" }))).toEqual({ refused: REFUSAL });
+    expect(await as("S_002", "rpcCorrectAttendance", fixInput("S_001", { role: "admin", actorId: "S_001" }))).toEqual({ refused: REFUSAL });
   });
 
   it("a manager is shown no rate, no amount paid and nothing owed; a paid day is refused without the amount", async () => {
@@ -396,16 +397,19 @@ describe("'Give this shift to…' (decision B4)", () => {
     expect(await as("S_002", "rpcCorrectAttendance", give("S_004", "S_005"))).toEqual({ refused: "Dara Vance has no shift that day to give." });
     expect(await as("S_002", "rpcCorrectAttendance", give("S_005", "S_004", { reason: "" }))).toEqual({ refused: "A reason is required: 3 to 300 characters." });
     expect(await as("S_002", "rpcCorrectAttendance", give("S_005", "S_005"))).toEqual({ refused: "Choose someone else to take the shift." });
-    expect(await as("S_002", "rpcCorrectAttendance", give("S_005", "S_008"))).toEqual({ refused: "A manager cannot correct their own day or another manager's: ask an admin." });
-    expect(await as("S_002", "rpcCorrectAttendance", give("S_005", "S_002"))).toEqual({ refused: "A manager cannot correct their own day or another manager's: ask an admin." });
-    await scheduled("S_008", TODAY, "09:00", "17:00");
-    expect(await as("S_002", "rpcCorrectAttendance", give("S_008", "S_005"))).toEqual({ refused: "A manager cannot correct their own day or another manager's: ask an admin." });
+    // Card R5: a manager's own day and another manager's are theirs to give (manager-own-day.test.ts); an admin's and a payroll admin's are not.
+    expect(await as("S_002", "rpcCorrectAttendance", give("S_005", "S_001"))).toEqual({ refused: "A manager cannot correct an admin's day: ask an admin." });
+    expect(await as("S_002", "rpcCorrectAttendance", give("S_005", "S_006"))).toEqual({ refused: "A manager cannot correct an admin's day: ask an admin." });
+    await scheduled("S_009", TODAY, "09:00", "17:00");
+    expect(await as("S_002", "rpcCorrectAttendance", give("S_009", "S_005"))).toEqual({ refused: "A manager cannot correct an admin's day: ask an admin." });
+    await owner.query("delete from ops.attendance where attendance_id = $1", [aid("S_009")]);
     // B with a till that day (a closed one, on a cancelled day)
     await owner.query("insert into ops.attendance (attendance_id, staff_id, date, status) values ($1, 'S_004', $2, 'cancelled')", [aid("S_004"), TODAY]);
     await owner.query("insert into ops.till_sessions (session_id, attendance_id, staff_id, company, date, status, start_time, end_time) values ('VAP-20260912-S_004', $1, 'S_004', 'vape', $2, 'closed', $3, $4)", [aid("S_004"), TODAY, at("06:00"), at("07:00")]);
     expect(await as("S_002", "rpcCorrectAttendance", give("S_005", "S_004"))).toEqual({ refused: "Dara Vance opened a till that day: correct the two days instead." });
     expect(await audits("attendance.give")).toEqual([]);
     // an admin may give a manager's shift to an admin
+    await scheduled("S_008", TODAY, "09:00", "17:00");
     expect(await as("S_001", "rpcCorrectAttendance", give("S_008", "S_009"))).toMatchObject({ taken: { record: { status: "scheduled" } } });
   });
 });

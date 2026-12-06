@@ -236,6 +236,9 @@ day in progress and a scheduled day are not touched.
 
 ## History
 
+- **Dec 6, 2026 (card R5):** the *locked out* badge reads the sign-in's own
+  default, a day (`login_lockout_mins` 1440), not 60 minutes, when Settings
+  holds no value ([ADR-0034](../adr/0034-sign-in-limits-and-known-devices.md#changed-dec-6-the-owner)).
 - **Nov 2026 (card P4-11):** the Staff screen and its five calls, in the
   Operations app only
   ([ADR-0023](../adr/0023-the-operations-app-has-rpcs-and-screens-of-its-own.md)).

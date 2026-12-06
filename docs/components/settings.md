@@ -83,7 +83,7 @@ roles `["admin"]`. The handlers check the role again themselves.
 | `cash_handover_stale_days` | number | 7 | not a whole number from 1 to 365 | the reader turns zero or less into 7 |
 | `session_hours` | number | 24 | not a whole number from 1 to 720 | a zero is read as 24; a month is the longest sign-in |
 | `login_max_fails` | number | 5 | not a whole number from 1 to 100 | zero would be read as 5 |
-| `login_lockout_mins` | number | 60 | not a whole number from 1 to 10080 | zero would be read as 60; a week is the longest lockout |
+| `login_lockout_mins` | number | 1440 (card R5; was 60) | not a whole number from 1 to 10080 | zero would be read as the default; a week is the longest lockout. While the stored value is under 1440 a warning shows above the *Sign-in* group: *Wrong-PIN lockout is N minutes. Phones that have signed in before are never locked out, so a day (1440) is recommended.* Saving 1440 (or a blank) clears it. The real Sheet stores 60 and the import carries it |
 | `notifier_enabled`, `clover_enabled` | boolean | false | anything but true/false | the readers take anything else as off |
 | `whatsapp_target_number` | list | blank | an entry that is not 8 to 15 digits (spaces, `+`, `-`, brackets are removed first), or more than 20 | stored as comma-separated digits; a repeat is kept once |
 | `whatsapp_api_url` | text | blank | not an `https://graph.facebook.com` address | the token is only ever sent there (`isMetaUrl`) |
@@ -132,6 +132,10 @@ letting "default: No" stand for something the app does not do.
   report link.* The nightly copy holds the `config` table as it is, the key
   included, so a restore keeps the links working; no call returns the copy's
   contents (see ADR-0035).
+- **The wrong-PIN lockout is a day unless an admin stores less, and the screen
+  says so** (card R5, [ADR-0034](../adr/0034-sign-in-limits-and-known-devices.md#changed-dec-6-the-owner)):
+  the warning above *Sign-in* shows while the stored `login_lockout_mins` is
+  under 1440, never for a blank.
 - **Only an admin.** Role and identity come from the session; an `actorId` or
   `role` in the input is ignored.
 - **Blank is not zero** ([ADR-0004](../adr/0004-blank-is-not-zero.md)). Blank
@@ -154,7 +158,7 @@ letting "default: No" stand for something the app does not do.
 | The report link | `ops/src/modules/report-link.ts` (card R2) |
 | Registry of keys | `ops/src/lib/config-keys.ts` (not changed by this screen) |
 | The till's address rule | `ops/src/till/address.ts` (`tillBaseUrl`) |
-| UI | `src/Index.html`: `loadSettingsTab`, `renderSettingsTab`, `openSettingSheet`; the `settings` entry of `MORE_ITEMS` (`opsOnly`) |
+| UI | `src/Index.html`: `loadSettingsTab`, `renderSettingsTab`, `openSettingSheet`, `lockoutWarnHTML_` (card R5); the `settings` entry of `MORE_ITEMS` (`opsOnly`) |
 
 ## Tests
 
@@ -163,10 +167,12 @@ letting "default: No" stand for something the app does not do.
 | `ops/test/settings.test.ts` | who may call (admin only, through the real router and the merged contract), the list (every registry setting once, unknown rows, secrets by name only and never a value), each validation rule, blank storing `NULL`, a zero staying zero, the app behaving differently after a save, the audit row (masked numbers, none for no change), refusals writing nothing, two edits at once, no `delete` for the app role |
 | `ops/test/review-r2.test.ts` | card R2: **Make a new report link** for an admin only, for the request's own address; the list, a refused change and the audit rows never holding the secret; `reportLink` before and after; a key never typed |
 | `tests/suites/ui-review-r2.js` | card R2: the warning under *Public report*, the key set / not set, the button for an admin only, the confirm step, the two links shown once with Copy |
-| `tests/suites/ops-ui-build.js` | the entry is `opsOnly` and admin only, hidden in Apps Script and shown in the Operations app, a loader exists, the two calls are named only by the screen's own functions, the screen is escaped, and the built page keeps it |
+| `tests/suites/ops-ui-build.js` | the entry is `opsOnly` and admin only, hidden in Apps Script and shown in the Operations app, a loader exists, the two calls are named only by the screen's own functions, the screen is escaped, and the built page keeps it; card R5: the lockout warning at 60 and 1439, none at 1440, 2880 or blank |
 
 ## History
 
+- **Dec 6, 2026 (card R5, the owner):** the default of `login_lockout_mins` is
+  1440 (a day); the screen warns while the stored value is under 1440.
 - **Dec 2026 (card R2, review A4 with A12):** **Make a new report link**
   (`rpcMakeReportLink`), the report pages' stored secret, `reportLink` in the
   list, `public_report_url` shown and audited with its key hidden

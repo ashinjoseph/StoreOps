@@ -34,6 +34,10 @@
 //     manager's, a payroll admin's or an admin's (checked here from the actor's role and the person's
 //     CURRENT role, read under the staff row lock). A manager is shown no rate, no amount paid and
 //     nothing owed (payHidden), as on the Staff screen.
+//     Card R5 (ADR-0037, "Changed (Dec 6, the owner)": "A manager should be able to fix his shift also"):
+//     a manager may now also correct their OWN day and another manager's; still never an admin's or a
+//     payroll admin's. Pay follows viewerCanSeePay: hidden from a manager on anyone else's day, shown on
+//     their own. A manager's correction of their own day is audited with details beginning "Own day: ".
 //   - a day IN PROGRESS can be corrected: its start (and scheduled times) changed while its till stays
 //     open (status in_progress); given an end (worked) or made "did not work" only when no till of that
 //     person is open that day.
@@ -46,6 +50,7 @@ import * as audit from "../lib/audit";
 import { diffHours, formatDate, parseDate } from "../lib/dates";
 import { attendanceId } from "../lib/ids";
 import { roundMoney } from "../lib/money";
+import { viewerCanSeePay } from "../auth/roles";
 import * as attendance from "./attendance";
 
 /** How far back a day can be corrected. */
@@ -118,14 +123,34 @@ export interface Actor {
 /** Server-side callers that are not a person's request (and the old tests) act as an admin. */
 const SYSTEM: Actor = { staffId: "", role: "admin" };
 
-export const MANAGER_REFUSAL = "A manager cannot correct their own day or another manager's: ask an admin.";
+export const MANAGER_REFUSAL = "A manager cannot correct an admin's day: ask an admin.";
+/** How the audit row's details begin when a manager corrects their own day (card R5). */
+export const OWN_DAY_MARK = "Own day: ";
 
-/** Why this actor may not correct this person's day, or null. An admin may; a manager an employee's only, never their own. */
-export function whoseDayRefusal(actor: Actor, person: { staff_id: string; role: string | null }): string | null {
-  if (actor.role === "admin") return null;
-  if (actor.role === "manager" && person.staff_id !== actor.staffId && (person.role || "").trim() === "employee") return null;
-  return MANAGER_REFUSAL;
+/**
+ * Whether this actor may act on this person's day (or till: till-corrections.ts). Card R5: an admin,
+ * anyone's; a manager, their own, an employee's and another manager's, by the person's CURRENT role;
+ * never an admin's or a payroll admin's (nor a person whose role is unknown).
+ */
+export function actorMayFix(actor: Actor, person: { staff_id: string; role: string | null }): boolean {
+  if (actor.role === "admin") return true;
+  if (actor.role !== "manager") return false;
+  if (actor.staffId !== "" && person.staff_id === actor.staffId) return true;
+  const role = (person.role || "").trim();
+  return role === "employee" || role === "manager";
 }
+
+/** Why this actor may not correct this person's day, or null (actorMayFix). */
+export function whoseDayRefusal(actor: Actor, person: { staff_id: string; role: string | null }): string | null {
+  return actorMayFix(actor, person) ? null : MANAGER_REFUSAL;
+}
+
+/** Pay on this person's day is left out for this actor: everyone's but their own, unless they see everyone's (viewerCanSeePay). */
+export const payHiddenFor = (actor: Actor, staffId: string): boolean => !viewerCanSeePay(actor) && !(actor.staffId !== "" && actor.staffId === staffId);
+
+/** The audit details: `mark` first when a manager acts on their own day or till (card R5), else as they are. */
+export const markOwn = (actor: Actor, staffId: string, mark: string, details: string): string =>
+  actor.role === "manager" && actor.staffId !== "" && actor.staffId === staffId ? mark + details : details;
 
 export interface CorrectionInput {
   staffId?: unknown;
@@ -381,7 +406,7 @@ export async function getDay(db: Db, staffId: unknown, date: unknown, now: Date,
   const day = realDay(date);
   if (!day) throw new Error("date is not a readable date");
   const id = attendanceId(midnightOf(day), person.staff_id);
-  const payHidden = actor.role !== "admin";
+  const payHidden = payHiddenFor(actor, person.staff_id);
 
   const row = await readRow(db, id);
   const sessions = await readSessions(db, id, person.staff_id, day);
@@ -413,7 +438,6 @@ export async function getDay(db: Db, staffId: unknown, date: unknown, now: Date,
 export async function correct(db: Tx, input: CorrectionInput, actorId: string, now: Date, actorRole = "admin"): Promise<CorrectionResult> {
   if (!actorId) throw new Error("actorId required");
   const actor: Actor = { staffId: actorId, role: actorRole };
-  const payHidden = actorRole !== "admin";
 
   // 1. The person, locked first: every correction and payment of this person waits here. Whose day it
   //    is decides whether a manager may (their CURRENT role, read under the lock).
@@ -423,6 +447,7 @@ export async function correct(db: Tx, input: CorrectionInput, actorId: string, n
   if (!person) throw new Error("Staff not found: " + String(staffId));
   const refusal = whoseDayRefusal(actor, person);
   if (refusal) throw new Error(refusal);
+  const payHidden = payHiddenFor(actor, person.staff_id);
 
   // 2. The day: real, today or earlier in Toronto, not too long ago.
   const day = realDay(input.date);
@@ -486,7 +511,7 @@ export async function correct(db: Tx, input: CorrectionInput, actorId: string, n
   // 11. One audit row with the whole record before and after.
   await audit.write(
     db,
-    { actorId, action: "attendance.correct", targetType: "attendance", targetId: id, before: before ? toFull(before) : null, after: toFull(after), details: reason },
+    { actorId, action: "attendance.correct", targetType: "attendance", targetId: id, before: before ? toFull(before) : null, after: toFull(after), details: markOwn(actor, person.staff_id, OWN_DAY_MARK, reason) },
     { now },
   );
 
@@ -544,7 +569,6 @@ function appendNotes(existing: string | null, text: string): string {
 export async function give(db: Tx, input: CorrectionInput, actorId: string, now: Date, actorRole = "admin"): Promise<GiveResult> {
   if (!actorId) throw new Error("actorId required");
   const actor: Actor = { staffId: actorId, role: actorRole };
-  const payHidden = actorRole !== "admin";
   const aId = input.staffId;
   const bId = input.giveTo;
   if (typeof aId !== "string" || aId === "") throw new Error("Staff not found: " + String(aId));
@@ -563,6 +587,9 @@ export async function give(db: Tx, input: CorrectionInput, actorId: string, now:
     const refusal = whoseDayRefusal(actor, p);
     if (refusal) throw new Error(refusal);
   }
+  // Pay is left out per day: a manager sees their own day's, nobody else's (card R5).
+  const hiddenA = payHiddenFor(actor, a.staff_id);
+  const hiddenB = payHiddenFor(actor, b.staff_id);
 
   const day = realDay(input.date);
   if (!day) throw new Error("date is not a readable date");
@@ -585,14 +612,14 @@ export async function give(db: Tx, input: CorrectionInput, actorId: string, now:
     );
   }
   const paidA = await attendance.paidAmount(db, idA);
-  if (paidA > 0) throw new Error(paidRefusal(paidA, payHidden));
+  if (paidA > 0) throw new Error(paidRefusal(paidA, hiddenA));
 
   // B: nothing that day, or only a scheduled or cancelled day; no till; nothing paid.
   const statusB = beforeB ? (beforeB.status || "").trim() || "scheduled" : null;
   if (statusB === "in_progress" || statusB === "worked") throw new Error(b.name + " already " + (statusB === "worked" ? "worked" : "is working") + " that day: correct the two days instead.");
   if ((await readSessions(db, idB, b.staff_id, day)).length > 0) throw new Error(b.name + " opened a till that day: correct the two days instead.");
   const paidB = await attendance.paidAmount(db, idB);
-  if (paidB > 0) throw new Error(paidRefusal(paidB, payHidden));
+  if (paidB > 0) throw new Error(paidRefusal(paidB, hiddenB));
 
   // B's day: A's times; B's own rate (a snapshot over 0 is kept, else the current rate; blank stays blank).
   const status = statusA as string;
@@ -620,20 +647,20 @@ export async function give(db: Tx, input: CorrectionInput, actorId: string, now:
 
   await audit.write(
     db,
-    { actorId, action: "attendance.give", targetType: "attendance", targetId: idA, before: toFull(beforeA), after: { ...toFull(afterA), givenTo: idB }, details: reason },
+    { actorId, action: "attendance.give", targetType: "attendance", targetId: idA, before: toFull(beforeA), after: { ...toFull(afterA), givenTo: idB }, details: markOwn(actor, a.staff_id, OWN_DAY_MARK, reason) },
     { now },
   );
   await audit.write(
     db,
-    { actorId, action: "attendance.take", targetType: "attendance", targetId: idB, before: beforeB ? toFull(beforeB) : null, after: { ...toFull(afterB), takenFrom: idA }, details: reason },
+    { actorId, action: "attendance.take", targetType: "attendance", targetId: idB, before: beforeB ? toFull(beforeB) : null, after: { ...toFull(afterB), takenFrom: idA }, details: markOwn(actor, b.staff_id, OWN_DAY_MARK, reason) },
     { now },
   );
 
   const recA = toRecord(afterA);
   const recB = toRecord(afterB);
-  const result = (before: Row | null, rec: CorrectionRecord): CorrectionResult =>
-    payHidden
+  const result = (before: Row | null, rec: CorrectionRecord, hidden: boolean): CorrectionResult =>
+    hidden
       ? { record: withoutPay(rec), created: before === null, owedBefore: null, owedAfter: null, payHidden: true }
       : { record: rec, created: before === null, owedBefore: before ? dayValue(toRecord(before)) : null, owedAfter: dayValue(rec) };
-  return { given: result(beforeA, recA), taken: result(beforeB, recB), replacedSchedule, ...(payHidden ? { payHidden: true } : {}) };
+  return { given: result(beforeA, recA, hiddenA), taken: result(beforeB, recB, hiddenB), replacedSchedule, ...(hiddenA || hiddenB ? { payHidden: true } : {}) };
 }

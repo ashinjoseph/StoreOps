@@ -2,6 +2,7 @@
 // the way the old rpc* function in WebApp.gs did. Who may call is the contract's `roles`, applied by
 // the router before these run; identity is ctx.session, never an argument (an `actorId` or
 // `createdBy` in the page's input is ignored, as the old RPCs built their own).
+import { requirePayViewer } from "../../auth/roles";
 import { parseDate } from "../../lib/dates";
 import * as rules from "../../modules/commission-rules";
 import type { RuleRecord } from "../../modules/commission-rules";
@@ -31,9 +32,13 @@ function pageRecord(r: RuleRecord) {
   return { ...r, effectiveFrom: null, effectiveTo: null, createdAt: null };
 }
 
-/** Admin, manager or payroll admin: every rule, with its dates as ISO instants (Toronto midnight), as the old list sent them. */
+/**
+ * Admin or payroll admin: every rule, with its dates as ISO instants (Toronto midnight), as the old list sent them.
+ * The rules carry each person's percentage: card R5 refuses a manager (requirePayViewer), though the frozen
+ * contract still lists one; the parity harness declares the difference.
+ */
 export const rpcGetCommissionRules: RpcHandler = async (ctx) => {
-  who(ctx);
+  requirePayViewer(ctx.session);
   return (await rules.getAll(ctx.db)).map((r) => ({
     ruleId: r.ruleId,
     name: r.name,

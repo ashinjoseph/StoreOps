@@ -1805,29 +1805,46 @@ merged app was run in a browser at phone width with no page error.
 Settings, press **Make a new report link** and keep the two links (until
 then the report pages are closed and messages carry no report link).
 
-**Defaults taken, for the owner to confirm or change:**
+**The owner's answers to those defaults (Dec 6), card R5, landed:**
 
-- A manager corrects **employees'** days only, never their own or another
-  manager's; a manager is shown **no pay** on the correction sheets.
-- Correcting a till's money figures stays admin only.
-- The split-shift gap is **30 minutes**.
-- The name's lockout is still 5 wrong tries an hour (Settings:
-  `login_max_fails`, `login_lockout_mins`). Now that known phones are never
-  locked out, setting the lockout to a day (1440 minutes) would cut guessing
-  from an unknown phone from 120 tries a day per person to 5; recommended.
+- A manager can also fix **their own** day, and another manager's (never an
+  admin's or a payroll admin's). Their own pay is shown on their own day;
+  other people's stays hidden. A manager's correction of their own day or
+  till is marked "Own day: " or "Own till: " at the start of the audit row's
+  details.
+- **Till money corrections** are open to a manager too (any till but an
+  admin's or a payroll admin's).
+- **Commissions are hidden from a manager:** the runs, the rules and the
+  paused flag refuse them, the More drawer no longer offers Commissions, and
+  the correction sheets say only that a run covers the day. A person's own
+  bonuses on My Pay stay.
+- **The wrong-PIN lockout for a phone that is not known is a day** (the
+  default is now 1440 minutes; the staging seed stores it). The real Sheet
+  stores 60 and the import carries it, so **at the switch the owner sets it
+  to 1440 in Settings**; a warning on the Settings screen stays until then.
+  Guessing from unknown phones is then 5 tries a day per name: about 11
+  months for the first of five 4-digit PINs, 2.7 years for one chosen
+  person.
+- The split-shift gap stays 30 minutes (explained to the owner; not changed).
+
+R5 after landing: ops tests 96 files, 6,845; parity 1,020 passed (26 case
+exemptions; `PAY_RULE` now also covers the commission calls); root suites
+4,517 assertions in 51 suites under UTC and America/Toronto.
 
 **Left as found, for later:**
 
-- A 4-digit PIN can still be guessed by someone patient with many
-  addresses (about two weeks for the first of five at the default hourly
-  lockout; about eleven months with a daily one; 6 digits would end it).
+- A 4-digit PIN can still be guessed by someone very patient (about eleven
+  months for the first of five with the day-long lockout; 6 digits would
+  end it).
 - `rpcCloseShift`, called directly, still closes another person's till with
   no reason (the page uses `rpcCloseTillFor`).
 - The approved WhatsApp close templates have a fixed **View sales
   dashboard** button that points at the old app; changing it needs the
   template approved again.
-- Commission run totals and per-person commission rules are still shown to a
-  manager (the old app and the contract do the same).
+- On the Sales screen a manager sees **Correct this till** on an admin's
+  till as well; the server refuses it when opened.
+- A manager's own corrections are marked in the audit log; no admin is
+  told at the time.
 - Times of day on Recent shifts and the till cards are the phone's zone;
   only days were fixed.
 - A blank can still read $0.00 in the places R3 listed (Sales card figures,

@@ -2,6 +2,8 @@
 // once, here; each is applied in one place (run.ts or worlds.ts), counted, and printed with every run.
 // The old app (src/*.gs) is not changed by the card, so where the new app now answers differently on
 // purpose, the comparison says exactly how, and checks the new answer against that, never "anything goes".
+import { payViewerRefusal } from "../src/auth/roles";
+import { ERROR_PREFIXED } from "../src/rpc/registry";
 import type { Outcome } from "./old-world";
 
 // ── The report link (A4 with A12; ADR-0035) ────────────────
@@ -26,13 +28,18 @@ export function withReportKey(url: string, secret: string = PARITY_REPORT_SECRET
 // ── Pay is seen by an admin or a payroll admin only (A3) ───
 
 export const PAY_RULE =
-  "pay is seen by an admin or a payroll admin only: for a step called by anyone else (a manager, an employee), the old answer is compared with rateAtAttendance removed from every record of another person, and rpcGetPaymentHistory's old answer cut to the caller's own payments (the new app sends no one else's)";
+  "pay is seen by an admin or a payroll admin only: for a step called by anyone else (a manager, an employee), the old answer is compared with rateAtAttendance removed from every record of another person, and rpcGetPaymentHistory's old answer cut to the caller's own payments (the new app sends no one else's); commissions are pay (card R5): an rpcGetCommissionRuns or rpcGetCommissionRules the old app answered to anyone else (a manager) must be refused by the new app, in the router's words for a role it does not list (FORBIDDEN: requires admin or payroll_admin, got <role>, with the call's own prefix where it has one)";
 
 const PAY_VIEWERS = ["admin", "payroll_admin"];
+/** Card R5: the commission reads the old app answered a manager, refused by the new app. */
+const COMMISSION_READS = ["rpcGetCommissionRuns", "rpcGetCommissionRules"];
 
 /** The old answer as the new app must answer it for this caller, and whether the rule changed anything. */
 export function payView(rpc: string, old: Outcome, caller: { staffId: string; role: string } | null): { outcome: Outcome; applied: boolean } {
   if (caller === null || PAY_VIEWERS.includes(caller.role) || old.kind !== "ok") return { outcome: old, applied: false };
+  if (COMMISSION_READS.includes(rpc)) {
+    return { outcome: { kind: "error", message: (ERROR_PREFIXED.has(rpc) ? `${rpc}: ` : "") + payViewerRefusal(caller.role) }, applied: true };
+  }
   let applied = false;
   let value = old.value;
   if (rpc === "rpcGetPaymentHistory" && Array.isArray(value)) {

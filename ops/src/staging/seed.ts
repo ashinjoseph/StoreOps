@@ -20,7 +20,7 @@
 //        - every person's login code becomes the owner's OPS_STAGING_SEED_PIN, so the import's rule hashes THAT
 //          with OPS_STAGING_PIN_PEPPER: no fixture PIN (1111 ...) reaches the hosted database;
 //        - the settings that would make the app call out or that name a phone number are switched off
-//          (OUTWARD_OVERRIDES);
+//          (OUTWARD_OVERRIDES), and the wrong-PIN lockout is a day (SETTING_OVERRIDES, card R5);
 //        - one audit_log row, the marker: action staging.seeded.
 //
 // THE MARKER is that audit row (MARKER_ACTION, actor SYSTEM, fixed id MARKER_LOG_ID), not a setting: the app
@@ -56,6 +56,14 @@ export const OUTWARD_OVERRIDES: Readonly<Record<string, string>> = {
   notifier_enabled: "false", // the fixture has TRUE: WhatsApp messages on shift open and close
   whatsapp_target_number: "", // the fixture names two (fictional, 555) phone numbers
   whatsapp_api_url: "", // the fixture's Meta Cloud API address, with a phone-number id in it
+};
+
+/**
+ * Settings of the fixture written with these values for another reason than calling out (card R5). Written
+ * whether or not the fixture's config tab has the row.
+ */
+export const SETTING_OVERRIDES: Readonly<Record<string, string>> = {
+  login_lockout_mins: "1440", // the fixture's (the old app's) 60: a day, as the owner chose (ADR-0034); a known phone is never locked out
 };
 
 export type SeedOutcome = "seeded" | "already" | "not-asked";
@@ -181,9 +189,21 @@ export function fictionalTabs(boot: BootedFixture, pin: string, commit: string, 
   const config = tab("config");
   const key = col(config, "key");
   const value = col(config, "value");
+  const set = new Set<string>();
   for (const row of config.rows) {
     const k = String(row[key] ?? "").trim();
     if (Object.hasOwn(OUTWARD_OVERRIDES, k)) row[value] = OUTWARD_OVERRIDES[k] as string;
+    if (Object.hasOwn(SETTING_OVERRIDES, k)) {
+      row[value] = SETTING_OVERRIDES[k] as string;
+      set.add(k);
+    }
+  }
+  for (const [k, v] of Object.entries(SETTING_OVERRIDES)) {
+    if (set.has(k)) continue;
+    const row: unknown[] = config.header.map(() => "");
+    row[key] = k;
+    row[value] = v;
+    config.rows.push(row);
   }
 
   const log = tab("audit_log");

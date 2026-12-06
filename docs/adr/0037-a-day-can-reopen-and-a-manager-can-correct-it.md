@@ -113,3 +113,38 @@ run declares the difference once as `SECOND_OPEN_RULE`, `ops/parity/second-open.
 - **Letting a manager correct their own day or a peer's:** it is their own pay
   or a peer's; the owner's rule for the Staff screen already keeps pay matters
   above the manager.
+
+## Changed (Dec 6, the owner)
+
+The owner answered the defaults decision 5 took (card R5): "A manager should
+be able to fix his shift also." and "Till money correction: give to manager
+also." So, in the Operations app:
+
+- **Whose day.** An admin, anyone's. A manager: an employee's, **their own**
+  and another manager's; never an admin's or a payroll admin's ("A manager
+  cannot correct an admin's day: ask an admin."). The rule is one function,
+  `actorMayFix` in `ops/src/modules/attendance-corrections.ts`, checked on the
+  server from the session and the person's **current** role, for the four
+  calls of decision 5 (both people of "Give this shift to…").
+- **Pay on the sheet** follows the one rule for pay (`viewerCanSeePay`): a
+  manager sees their own day's rate, what was paid and what is owed, and no
+  one else's. The paid-day refusal names the amount only to someone who may
+  see it.
+- **Till money figures.** `rpcGetTillCorrection` and `rpcCorrectTillSession`
+  answer an admin and a manager, by the same rule of whose, by the till's
+  cashier: "A manager cannot correct an admin's till: ask an admin." Nothing
+  else about a correction changes (closed tills only, a reason, 370 days, the
+  close's own arithmetic, the locks, the audit row). Which commission runs cover
+  the day is not shown to a manager, only that one does
+  ([ADR-0011](0011-commissions-are-proposed-then-approved.md) keeps commissions with
+  the people who approve them).
+- **Their own, marked.** A manager's correction of their own day, or entry of
+  their own missed shift, is audited as before with details beginning
+  `Own day: `; of their own till, `Own till: `. An admin finds them on the
+  Audit log screen (it has no text search): filter by the manager as the
+  person who acted and by the action (`attendance.` for days, `till.correct`
+  and `till.enter_missed` for tills), then read the details, which begin with
+  those words.
+
+The last alternative above ("Letting a manager correct their own day or a
+peer's") is what the owner chose; the audit mark is what keeps it visible.

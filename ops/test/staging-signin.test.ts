@@ -111,7 +111,7 @@ describe("the sign-in check against the real Worker", () => {
     expect(r.text).toMatch(/SERVER_ERROR.*no PIN_PEPPER/);
   });
 
-  it("what a wrong pepper costs: one failure per run; the sixth run within the hour finds the name locked, and says so", async () => {
+  it("what a wrong pepper costs: one failure per run; the sixth run within the lockout (a day by default since card R5) finds the name locked, and says so", async () => {
     for (let run = 1; run <= 5; run++) {
       const r = await check(WRONG);
       expect(r.calls, `run ${run}`).toHaveLength(1);
@@ -123,9 +123,9 @@ describe("the sign-in check against the real Worker", () => {
     expect(locked.calls).toHaveLength(1);
     expect(locked.text).toMatch(/locked out by the app's own lockout/);
     expect(await failures()).toBe(5); // a locked attempt is not counted again
-    // Even the right pepper is locked out until the hour has passed; the hour is made to pass here.
+    // Even the right pepper is locked out until the day has passed (card R5: the default lockout is 1440 minutes); the day is made to pass here.
     expect((await check(PEPPER)).text).toMatch(/locked out/);
-    await sql("update ops.login_failures set failed_at = failed_at - interval '61 minutes'");
+    await sql("update ops.login_failures set failed_at = failed_at - interval '1441 minutes'");
     expect((await check(PEPPER)).ok).toBe(true);
     expect(await failures()).toBe(0);
   });

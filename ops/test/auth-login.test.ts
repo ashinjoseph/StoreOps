@@ -148,7 +148,11 @@ const sessionCount = async () => (await db.one<{ n: number }>("select count(*)::
 //   - A login.fail row never holds the typed name: the matched person's id, else "unknown name"; an unknown
 //     name's details carry a 12-character keyed hash; a lock's details say which limit ("name").
 // The switched-off answers change too (decision 4); those tests say so where they are.
-const NAME_LOCKED = (n: number) => `Too many wrong tries for this name. Try again in ${n} minute${n === 1 ? "" : "s"}, or ask a manager to let you sign in.`;
+//   - Card R5: an hour or more left is said in hours ("about 24 hours"), rounded up.
+const NAME_LOCKED = (n: number) =>
+  `Too many wrong tries for this name. Try again in ${n < 60 ? `${n} minute${n === 1 ? "" : "s"}` : `about ${Math.ceil(n / 60)} hour${Math.ceil(n / 60) === 1 ? "" : "s"}`}, or ask a manager to let you sign in.`;
+/** Card R5: the default lockout is now a day; the real Sheet stores 60, as the old app's default was. These tests pin the old arithmetic at 60. */
+const SHEET_60: Array<[string, string]> = [["login_lockout_mins", "60"]];
 function r1Result(old: Record<string, unknown>): Record<string, unknown> {
   const m = typeof old["error"] === "string" ? /^Too many failed attempts\. Try again in (\d+) minutes\.$/.exec(old["error"]) : null;
   return m ? { ...old, error: NAME_LOCKED(Number(m[1])) } : old;
@@ -296,7 +300,7 @@ describe("failures", () => {
 
 describe("lockout (Auth.gs:192-227), same arithmetic, counted in ops.login_failures", () => {
   it("5 failures lock the name: even the right PIN is refused with the minutes remaining; then it opens again", async () => {
-    const w = await world();
+    const w = await world(SHEET_60);
     for (let i = 0; i < 5; i++) await same(w, "Asha Example", "0000", i); // minutes 0..4
     expect(await failureCount("asha example")).toBe(5);
     // First failure was at minute 0, so at minute 10 there are 60 - 10 = 50 minutes left.
@@ -318,7 +322,7 @@ describe("lockout (Auth.gs:192-227), same arithmetic, counted in ops.login_failu
   });
 
   it("one failure short of the limit is not locked, and a success clears the count", async () => {
-    const w = await world();
+    const w = await world(SHEET_60);
     for (let i = 0; i < 4; i++) await same(w, "Ben Sample", "0000", i);
     expect((await same(w, "Ben Sample", "1357", 5))["success"]).toBe(true);
     expect(await failureCount("ben sample")).toBe(0);
@@ -327,7 +331,7 @@ describe("lockout (Auth.gs:192-227), same arithmetic, counted in ops.login_failu
   });
 
   it("is per name key: another person is unaffected; the typed case shares one key", async () => {
-    const w = await world();
+    const w = await world(SHEET_60);
     for (let i = 0; i < 5; i++) await same(w, i % 2 ? "ASHA EXAMPLE" : "Asha Example", "0000", i);
     expect(await failureCount("asha example")).toBe(5);
     expect((await same(w, "Asha Example", "4821", 6))["error"]).toBe(NAME_LOCKED(54));
@@ -335,7 +339,7 @@ describe("lockout (Auth.gs:192-227), same arithmetic, counted in ops.login_failu
   });
 
   it("unknown names lock too (the key is the typed name)", async () => {
-    const w = await world();
+    const w = await world(SHEET_60);
     for (let i = 0; i < 5; i++) await same(w, "Nobody Atall", "1234", i);
     expect((await same(w, "  nobody atall ", "1234", 6))["error"]).toBe(NAME_LOCKED(54));
   });
@@ -343,7 +347,7 @@ describe("lockout (Auth.gs:192-227), same arithmetic, counted in ops.login_failu
   // Card R1 (decision 4) changes this on purpose: the old app never counted an inactive person's attempts, so
   // five wrong PINs left them "inactive" while any other name was locked, which told who had left.
   it("an inactive person's wrong PINs count like anyone's: five lock the name, and the lock is said first", async () => {
-    const w = await world();
+    const w = await world(SHEET_60);
     for (let i = 0; i < 5; i++) {
       const { old, neu } = await w.both("Cara Gone", "0000", i);
       expect(old.result).toEqual({ success: false, error: "Account is inactive" });
@@ -356,7 +360,7 @@ describe("lockout (Auth.gs:192-227), same arithmetic, counted in ops.login_failu
   });
 
   it("a failure after the window has passed starts a new count (the old window is fixed from the first failure)", async () => {
-    const w = await world();
+    const w = await world(SHEET_60);
     await same(w, "Ben Sample", "0000", 0);
     await same(w, "Ben Sample", "0000", 1);
     for (let i = 0; i < 4; i++) await same(w, "Ben Sample", "0000", 70 + i); // window restarted at minute 70
@@ -364,7 +368,7 @@ describe("lockout (Auth.gs:192-227), same arithmetic, counted in ops.login_failu
     expect((await same(w, "Ben Sample", "1357", 75))["success"]).toBe(true);
   });
 
-  it("login_max_fails and login_lockout_mins come from the config table; blank and 0 give 5 and 60", async () => {
+  it("login_max_fails and login_lockout_mins come from the config table; blank and 0 give 5 and (card R5) 1440, where the old app gave 60", async () => {
     const w = await world([["login_max_fails", "2"], ["login_lockout_mins", "10"]]);
     await same(w, "Ben Sample", "0000", 0);
     await same(w, "Ben Sample", "0000", 1);
@@ -378,7 +382,11 @@ describe("lockout (Auth.gs:192-227), same arithmetic, counted in ops.login_failu
     for (let i = 0; i < 4; i++) await same(blank, "Ben Sample", "0000", i);
     expect((await same(blank, "Ben Sample", "1357", 4))["success"]).toBe(true); // 4 < the default 5
     for (let i = 0; i < 5; i++) await same(blank, "Ben Sample", "0000", 10 + i);
-    expect((await same(blank, "Ben Sample", "1357", 20))["error"]).toBe(NAME_LOCKED(50)); // default 60, first fail at 10
+    // First fail at 10, so at 20: the old app's default 60 leaves 50 minutes; the new default 1440 leaves 1430 (about 24 hours).
+    const locked = await blank.both("Ben Sample", "1357", 20);
+    expect(locked.old.result["error"]).toBe("Too many failed attempts. Try again in 50 minutes.");
+    expect(locked.neu.result["error"]).toBe(NAME_LOCKED(1430));
+    expect(NAME_LOCKED(1430)).toBe("Too many wrong tries for this name. Try again in about 24 hours, or ask a manager to let you sign in.");
   });
 });
 

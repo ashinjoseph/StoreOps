@@ -172,3 +172,37 @@ name must be guessed too); that belongs with two-step sign-in, later.
   weapon as a lock; a delay per request ties up Worker time.
 - **A cookie instead of localStorage:** the Worker sets no cookies today;
   a cookie would go with every request, for nothing.
+
+## Changed (Dec 6, the owner)
+
+The owner chose the longer name window this record left open (card R5: "yes
+as recommended"). A phone that has signed in before is never stopped by the
+name's lock, so the lock only holds back phones that are not known, and it
+now lasts **a day**: the default of `login_lockout_mins` is **1440** (it was
+60, the old app's), `login_max_fails` stays 5. A value stored in Settings
+still wins; the real Sheet stores 60 and the import carries it, so the
+Settings screen warns while the stored value is under 1440 ("Wrong-PIN lockout
+is N minutes. …"), and the cutover guides say to set 1440 after the import.
+The staging seed stores 1440.
+
+- The lock's words say hours from an hour left ("Try again in about 23 hours,
+  or ask a manager to let you sign in."), whole hours rounded up; minutes
+  under an hour, as before.
+- Housekeeping removed failed-name rows older than 24 hours; it now keeps them
+  for the lock's whole length when Settings makes it longer than a day
+  (removing the first row would have ended the lock early). At exactly 1440
+  minutes nothing changes: the lock ends at 1440, not before.
+- The Staff screen's "locked out" reads the same default.
+
+The guessing numbers, recomputed (4-digit PINs, 5 people, 5 guesses per name
+per day; the address and overall limits no longer bind):
+
+| Attacker | Guesses against one chosen person | Across the store | Expected time to a PIN broken |
+|---|---|---|---|
+| One address | 5 a day | 25 a day (5 names × 5) | one chosen person ~1,000 days (2.7 years); the first of five ~330 days (11 months) |
+| Many addresses | 5 a day: the name's lock does not care where from | 25 a day | the same: ~2.7 years, ~11 months |
+| Before this change (an hour) | 120 a day | 480 a day from one address, 600 from many | ~6 weeks; ~17 days (one address), ~14 days (many) |
+
+What an outsider can still do changes in one way: five refusals now hold a
+person's **new** phones out for a day, not an hour. Their known phones carry
+on, and a manager's "Let them sign in" lets one new phone in.

@@ -30,13 +30,21 @@
 // updated in place (it keeps its id and seq), or created when the session never had one. The answer
 // says what has gone stale (the day's reconcile, the commission runs over the day, the next cstore
 // close when the pot's count changed) so the page can tell the admin.
+//
+// Card R5 (ADR-0037, "Changed (Dec 6, the owner)": "Till money correction: give to manager also"): an
+// admin or a manager. Whose till, by its cashier's CURRENT role (read under the cashier's staff row
+// lock): an admin, anyone's; a manager, their own, an employee's or another manager's, never an admin's
+// or a payroll admin's (actorMayFix, the rule of a day's correction). A manager's correction of their own
+// till is audited with details beginning "Own till: ". A manager is never shown which commission runs
+// cover the day (their weeks, what became of them): only that one does (commissionsFor).
+import { viewerCanSeePay } from "../auth/roles";
 import type { Db } from "../db/client";
 import { lockRow, type Tx } from "../db/tx";
 import * as audit from "../lib/audit";
 import type { Config } from "../lib/config";
 import { formatDate, TZ } from "../lib/dates";
 import { roundMoney } from "../lib/money";
-import { capNotes, REASON_MAX, REASON_MIN } from "./attendance-corrections";
+import { actorMayFix, type Actor, capNotes, markOwn, REASON_MAX, REASON_MIN } from "./attendance-corrections";
 import * as sales from "./sales";
 import * as tillSessions from "./till-sessions";
 
@@ -331,6 +339,28 @@ function daysBetween(a: string, b: string): number {
   return Math.round((ms(b) - ms(a)) / 86_400_000);
 }
 
+export const MANAGER_TILL_REFUSAL = "A manager cannot correct an admin's till: ask an admin.";
+/** How the audit row's details begin when a manager corrects their own till (card R5). */
+export const OWN_TILL_MARK = "Own till: ";
+/** Server-side callers that are not a person's request (and the older tests) act as an admin. */
+const SYSTEM: Actor = { staffId: "", role: "admin" };
+
+/** Why this actor may not correct the till of this cashier, or null (actorMayFix; an unknown cashier is refused to a manager). */
+async function whoseTillRefusal(db: Db, actor: Actor, cashierId: string): Promise<string | null> {
+  if (actor.role === "admin") return null;
+  const person = await db.maybeOne<{ staff_id: string; role: string | null }>("select staff_id, role from ops.staff where staff_id = $1", [cashierId]);
+  return person && actorMayFix(actor, person) ? null : MANAGER_TILL_REFUSAL;
+}
+
+/**
+ * The commission runs over a day as this viewer may see them (card R5): everything for an admin or a payroll
+ * admin (viewerCanSeePay); for anyone else no run, no week and no state, only whether a run covers the day.
+ */
+export function commissionsFor<T extends { commissionRunsTouched: RunTouched[] }>(view: T, canSee: boolean): T & { commissionsHidden?: true; commissionRunCovers?: boolean } {
+  if (canSee) return view;
+  return { ...view, commissionRunsTouched: [], commissionsHidden: true, commissionRunCovers: view.commissionRunsTouched.length > 0 };
+}
+
 const OPEN_REFUSAL = "This till is still open: close it instead.";
 const AGE_REFUSAL = `Cannot correct a till from more than ${MAX_DAYS_BACK} days ago.`;
 const handedRefusal = (amount: number): string => "Cannot correct: $" + amount.toFixed(2) + " from this till has already been handed over. Void the handover first.";
@@ -445,14 +475,16 @@ export const SHAPE_WORDS: Record<CardShape, string> = { split: "credit and debit
 // ── The two calls ──────────────────────────────────────────
 
 /** What the correction sheet shows before anything is changed. (rpcGetTillCorrection) */
-export async function getCorrection(db: Db, sessionId: unknown, config: Config, now: Date): Promise<TillCorrectionView> {
+export async function getCorrection(db: Db, sessionId: unknown, config: Config, now: Date, actor: Actor = SYSTEM): Promise<TillCorrectionView> {
   const s = typeof sessionId === "string" && sessionId !== "" ? await readSession(db, sessionId) : null;
   if (!s) throw new Error("Session not found: " + String(sessionId));
+  const refusal = await whoseTillRefusal(db, actor, s.staff_id);
+  if (refusal) throw new Error(refusal);
   const row = await readSales(db, s.session_id, false);
   const dateShape = shapeForDate(config, s.company, s.date);
   const lottoOn = s.company === tillSessions.LOTTO_COMPANY;
   const blockedBy = blockedReason(s, now);
-  return {
+  return commissionsFor({
     session: sessionView(s, await staffName(db, s.staff_id)),
     sales: salesView(row),
     cardShape: rowShape(row) || dateShape,
@@ -463,14 +495,16 @@ export async function getCorrection(db: Db, sessionId: unknown, config: Config, 
     lotto: lottoOn ? { expected: tillSessions.getLottoExpected(config), previousCount: await previousReserveCount(db, s.session_id) } : null,
     canCorrect: blockedBy === null,
     blockedBy,
-  };
+  }, viewerCanSeePay(actor));
 }
 
 /** Set a closed till's figures to what was really counted and sold, and everything the close derives from them. (rpcCorrectTillSession) */
-export async function correct(db: Tx, input: TillCorrectionInput, actorId: string, config: Config, now: Date): Promise<TillCorrectionResult> {
+export async function correct(db: Tx, input: TillCorrectionInput, actorId: string, config: Config, now: Date, actorRole = "admin"): Promise<TillCorrectionResult> {
   if (!actorId) throw new Error("actorId required");
+  const actor: Actor = { staffId: actorId, role: actorRole };
 
-  // 1. The session, locked first, then its sales row, then the cashier (whom handovers lock).
+  // 1. The session, locked first, then its sales row, then the cashier (whom handovers lock). Whose till
+  //    it is decides whether a manager may (the cashier's CURRENT role, read under that lock).
   const id = input.sessionId;
   const exists = typeof id === "string" && id !== "" && (await lockRow(db, "till_sessions", id));
   const before = exists ? await readSession(db, id as string) : null;
@@ -478,6 +512,8 @@ export async function correct(db: Tx, input: TillCorrectionInput, actorId: strin
   if (!isClosed(before.status)) throw new Error(OPEN_REFUSAL);
   const salesBefore = await readSales(db, before.session_id, true);
   await lockRow(db, "staff", before.staff_id);
+  const refusal = await whoseTillRefusal(db, actor, before.staff_id);
+  if (refusal) throw new Error(refusal);
 
   // 2. Why.
   const reason = checkReason(input.reason);
@@ -627,8 +663,9 @@ export async function correct(db: Tx, input: TillCorrectionInput, actorId: strin
   };
 
   // 12. Nothing differs: nothing is written.
+  const canSee = viewerCanSeePay(actor);
   if (changed.length === 0) {
-    return {
+    return commissionsFor({
       session: sessionView(before, name),
       sales: salesView(salesBefore),
       changed,
@@ -639,7 +676,7 @@ export async function correct(db: Tx, input: TillCorrectionInput, actorId: strin
       staleReconcile: false,
       commissionRunsTouched: [],
       nextLottoSession: null,
-    };
+    }, canSee);
   }
 
   // 8, 10 and 11. Write the session and the sales row in place (or the row a close would have written).
@@ -702,13 +739,13 @@ export async function correct(db: Tx, input: TillCorrectionInput, actorId: strin
       targetId: before.session_id,
       before: { session: whole(before), sales: whole(salesBefore) },
       after: { session: whole(sessionNow), sales: whole(salesNow) },
-      details: reason,
+      details: markOwn(actor, before.staff_id, OWN_TILL_MARK, reason),
     },
     { now },
   );
 
   const lottoChanged = changed.some((c) => c.field === "lottoReserveCounted");
-  return {
+  return commissionsFor({
     session: sessionView(sessionNow, name),
     sales: salesView(salesNow),
     changed,
@@ -719,5 +756,5 @@ export async function correct(db: Tx, input: TillCorrectionInput, actorId: strin
     staleReconcile: reconciled,
     commissionRunsTouched: salesChanged ? await runsCovering(db, before.date) : [],
     nextLottoSession: lottoChanged ? await nextReserveSession(db, before.session_id) : null,
-  };
+  }, canSee);
 }

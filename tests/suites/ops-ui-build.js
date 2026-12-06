@@ -169,6 +169,79 @@ const warmOf = js => js.split('\n').map(warmOfLine).filter(Boolean);
     t.ok('a secret is "Kept by Cloudflare · set" or "· not set"', h.indexOf('Kept by Cloudflare · set') !== -1 && h.indexOf('Kept by Cloudflare · not set') !== -1);
   }
 
+  // Card R5: commissions are hidden from a manager in the Operations app. The drawer does not offer the
+  // screen to one there, the warm-up after sign-in does not ask for its runs, and nothing else a manager can
+  // reach names the three calls the server now refuses them. Inside Apps Script the drawer is as before.
+  t.section('Card R5: commissions hidden from a manager (Operations app only)');
+  for (const [label, js] of H.uiScripts()) {
+    const lifted = /const ALL_ROLES = [^\n]*\n  const MORE_ITEMS = \[[\s\S]*?\n  \];/.exec(js)[0];
+    const items = new Function(lifted + '; return MORE_ITEMS;')();
+    const pick = new Function(H.fnSource(js, 'moreItemsFor_') + '; return moreItemsFor_;')();
+    // The function as it was before card R5, frozen here.
+    const frozen = function (list, role, opsApp) { return list.filter(function (it) { return it.roles.indexOf(role) >= 0 && (!it.opsOnly || opsApp); }); };
+    const ROLES = ['admin', 'manager', 'payroll_admin', 'employee'];
+    const tabs = (f, role, ops) => f(items, role, ops).map(i => i.tab).join(',');
+    t.eq(label + ': in the Operations app, Commissions for an admin and a payroll admin, not a manager or an employee',
+      ROLES.map(r => pick(items, r, true).some(i => i.tab === 'commissions')), [true, false, true, false]);
+    t.ok(label + ': inside Apps Script the drawer is the frozen one for every role (a manager keeps Commissions)',
+      ROLES.every(r => tabs(pick, r, false) === tabs(frozen, r, false)) && pick(items, 'manager', false).some(i => i.tab === 'commissions'));
+    t.ok(label + ': in the Operations app every other entry is offered as before', ROLES.every(r => tabs(pick, r, true) === tabs(frozen, r, true).split(',').filter(x => !(x === 'commissions' && r === 'manager')).join(',')));
+    t.eq(label + ': only the Commissions entry says otherwise for the Operations app', items.filter(i => i.opsRoles).map(i => [i.tab, i.opsRoles]), [['commissions', ['admin', 'payroll_admin']]]);
+
+    // The warm-up after sign-in, run with each role in both apps: which reads it asks for.
+    const warm = async (role, ops) => {
+      const asked = [];
+      const run = new Function('state', 'window', 'cachedCall', 'seedSalesFilters_', 'mondayOf', 'todayMidnight', 'isoDate', 'TTL_SEMI', 'TTL_REF', 'TTL_LIVE',
+        H.fnSource(js, 'isOpsApp_') + '\n' + 'return (async ' + H.fnSource(js, 'prefetchTabs') + ')();');
+      await run({ me: { role }, token: 'tok', weekStart: new Date(2026, 8, 7) }, ops ? { STOREOPS_APP: 'ops' } : {}, (m) => { asked.push(m); return Promise.resolve(null); },
+        () => ({}), d => d, () => new Date(2026, 8, 7), () => '2026-09-07', 1, 2, 3);
+      return asked;
+    };
+    const COMMISSION_CALLS = ['rpcGetCommissionRuns', 'rpcGetCommissionRules', 'rpcGetCommissionRunPaused'];
+    const mgrOps = await warm('manager', true);
+    const mgrScript = await warm('manager', false);
+    t.ok(label + ': the warm-up asks a manager in the Operations app for no commission read, and for everything else as before',
+      mgrOps.length > 3 && COMMISSION_CALLS.every(c => mgrOps.indexOf(c) === -1) && mgrOps.join() === mgrScript.filter(m => m !== 'rpcGetCommissionRuns').join());
+    t.ok(label + ': inside Apps Script it still warms a manager\'s commission runs', mgrScript.indexOf('rpcGetCommissionRuns') !== -1);
+    t.ok(label + ': an admin and a payroll admin are warmed as before, in both apps', ['admin', 'payroll_admin'].every(r => true) &&
+      (await warm('admin', true)).join() === (await warm('admin', false)).join() && (await warm('payroll_admin', true)).join() === (await warm('payroll_admin', false)).join());
+    // Nothing else a manager reaches names the three calls.
+    const code = s => s.split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n'); // comment lines are not calls
+    const owners = code(['prefetchTabs', 'loadCommissionsTab', 'commissionRunPaused_', 'loadRulesTab'].map(n => H.fnSource(js, n)).join('\n'));
+    t.ok(label + ': the three commission reads are named only by the warm-up, the Commissions screen and the Rules screen',
+      COMMISSION_CALLS.every(c => code(js).split(c).length - 1 === owners.split(c).length - 1 && owners.indexOf(c) !== -1));
+  }
+
+  // Card R5: the wrong-PIN lockout on the Settings screen. Phones that have signed in before are never locked
+  // out, so a day is recommended; the real Sheet's 60 arrives with the import, so the screen says so.
+  t.section('Card R5: the Settings screen warns while the wrong-PIN lockout is under a day');
+  for (const [label, js] of H.uiScripts()) {
+    const view = { innerHTML: '', querySelectorAll: () => [] };
+    const render = new Function('$', 'haptic', 'openSettingSheet', 'state',
+      'let backupNote_ = null;\n' + ['esc', 'moreBack', 'settingShown_', 'backupLineHTML_', 'lockoutWarnHTML_', 'renderSettingsTab'].map(n => H.fnSource(js, n)).join('\n') + '; return renderSettingsTab;')(() => view, () => {}, () => {}, { me: { role: 'admin' } });
+    const signIn = (value) => ({
+      settings: [
+        { key: 'session_hours', value: null, default: '24', blankReads: '24', read: 'number', description: 'Login session lifetime (hours)', isDefault: true, group: 'Sign-in' },
+        { key: 'login_max_fails', value: null, default: '5', blankReads: '5', read: 'number', description: 'Failed login attempts before lockout', isDefault: true, group: 'Sign-in' },
+        { key: 'login_lockout_mins', value, default: '1440', blankReads: '1440', read: 'number', description: 'Minutes locked out after too many fails', isDefault: value === null, group: 'Sign-in' },
+      ],
+      other: [], secrets: [],
+    });
+    const WARN = 'Wrong-PIN lockout is 60 minutes. Phones that have signed in before are never locked out, so a day (1440) is recommended.';
+    render(signIn('60'));
+    const h60 = view.innerHTML;
+    t.ok(label + ': a stored 60 shows the warning, in those words, under the Sign-in heading', h60.indexOf('⚠️ ' + WARN) !== -1 && h60.indexOf('Sign-in') < h60.indexOf(WARN) && h60.indexOf('id="lockoutWarn"') !== -1);
+    render(signIn('1439'));
+    t.ok(label + ': 1439 still warns, with its own number', view.innerHTML.indexOf('Wrong-PIN lockout is 1439 minutes.') !== -1);
+    render(signIn('1440'));
+    t.ok(label + ': saving 1440 clears it', view.innerHTML.indexOf('lockoutWarn') === -1);
+    render(signIn('2880'));
+    t.ok(label + ': more than a day: no warning', view.innerHTML.indexOf('lockoutWarn') === -1);
+    render(signIn(null));
+    t.ok(label + ': blank (the default, 1440): no warning, and "default: 1440" shown', view.innerHTML.indexOf('lockoutWarn') === -1 && view.innerHTML.indexOf('default: 1440') !== -1);
+    t.ok(label + ': no var in it, no scriptlet opener', !/\bvar\b/.test(H.fnSource(js, 'lockoutWarnHTML_')) && H.fnSource(js, 'lockoutWarnHTML_').indexOf('<' + '?') === -1);
+  }
+
   t.section('Deterministic');
   t.ok('building twice gives the same bytes', buildUi({ write: false }) === buildUi({ write: false }));
 

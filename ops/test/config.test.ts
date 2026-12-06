@@ -57,6 +57,10 @@ const NAMING_RULE = /(_token|_key|_secret)$|password/;
 const DYNAMIC_DEFAULT: Readonly<Record<string, string>> = {
   timezone: "Setup.gs calls Session.getScriptTimeZone(); the manifest (src/appsscript.json) sets America/Toronto",
 };
+/** Registry defaults the Operations app changed on purpose, with the old default and the reason. */
+const CHANGED_DEFAULT: Readonly<Record<string, { old: string; now: string; why: string }>> = {
+  login_lockout_mins: { old: "60", now: "1440", why: "card R5 (ADR-0034): a day; a phone that has signed in before is never locked out" },
+};
 
 const k = (s: string) => s as ConfigKey;
 const row = (key: string, value: string | null) => ({ key, value });
@@ -79,6 +83,12 @@ describe("registry honesty against src/Setup.gs", () => {
       }
       expect(defaults.has(key), `${key} is not in Setup.gs`).toBe(true);
       if (key in DYNAMIC_DEFAULT) continue;
+      const changed = CHANGED_DEFAULT[key];
+      if (changed) {
+        // The old app's default is still the old one, and the registry's is the new one.
+        expect([defaults.get(key), spec.default], `default of ${key}`).toEqual([changed.old, changed.now]);
+        continue;
+      }
       expect(spec.default, `default of ${key}`).toBe(defaults.get(key));
     }
   });
@@ -172,7 +182,7 @@ describe("typed readers mirror the old call-site expressions", () => {
   it("number() equals Number(configValue_(k, D)) || D", () => {
     const keys: Array<[ConfigKey, number]> = [
       [k("session_hours"), 24],
-      [k("login_lockout_mins"), 60],
+      [k("login_lockout_mins"), 1440], // card R5: the old app's D was 60 (CHANGED_DEFAULT); the same rule with the new D
       [k("login_max_fails"), 5],
       [k("card_variance_threshold"), 1],
       [k("variance_ok_threshold"), 1],

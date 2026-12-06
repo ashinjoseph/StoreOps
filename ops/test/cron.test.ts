@@ -348,15 +348,15 @@ describe("the pause setting", () => {
     expect(await put("")).toMatchObject({ value: null, isDefault: true, changed: true });
   });
 
-  it("the Commissions screen's one small read (rpcGetCommissionRunPaused) answers the setting to the three roles that open the screen, and to no one else", async () => {
+  it("the Commissions screen's one small read (rpcGetCommissionRunPaused) answers the setting to an admin and a payroll admin (card R5: commissions are hidden from a manager), and to no one else", async () => {
     const contract = parseRpcContract(
       mergeOpsContract(JSON.parse(readFileSync(new URL("../contracts/rpc.json", import.meta.url), "utf8")), JSON.parse(readFileSync(new URL("../contracts/rpc-ops.json", import.meta.url), "utf8"))),
     );
-    expect(contract.get("rpcGetCommissionRunPaused")).toMatchObject({ roles: ["admin", "manager", "payroll_admin"], needs_session: true, params: ["token"] });
+    expect(contract.get("rpcGetCommissionRunPaused")).toMatchObject({ roles: ["admin", "payroll_admin"], needs_session: true, params: ["token"] });
     expect(await asHandler(rpcGetCommissionRunPaused, [])).toEqual({ paused: false });
     await setPaused("true");
-    for (const role of ["admin", "manager", "payroll_admin"]) expect(await asHandler(rpcGetCommissionRunPaused, [], MONDAY_9, { ...ADMIN_SESSION, role })).toEqual({ paused: true });
-    await expect(asHandler(rpcGetCommissionRunPaused, [], MONDAY_9, { ...ADMIN_SESSION, role: "employee" })).rejects.toThrow("FORBIDDEN: requires admin or manager or payroll_admin, got employee");
+    for (const role of ["admin", "payroll_admin"]) expect(await asHandler(rpcGetCommissionRunPaused, [], MONDAY_9, { ...ADMIN_SESSION, role })).toEqual({ paused: true });
+    for (const role of ["manager", "employee"]) await expect(asHandler(rpcGetCommissionRunPaused, [], MONDAY_9, { ...ADMIN_SESSION, role })).rejects.toThrow(`FORBIDDEN: requires admin or payroll_admin, got ${role}`);
     await expect(asHandler(rpcGetCommissionRunPaused, [], MONDAY_9, null)).rejects.toThrow("NOT_LOGGED_IN");
     await setPaused("false");
     expect(await asHandler(rpcGetCommissionRunPaused, [])).toEqual({ paused: false });

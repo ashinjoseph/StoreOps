@@ -277,8 +277,8 @@ describe("rpcGetStaffAdmin", () => {
     );
     // Cleo has five failed sign-ins in the last hour: locked out.
     for (let i = 0; i < 5; i++) await owner.query("insert into ops.login_failures (name_key, failed_at) values ('cleo marsh', $1)", [new Date(NOW.getTime() - (10 - i) * 60_000)]);
-    // Eli had five, long ago: not locked out any more.
-    for (let i = 0; i < 5; i++) await owner.query("insert into ops.login_failures (name_key, failed_at) values ('eli stone', $1)", [new Date(NOW.getTime() - 3 * 3600_000)]);
+    // Eli had five, long ago (25 hours: past the default day-long lock of card R5): not locked out any more.
+    for (let i = 0; i < 5; i++) await owner.query("insert into ops.login_failures (name_key, failed_at) values ('eli stone', $1)", [new Date(NOW.getTime() - 25 * 3600_000)]);
     await owner.query("insert into ops.config (key, value) values ('cash_manager_staff_id', 'S_002')");
   }
 

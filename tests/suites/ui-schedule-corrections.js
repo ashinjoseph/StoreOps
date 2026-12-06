@@ -19,7 +19,11 @@
 //     progress reads "still open: needs an end time"; a day in progress with
 //     a till open can change only its start; a manager sees no pay;
 //   - the correction sheet sends Toronto instants and shows the server's
-//     "owed for the day: before → after".
+//     "owed for the day: before → after";
+//   - card R5: a manager is also offered the controls on their OWN row and on
+//     another manager's (never an admin's or a payroll admin's); their own
+//     day's sheet shows their pay; "Give this shift to…" offers them and the
+//     managers too; inside Apps Script the screen is still the frozen one.
 // ============================================================
 process.env.TZ = 'Pacific/Auckland';
 const vm = require('vm');
@@ -32,7 +36,7 @@ const FROZEN = fs.readFileSync(path.join(__dirname, '_lib', 'schedule-sales-befo
 
 t.ok('this process is not in Toronto (so a browser-zone instant would be caught)', new Date(2026, 0, 15).getTimezoneOffset() !== 300 && new Date(2026, 6, 15).getTimezoneOffset() !== 240);
 
-const NEEDED = ['esc', 'money', 'isOpsApp_', 'scheduleCellOffers_', 'torontoWall_', 'torontoToday_', 'torontoInstant_',
+const NEEDED = ['esc', 'money', 'isOpsApp_', 'scheduleCellOffers_', 'managerMayFix_', 'torontoWall_', 'torontoToday_', 'torontoInstant_',
   'torontoLocalValue_', 'instantFromLocal_', 'correctionPrefill_', 'owedText_', 'dayCorrectionHTML_', 'correctionHoursText_',
   'openDayCorrection_', 'editScheduleCell', 'scheduleTarget_', 'scheduleRoles_', 'scheduleStillOpen_', 'openStartedStill_',
   'giveShiftPeople_', 'openGiveShift_', 'renderScheduleTab', 'loadScheduleTab', 'mondayOf', 'isoDate', 'addDays', 'todayMidnight', 'dayDate_'];
@@ -297,8 +301,11 @@ H.uiScripts().forEach(([label, js]) => {
     const row = (role, ops, target) => CELLS.map(([d, st]) => name(offers(role, ops, st, d, today, target)));
     t.eq('an admin, on anyone\'s cell (their own and a manager\'s included): correct, add, started-still on today, give', Object.keys(TARGETS).map(k => row('admin', true, TARGETS[k])), Object.keys(TARGETS).map(() => WANT));
     t.eq('a manager on an employee\'s cell: the same as an admin', row('manager', true, TARGETS.employee), WANT);
-    t.eq('a manager on their own row, a manager\'s, an admin\'s, a payroll admin\'s, or a person whose role is unknown: nothing',
-      ['own', 'manager', 'admin', 'payroll', 'unknown', 'none'].map(k => row('manager', true, TARGETS[k]).join(',')), ['own', 'manager', 'admin', 'payroll', 'unknown', 'none'].map(() => CELLS.map(() => '-').join(',')));
+    // Card R5: their own row and another manager's too.
+    t.eq('a manager on their own row and on another manager\'s: the same as an admin (card R5)', [row('manager', true, TARGETS.own), row('manager', true, TARGETS.manager)], [WANT, WANT]);
+    t.eq('a manager on an admin\'s, a payroll admin\'s, or a person whose role is unknown: nothing',
+      ['admin', 'payroll', 'unknown', 'none'].map(k => row('manager', true, TARGETS[k]).join(',')), ['admin', 'payroll', 'unknown', 'none'].map(() => CELLS.map(() => '-').join(',')));
+    t.ok('their own row is theirs whatever role the list says for it (it is the session that is a manager)', row('manager', true, { self: true, role: null }).join(',') === WANT.join(','));
     t.ok('an employee and a payroll admin: nothing, on any cell; inside Apps Script nobody is offered anything',
       ['employee', 'payroll_admin'].every(r => Object.keys(TARGETS).every(k => row(r, true, TARGETS[k]).every(x => x === '-'))) &&
       ['admin', 'manager', 'employee', 'payroll_admin'].every(r => Object.keys(TARGETS).every(k => row(r, false, TARGETS[k]).every(x => x === '-'))));
@@ -362,16 +369,17 @@ H.uiScripts().forEach(([label, js]) => {
     t.ok('Operations app: an employee\'s and a payroll admin\'s grid is the frozen one', ['employee', 'payroll_admin'].every(role => grid({ role, ops: true, roles }) === grid({ role, ops: true, roles, frozen: true })));
     t.ok('Operations app: names are escaped on the grid', adminGrid.indexOf('<img') === -1);
 
-    // A manager's sheet: an admin's on an employee's cell; the Apps Script one on their own row, a manager's or an admin's.
-    let asAdmin = true, asScript = true;
+    // A manager's sheet: an admin's on an employee's cell, their own row and another manager's (card R5); the Apps Script one on an admin's.
+    let asAdmin = true, asScript = true, n5 = 0;
     STAFF.forEach(([id, , role]) => [dayBefore, today].forEach(d => {
       const m = sheet({ role: 'manager', ops: true, me: 'S_ME', roles }, id, d);
-      if (role === 'employee') { if (m !== sheet({ role: 'admin', ops: true, me: 'SA', roles }, id, d)) asAdmin = false; }
+      if (role === 'employee' || role === 'manager') { n5++; if (m !== sheet({ role: 'admin', ops: true, me: 'SA', roles }, id, d)) asAdmin = false; }
       else if (m !== sheet({ role: 'manager', ops: false, me: 'S_ME', roles }, id, d)) asScript = false;
     }));
-    t.ok('Operations app: a manager on an employee\'s cell is offered exactly what an admin is', asAdmin);
-    t.ok('Operations app: a manager on their own row, another manager\'s or an admin\'s is offered nothing (the Apps Script sheet)', asScript);
-    t.ok('Operations app: a manager who could not load the roles is offered nothing', STAFF.every(([id]) => sheet({ role: 'manager', ops: true, me: 'S_ME', roles: undefined }, id, today) === sheet({ role: 'manager', ops: false, me: 'S_ME' }, id, today)));
+    t.ok('Operations app: a manager on an employee\'s cell, their own row or another manager\'s is offered exactly what an admin is (' + n5 + ' sheets)', asAdmin && n5 === 10);
+    t.ok('Operations app: a manager on an admin\'s row is offered nothing (the Apps Script sheet)', asScript);
+    t.ok('Operations app: their own row offers "Correct this day"', /correctDayBtn/.test(sheet({ role: 'manager', ops: true, me: 'S_ME', roles }, 'S_ME', dayBefore)));
+    t.ok('Operations app: a manager who could not load the roles is offered nothing but on their own row (card R5: theirs whatever the list says)', STAFF.every(([id]) => (sheet({ role: 'manager', ops: true, me: 'S_ME', roles: undefined }, id, today) === sheet({ role: 'manager', ops: false, me: 'S_ME' }, id, today)) === (id !== 'S_ME')));
     const labelsOf = (o, id, d) => (sheet(o, id, d).match(/id=\\"(correctDayBtn|startStillBtn|giveShiftBtn)\\"[^>]*>([^<]*)</g) || []).map(x => x.replace(/^.*>/, '').replace(/<$/, ''));
     t.eq('Operations app: today\'s scheduled cell offers all three, an earlier worked day two, today\'s empty cell two',
       [labelsOf({ role: 'manager', ops: true, me: 'S_ME', roles }, 'S1', today), labelsOf({ role: 'manager', ops: true, me: 'S_ME', roles }, 'S1', dayBefore), labelsOf({ role: 'admin', ops: true, roles }, 'S2', today)],
@@ -397,8 +405,8 @@ H.uiScripts().forEach(([label, js]) => {
     // Who a shift can be given to.
     const people = fn(world({ role: 'admin', ops: true }), 'giveShiftPeople_');
     const gw = { staff: STAFF.map(([staffId, name]) => ({ staffId, name })), cells: [cell('S1', today, 'scheduled', { scheduledStart: '16:00', scheduledEnd: '22:00' }), cell('S2', today, 'scheduled', { scheduledStart: '09:00', scheduledEnd: '13:00' }), cell('S3', today, 'worked'), cell('SM', today, 'cancelled')] };
-    t.eq('give: a manager may give an employee\'s shift to another employee who is free (a scheduled one\'s times named)',
-      JSON.parse(JSON.stringify(people('S1', today, gw, 'manager', roles, 'S_ME'))), [{ staffId: 'S2', name: 'Sam Patel', scheduled: '09:00–13:00' }]);
+    t.eq('give: a manager may give a shift to an employee, a manager or themself who is free, never an admin (card R5; a scheduled one\'s times named)',
+      JSON.parse(JSON.stringify(people('S1', today, gw, 'manager', roles, 'S_ME'))), [{ staffId: 'S2', name: 'Sam Patel', scheduled: '09:00–13:00' }, { staffId: 'S_ME', name: 'Daniel Okafor', scheduled: '' }, { staffId: 'SM', name: 'Hal Brook', scheduled: '' }]);
     t.eq('give: an admin may give it to anyone free, a manager or an admin included',
       people('S1', today, gw, 'admin', roles, 'SA').map(p => p.staffId), ['S2', 'S_ME', 'SM', 'SA']);
   }
@@ -427,7 +435,7 @@ H.uiScripts().forEach(([label, js]) => {
     const gw = world({ role: 'manager', ops: true, me: 'S_ME', roles });
     fn(gw, 'openGiveShift_')('S_005', 'Sam Patel', DAY, week);
     const g1 = gw.sheets[0];
-    t.ok('"Give this shift to…": only the employees who are free, never the manager themself', g1.bodyHTML.indexOf('value="S_003"') !== -1 && g1.bodyHTML.indexOf('value="S_004"') !== -1 && g1.bodyHTML.indexOf('value="S_ME"') === -1 && g1.bodyHTML.indexOf('value="S_005"') === -1);
+    t.ok('"Give this shift to…": those who are free, the manager themself included since card R5, never the person giving it', g1.bodyHTML.indexOf('value="S_003"') !== -1 && g1.bodyHTML.indexOf('value="S_004"') !== -1 && g1.bodyHTML.indexOf('value="S_ME"') !== -1 && g1.bodyHTML.indexOf('value="S_005"') === -1);
     gw.dom().get('giveTo').value = 'S_003';
     gw.dom().fire(gw.dom().get('giveTo'), 'change');
     t.eq('choosing someone scheduled says their times are replaced', gw.dom().get('giveNote').innerHTML, 'Maya Chen\'s scheduled 09:00–13:00 is replaced.');
@@ -478,6 +486,29 @@ H.uiScripts().forEach(([label, js]) => {
       d.fire(d.get('corrStatus'), 'change');
       d.type('corrEnd', '2026-06-10T17:00');
       t.ok('choosing Worked shows the end and the hours with pay', d.get('corrEndField').style.display === '' && /7\.50h<\/strong> × \$18\.00\/h = \$135\.00/.test(d.get('corrHours').innerHTML));
+    }));
+
+    // Card R5: a manager's OWN day, as the server answers it (payHidden false): their rate, what was paid and owed.
+    const ownDay = {
+      staffId: 'S_ME', name: 'Daniel Okafor', active: true, date: '2026-06-08',
+      record: { attendanceId: 'A_20260608_S_ME', status: 'worked', scheduledStart: null, scheduledEnd: null, actualStart: '2026-06-08T13:00:00.000Z', actualEnd: '2026-06-08T16:00:00.000Z', hoursWorked: 3, rateAtAttendance: 21, hoursBasis: null, notes: null },
+      currentRate: 21, paid: 0, payHidden: false, tillOpen: false, tillSessions: [], canCorrect: true, blockedBy: null,
+    };
+    const ow = world({ role: 'manager', ops: true, me: 'S_ME', answer: m => (m === 'rpcGetAttendanceDay' ? ownDay : { record: Object.assign({}, ownDay.record, { hoursWorked: 4 }), created: false, owedBefore: 63, owedAfter: 84 }) });
+    pending.push(fn(ow, 'openDayCorrection_')('S_ME', '2026-06-08').then(() => {
+      const s = ow.sheets[ow.sheets.length - 1];
+      t.ok('a manager\'s own day: their rate and what was paid are shown', s.bodyHTML.indexOf('Rate: $21.00/h') !== -1 && s.bodyHTML.indexOf('Current rate') !== -1 && s.bodyHTML.indexOf('Paid against') !== -1);
+      const d = ow.dom();
+      d.get('corrStatus').value = 'worked';
+      d.fire(d.get('corrStatus'), 'change');
+      d.type('corrEnd', '2026-06-08T13:00');
+      t.ok('and the hours with their pay', /4\.00h<\/strong> × \$21\.00\/h = \$84\.00/.test(d.get('corrHours').innerHTML));
+      d.get('corrReason').value = 'Stayed an hour longer';
+      d.fire(d.get('corrSave'), 'click');
+      return new Promise(r => setImmediate(r));
+    }).then(() => {
+      t.eq('Save sends their own day', [ow.calls[1][0], ow.calls[1][2].staffId], ['rpcCorrectAttendance', 'S_ME']);
+      t.ok('then shows what they are owed for the day, before and after', ow.sheets[ow.sheets.length - 1].bodyHTML.indexOf('from <strong>$63.00</strong> to <strong>$84.00</strong>') !== -1);
     }));
   }
 

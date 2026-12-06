@@ -2239,3 +2239,47 @@ behaviour: the role and open-refusal assertions in
 `ops/test/till-sessions.test.ts` and `tests/suites/ui-no-rate.js`. Written
 first and seen failing on the previous code, and against twelve deliberate
 mutations.
+
+### A manager can fix their own shift and a till's money, commissions are hidden from a manager, and a new phone's lockout lasts a day (card R5; the owner, Dec 6)
+
+The owner answered the defaults cards R1 and R4 took. In the Operations app
+only; the Apps Script app and its screens are unchanged.
+
+- **A manager can fix their own day and another manager's** on the Schedule
+  screen (correct a day, add a day worked, started-still-working, give a
+  shift), and enter their own or a manager's missed shift; never an admin's or
+  a payroll admin's: *"A manager cannot correct an admin's day: ask an
+  admin."* On their own day they see their own rate, what was paid and what
+  they are owed; on anyone else's, hours only. The audit row of a manager's
+  own day begins **`Own day: `**.
+- **A manager can correct a closed till's money figures** (Sales, **Correct
+  this till**): an employee's, their own or another manager's, never an
+  admin's or a payroll admin's (*"A manager cannot correct an admin's till: ask
+  an admin."*). Everything else about a correction is as before. Their own
+  till's audit row begins **`Own till: `**. The sheet says only that a
+  commission run covers the day, not which.
+- **Commissions are hidden from a manager:** the commission runs, the rules and
+  the paused line are refused to one; the More drawer no longer offers
+  Commissions to a manager; their own commission stays on My Pay.
+- **A phone that has not signed in before is locked out for a day** after five
+  wrong PINs for a name (`login_lockout_mins` defaults to 1440; it was 60).
+  Known phones are never locked out. The words say hours (*Try again in about
+  23 hours, …*). A stored value still wins; the Settings screen warns while it
+  is under 1440, and the cutover guides say to set 1440 after the import (the
+  Sheet stores 60). The staging seed stores 1440. A lock set longer than a day
+  in Settings now lasts its whole length (the day's housekeeping no longer cuts
+  it short).
+- The parity run declares the commission refusals inside `PAY_RULE`
+  (`ops/parity/deliberate.ts`).
+
+New: `ops/test/manager-own-day.test.ts`, `ops/test/signin-lockout-day.test.ts`;
+extended: `tests/suites/ui-schedule-corrections.js`,
+`tests/suites/ui-till-corrections.js`, `tests/suites/ui-missed-shifts.js`,
+`tests/suites/ops-ui-build.js` (and `tests/suites/ui-no-rate.js` lifts the new page helper). Changed to the new rules: the manager and
+lockout assertions in `ops/test/manager-corrections.test.ts`,
+`ops/test/till-corrections.test.ts`, `ops/test/cron.test.ts`,
+`ops/test/auth-login.test.ts`, `ops/test/signin-limits.test.ts`,
+`ops/test/config.test.ts`, `ops/test/staff-admin.test.ts`,
+`ops/test/staging-signin.test.ts` and `ops/test/seed-staging.test.ts`. Written
+first and seen failing on the previous code, and against thirteen deliberate
+mutations.

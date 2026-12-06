@@ -119,6 +119,12 @@ its amount, and its status moves `pending → paid`.
   not pay: the cash manager still sees everyone's. Every call that answers pay,
   and what each role gets, is listed in
   [security](../architecture/security.md#who-sees-pay).
+- **A manager sees their own pay only** (Operations app): card R5 lets a
+  manager correct their own day, and the correction sheet shows them their own
+  rate, what was paid and what they are owed; for anyone else's day it shows
+  none of it. Commissions are pay: the runs and the rules are refused to a
+  manager ([commissions](commissions.md#who-sees-commissions)); their own
+  commission, once approved, is on their My Pay.
 - **Only `pending` bonuses are payable.** A `proposed` one is refused with
   "Approve it first", so nothing the [commission engine](commissions.md)
   computes is paid until a person approves it.
@@ -144,11 +150,15 @@ undo) is on the [backlog](../guides/docs-process.md#known-gaps).
 | `ops/test/payments.test.ts` | the Operations app's port of the seven calls, compared with the old arithmetic |
 | `ops/test/no-rate.test.ts` | a day with no rate (card P4-11b), through the real router: a blank rate stored NULL at the close, a real 0 kept, every other column as before; the owner's story (a manager adds someone with no rate, two days, Payroll and My Pay say *no rate set*, paying refused with words, the admin re-rates from the first day, the days owed and paid, the audit rows); rated and no-rate days together (paid and skipped, totals with the count left out); old 0 rows untouched by every call; every answer and row for people with a rate pinned against the pre-change code; who may call unchanged; the comparison fixture has no blank-rate worker |
 | `ops/test/review-r2.test.ts` | card R2 through the real router: `viewerCanSeePay` per role; History gives an admin and a payroll admin everyone's and a manager and an employee their own, whatever they pass; the payroll calls refuse a manager and an employee; a schedule answer carries another person's rate only to an admin or payroll admin |
+| `ops/test/manager-own-day.test.ts` | card R5: a manager's own day shows their rate, paid and owed figures (and the paid-day refusal its amount), another person's none; the commission runs and rules refused to a manager; their own commission on My Pay |
 | `tests/suites/ui-review-r2.js` | History tells a manager (Operations app) and an employee the list is their own payments; not an admin, a payroll admin, or a manager inside Apps Script |
 | `tests/suites/ui-no-rate.js` | My Pay, Payroll, the pay form and the Schedule cell sheet inside Apps Script byte-identical to a frozen copy for every role and answer; in the Operations app null reads *no rate set* and 0 reads $0.00; the lists, the fix sentence and *not counted*; hostile text escaped |
 
 ## History
 
+- **Dec 6, 2026 (card R5, the owner):** a manager may correct their own day,
+  and sees their own pay on it (nobody else's); commissions are hidden from a
+  manager, their own stays on My Pay.
 - **Dec 2026 (card R4):** a paid day can gain hours when a second till opens
   the same day; payroll owes only the value beyond what was paid (no change to
   how payments are recorded).

@@ -11,15 +11,18 @@
 //   - the correction sheet asks for the close's figures, in the close's
 //     words and order, in the row's card shape only;
 //   - a blank figure is shown in words, never as $0.00, and sent as null;
-//   - after saving it shows the server's before → after and what went stale.
+//   - after saving it shows the server's before → after and what went stale;
+//   - card R5: a manager in the Operations app is offered the control too, and
+//     their sheet says only that a commission run covers the day (no run, week
+//     or state); inside Apps Script the Sales screen is as before for every role.
 // ============================================================
 const vm = require('vm');
 const H = require('./_lib/harness');
 const DOM = require('./_lib/dom');
-const t = H.suite('Till corrections — Operations app, admin only, the close\'s figures');
+const t = H.suite('Till corrections — Operations app, admin and manager, the close\'s figures');
 
 const NEEDED = ['esc', 'money', 'signedMoney_', 'moneyInput', 'compactMoney', 'dayParts', 'isOpsApp_', 'tillRowOffers_', 'tillRowControl_',
-  'tillFigure_', 'tillCorrectionPreview_', 'tillCorrectionHTML_', 'tillCorrectionValues_', 'tillCorrectionInput_', 'tillCorrectionResultHTML_',
+  'tillFigure_', 'tillCorrectionPreview_', 'tillCorrectionHTML_', 'tillCorrectionValues_', 'tillCorrectionInput_', 'tillCorrectionResultHTML_', 'commissionStaleNotes_',
   'openTillCorrection_', 'renderSalesBody', 'missedShiftOffers_', 'missedShiftControl_', 'torontoWall_', 'torontoToday_',
   'salesTillWanted_', 'salesTillHostHTML_', 'salesTillDayHostHTML_', 'loadSalesTill_'];
 
@@ -78,7 +81,8 @@ H.uiScripts().forEach(([label, js]) => {
     const got = [];
     ['admin', 'manager', 'payroll_admin', 'employee'].forEach(role => [true, false].forEach(ops =>
       ['open', 'closed', 'validated'].forEach(st => { if (offers(role, ops, st).correct) got.push([role, ops, st]); })));
-    t.eq('only an admin in the Operations app, only on a closed or validated till', got, [['admin', true, 'closed'], ['admin', true, 'validated']]);
+    // Card R5: a manager too (whose till, the server decides).
+    t.eq('only an admin or a manager in the Operations app, only on a closed or validated till', got, [['admin', true, 'closed'], ['admin', true, 'validated'], ['manager', true, 'closed'], ['manager', true, 'validated']]);
   }
 
   // ── The Sales screen: unchanged outside the Operations app ──
@@ -103,12 +107,12 @@ H.uiScripts().forEach(([label, js]) => {
     let same = true;
     ['admin', 'manager', 'payroll_admin', 'employee'].forEach(role => {
       if (render(role, false).results.innerHTML !== script) same = false;
-      // Card R4: a manager in the Operations app also has the missed-shift control (ui-missed-shifts holds it), and nothing else.
-      if (role === 'manager' && render(role, true).results.innerHTML.replace(/<button type="button" class="history-toggle" data-enter-shift="[^"]*">Enter a shift that was not put in<\/button>/g, '') !== script) same = false;
       if (role !== 'admin' && role !== 'manager' && render(role, true).results.innerHTML !== script) same = false;
     });
-    t.ok('inside Apps Script, and for every role but admin (and a manager, but for the missed-shift control), the Sales day renders exactly the same, with no correction control', same && script.indexOf('Correct this till') === -1);
+    t.ok('inside Apps Script for every role, and in the Operations app for a payroll admin and an employee, the Sales day renders exactly the same, with no correction control', same && script.indexOf('Correct this till') === -1);
     const admin = render('admin', true);
+    // Card R5: a manager's Sales day in the Operations app is exactly an admin's (both controls).
+    t.ok('in the Operations app a manager\'s Sales day is exactly an admin\'s: Correct this till on each till and the missed-shift control', render('manager', true).results.innerHTML === admin.results.innerHTML);
     // P4-12b adds one more control to an admin's Sales day (ui-missed-shifts holds it down).
     const MISSED = /<button type="button" class="history-toggle" data-enter-shift="[^"]*">Enter a shift that was not put in<\/button>/g;
     t.eq('in the Operations app an admin\'s Sales day is that same screen plus one button per till (and the missed-shift control), nothing else',
@@ -125,6 +129,9 @@ H.uiScripts().forEach(([label, js]) => {
     const btns = a.results.wired.filter(x => x[0] === '[data-correct-till]');
     btns[1][2].onclick();
     t.eq('the new button opens the correction sheet for that till', a.opened, ['VAP-20260912-S_004']);
+    const m = render('manager', true);
+    m.results.wired.filter(x => x[0] === '[data-correct-till]')[0][2].onclick();
+    t.eq('and for a manager too', m.opened, ['CST-20260912-S_003']);
   }
 
   // ── The sheet, per card shape ────────────────────────────
@@ -251,6 +258,26 @@ H.uiScripts().forEach(([label, js]) => {
         [1837.5, 0, false, false, 500, 50, '']);
       t.ok('a correction that changes nothing says so', c.sheets[c.sheets.length - 1].bodyHTML.indexOf('Nothing changed') !== -1);
     }));
+  }
+
+  // ── Card R5: a manager's sheet, with commissions hidden ──
+  {
+    const hidden = { commissionRunsTouched: [], commissionsHidden: true, commissionRunCovers: true };
+    const mv = view(Object.assign({ handedOver: 300, reconciled: true }, hidden));
+    const html = fn(world({ role: 'manager', ops: true }), 'tillCorrectionHTML_');
+    const mh = html(mv);
+    const ah = fn(world({ role: 'admin', ops: true }), 'tillCorrectionHTML_')(view({ handedOver: 300, reconciled: true, commissionRunsTouched: [{ runId: 'CR_1', weekEnd: '2026-09-13', status: 'proposed' }] }));
+    const COVERS = '<div>A commission run covers this day: an admin or payroll admin will re-run it.</div>';
+    t.ok('a manager\'s sheet says only that a commission run covers the day, and who re-runs it', mh.indexOf(COVERS) !== -1 && mh.indexOf('week ending') === -1 && mh.indexOf('CR_1') === -1 && mh.indexOf('proposed') === -1);
+    t.ok('everything else on it is an admin\'s sheet: the till, its cash and its sales', mh.replace(COVERS, '') === ah.replace('<div>Commission runs over this day: week ending 2026-09-13 (proposed)</div>', ''));
+    t.ok('no run over the day: the same words as an admin\'s', html(view(Object.assign({}, hidden, { commissionRunCovers: false }))).indexOf('<div>No commission run covers this day.</div>') !== -1);
+    const res = fn(world({ role: 'manager', ops: true }), 'tillCorrectionResultHTML_')({
+      session: session(), sales: salesRow(), changed: [{ field: 'cashSales', before: 1150, after: 1160 }], varianceBefore: 270, varianceAfter: 260,
+      cashRemovedBefore: 1420, cashRemovedAfter: 1420, totalBefore: 1650, totalAfter: 1660, staleReconcile: false, nextLottoSession: null, ...hidden });
+    t.ok('after saving, a manager is told a run covers the day and an admin or payroll admin will re-run it, with no run named',
+      res.indexOf('A commission run covers this day and used the old sales figures: an admin or payroll admin will re-run it.') !== -1 && res.indexOf('week ending') === -1);
+    t.ok('and nothing about commissions when no run covers it', fn(world({ role: 'manager', ops: true }), 'tillCorrectionResultHTML_')({
+      changed: [{ field: 'cashSales', before: 1, after: 2 }], commissionRunsTouched: [], commissionsHidden: true, commissionRunCovers: false }).indexOf('ommission') === -1);
   }
 
   t.section('The page wires it');

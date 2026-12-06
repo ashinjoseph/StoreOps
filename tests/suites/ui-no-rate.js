@@ -19,7 +19,7 @@ const t = H.suite('A day with no pay rate reads "no rate set", not $0; Apps Scri
 const FROZEN = fs.readFileSync(path.join(__dirname, '_lib', 'pay-screens-before-p411b.txt'), 'utf8');
 const FROZEN_NAMES = ['renderMyPayTab', 'renderPayrollTab', 'renderPayShiftsForm', 'editScheduleCell'];
 
-const NEEDED = ['esc', 'money', 'fmtDate', 'isOpsApp_', 'moreBack', 'torontoWall_', 'torontoToday_', 'scheduleCellOffers_',
+const NEEDED = ['esc', 'money', 'fmtDate', 'isOpsApp_', 'moreBack', 'torontoWall_', 'torontoToday_', 'scheduleCellOffers_', 'managerMayFix_',
   'scheduleTarget_', 'noRateSet_', 'payRateText_', 'noRateDaysOf_', 'dayCount_', 'noRateHours_', 'payrollNoRateHTML_',
   'renderMyPayTab', 'renderPayrollTab', 'renderPayShiftsForm', 'editScheduleCell'];
 

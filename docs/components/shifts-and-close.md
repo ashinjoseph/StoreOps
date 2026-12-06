@@ -117,12 +117,31 @@ figures. Neither exists in the Apps Script app (its `TillSessions.edit` is
 called by no screen and recomputes only part of the close), and the page offers
 them only when `isOpsApp_()` is true.
 
-**Who:** an admin only. The contract (`ops/contracts/rpc-ops.json`) says so, the
-router enforces it, and the handler checks again. Managers, payroll admins and
-employees see the Sales screen exactly as before.
+**Who:** an admin or a manager (card R5, the owner on Dec 6: "Till money
+correction: give to manager also";
+[ADR-0037](../adr/0037-a-day-can-reopen-and-a-manager-can-correct-it.md#changed-dec-6-the-owner)).
+The contract (`ops/contracts/rpc-ops.json`) says so, the router enforces it,
+and the handler checks again. Whose till, by its cashier's **current** role
+(read under the cashier's staff-row lock), by the rule of a day's correction
+(`actorMayFix`): an admin, anyone's; a manager, their own, an employee's or
+another manager's, never an admin's or a payroll admin's: *"A manager cannot
+correct an admin's till: ask an admin."* A manager's correction of their own
+till is audited with the details beginning **`Own till: `** (on the Audit log
+screen: filter by that manager and the action `till.correct`). Payroll admins
+and employees see the Sales screen exactly as before; so does everyone inside
+Apps Script.
+
+**What a manager sees on the sheet:** everything an admin sees about the till,
+its cash and its sales. Commissions are hidden from a manager
+([commissions](commissions.md#who-sees-commissions)): instead of which runs
+cover the day (their weeks and what became of them) the sheet says only *A
+commission run covers this day: an admin or payroll admin will re-run it.*, and
+after saving *A commission run covers this day and used the old sales figures:
+an admin or payroll admin will re-run it.* The server sends a manager no run,
+week or state (`commissionsFor`: `commissionsHidden`, `commissionRunCovers`).
 
 **Where:** on the Sales screen, each till of the selected day shows **Correct
-this till** (the Sales day is the screen that lists every closed till to an
+this till** to an admin or a manager (the Sales day is the screen that lists every closed till to an
 admin; the History screen lists payments, not tills). The sheet shows who,
 which till and the day; what is recorded now (the entered figures, expected
 cash, the variance and its status, cash removed, the total); the cash from this
@@ -170,7 +189,8 @@ The rules, in this order:
    the two cannot overlap.
 8. A session with no sales row gets the row a close would have written.
 9. One audit row, `till.correct`, with the whole session and sales row before
-   and after, and the reason.
+   and after, and the reason (begun `Own till: ` when a manager corrects their
+   own till).
 10. The reason is appended to the notes as `Corrected: <reason>`, capped at
     2,000 characters, keeping the newest text.
 11. Nothing else is written: attendance, payments, bonuses, handovers,
@@ -206,11 +226,14 @@ session). The Operations app has no Sheet, so it has two calls of its own
 nothing; `rpcEnterMissedShift` writes the shift. Neither exists in the Apps
 Script app.
 
-**Who:** an admin, or a manager for an employee's shift only, never their own
-or a manager's or an admin's (card R4; the contract, the router and the handler
-each check, and the server reads the person's current role). A manager's
-person list holds only the employees; a manager is shown the hours, never a
-rate or an amount owed. Payroll admins and employees see the Sales screen
+**Who:** an admin, or a manager for their own shift, an employee's or another
+manager's, never an admin's or a payroll admin's (card R4; card R5; the
+contract, the router and the handler each check, and the server reads the
+person's current role). A manager's person list holds themself, the employees
+and the managers; a manager is shown the hours, never a rate or an amount owed,
+except on their own shift (their own pay). The audit row of a manager's own
+shift begins `Own day: `, and a manager's answer names no commission run, only
+whether one covers the day. Payroll admins and employees see the Sales screen
 exactly as before.
 
 **Where:** on the Sales screen, the selected day shows **Enter a shift that was
@@ -372,6 +395,8 @@ button enabled. Apps Script keeps its old `call`.
 - **A correction is a close done again, not a patch** (Operations app): the
   close's own arithmetic, blank stays blank, and cash already handed over is
   never left uncovered.
+- **A manager never corrects an admin's or a payroll admin's till**, and is
+  never shown which commission runs cover a day (Operations app).
 
 ## Code map
 
@@ -394,7 +419,7 @@ button enabled. Apps Script keeps its old `call`.
 | `ui-close-sheet` | the form as shipped: sign button, which inputs strip a minus, the live summary |
 | `wiring` | every close-sheet field reaches the server and the sales row |
 | `ops/test/till-corrections.test.ts` | corrections: a corrected till stores exactly what a close with the same figures stores (each till, each card shape, with and without a pot movement); the worked example through cash handling, the sales dashboard and the public report; admin only through the real router; every rule with an accepting and a refusing case; the audit row; nothing else moves; what goes stale; two corrections at once, and a correction racing a handover |
-| `ui-till-corrections` | "Correct this till" only for an admin in the Operations app, on a closed till; the Apps Script Sales screen unchanged; the close's inputs in the row's card shape; a blank shown in words |
+| `ui-till-corrections` | "Correct this till" for an admin or (card R5) a manager in the Operations app, on a closed or validated till; the Apps Script Sales screen unchanged for every role; the close's inputs in the row's card shape; a blank shown in words; a manager's sheet told only that a commission run covers the day |
 | `ops/test/missed-shifts.test.ts` | missed shifts: an entered shift stores exactly what the real open and close store (each till, each card shape, with and without a pot movement); the Sales dashboard, the public report, cash held and pay owed follow it; admin only through the real router; every rule accepting and refusing; the four attendance cases; the lotto chain; the preview writes nothing and answers what the entry does; the audit row; nothing else moves; two entries at once, an entry racing an open, an entry racing a payment |
 | `ui-missed-shifts` | "Enter a shift that was not put in" for an admin or a manager in the Operations app, on a day before today; a manager offered employees only and shown no pay; the Apps Script Sales screen byte for byte a frozen copy for every role; the close's inputs per till and card shape; the server's preview and refusals; a blank in words |
 | `ops/test/close-for.test.ts` | closing someone else's till through the real router: with a reason the till and cash stay the cashier's, their day completes, the manager is the actor and the reason is on the audit row; without one (none, blank, 2 or 301 characters, a line break) nothing is closed; an employee and a payroll admin may not; a manager's own till is refused here; `rpcCloseShift` is as it was |
@@ -403,9 +428,14 @@ button enabled. Apps Script keeps its old `call`.
 | `ui-dates` | a day is shown on the right day in four process time zones; "today" is Toronto's; Recent shifts, the lotto log and the close sheet's hint byte-identical to a frozen copy inside Apps Script |
 | `ops/test/second-till.test.ts` | a second till the same day (card R4): the hours table (old span against the new rule: no gap, 30 and 31 minutes, three sessions, overlap, a corrected start, both clock changes, across midnight, 500 random days); through the real router the split shift, the same till twice (`-2`, `-3`), two people one after the other, a cancelled day, the refusals that stay; a corrected day reopened; pay end to end through `rpcPayShifts` and the owed summaries (part paid, paid, a raise between, no rate); two opens at once; a correction racing a close; sales, reconcile, commissions, cash held and the no-login report for one person with two tills and a long gap |
 | `ops/test/manager-corrections.test.ts` | a manager fixes an employee's shifts (card R4): who may act on whose day for all four calls, through the real router, by every role; no pay shown to a manager; a day in progress; "started at, still working"; "give this shift"; the audit rows; races with a payment |
+| `ops/test/manager-own-day.test.ts` | card R5: a manager corrects a till (an employee's, their own marked `Own till: `, another manager's; an admin's and a payroll admin's refused) and enters their own or a manager's missed shift, by each role, through the real router, with the audit rows and the cashier's current role; the sheet and the answer name no commission run to a manager |
 
 ## History
 
+- **R5 (Dec 6, the owner):** a manager can correct a closed till's money
+  figures (not an admin's or a payroll admin's), and enter their own or another
+  manager's missed shift; their own are marked `Own till: ` / `Own day: ` in the
+  audit log; a manager's sheet says only that a commission run covers the day.
 - **R4 (Operations app):** one person can open a second till the same day,
   or the same till again; the day reopens and the last close takes off any
   stretch over 30 minutes with no till open. A manager can enter a missed shift

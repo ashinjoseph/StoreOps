@@ -27,7 +27,7 @@
 // audit row, a message, an answer or a log. Time is the caller's `now`; SQL takes values as parameters.
 // No staff row is ever deleted (the app role cannot); deactivating sets `active = false`.
 import { dropDevices } from "../auth/devices";
-import { PASS_MINUTES } from "../auth/limits";
+import { NAME_MAX_REFUSALS, NAME_WINDOW_MINUTES, PASS_MINUTES } from "../auth/limits";
 import { hashPin, setPin } from "../auth/pin";
 import { ROLES, type Role } from "../auth/types";
 import { companiesOf } from "../auth/sessions";
@@ -152,8 +152,8 @@ const MIN_MS = 60_000;
 /** Name keys locked out now, by the sign-in rule of auth/login.ts (count >= login_max_fails within login_lockout_mins of the first). */
 async function lockedOutKeys(db: Db, config: Config, now: Date): Promise<Set<string>> {
   const rows = await db.query<{ name_key: string; n: number; first: Date }>("select name_key, count(*)::int as n, min(failed_at) as first from ops.login_failures group by name_key");
-  const maxFails = config.number("login_max_fails", 5);
-  const lockoutMs = config.number("login_lockout_mins", 60) * MIN_MS;
+  const maxFails = config.number("login_max_fails", NAME_MAX_REFUSALS);
+  const lockoutMs = config.number("login_lockout_mins", NAME_WINDOW_MINUTES) * MIN_MS;
   return new Set(rows.filter((r) => r.n >= maxFails && now.getTime() - r.first.getTime() < lockoutMs).map((r) => r.name_key));
 }
 

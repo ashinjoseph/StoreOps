@@ -99,6 +99,10 @@ On the Settings screen, as an admin:
   closed until you do, and the close message carries no report link (the one
   imported from the Sheet points at the old app). Copy the two links it shows
   you once, and open each: they should show the report and the sales page;
+- set **the wrong-PIN lockout** (Sign-in, `login_lockout_mins`) to **1440**, a
+  day: the Sheet's 60 came over with the import, and the warning above
+  *Sign-in* says so until you save 1440 (phones that have signed in before are
+  never locked out; [ADR-0034](../adr/0034-sign-in-limits-and-known-devices.md#changed-dec-6-the-owner));
 - leave **the till link** and **the assistants' door** switched off until
   each has been tried on purpose;
 - check that **`receipt_archive_after_days`** (Other) is the same number of days as the

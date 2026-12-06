@@ -15,7 +15,7 @@ day. Everyone can see it. Managers and admins tap a cell to:
 - when the scheduled and actual hours differ, **choose which one counts**,
   scheduled or actual;
 - (admin only) **correct the clock times** of a worked day;
-- (Operations app only: an admin on anyone's day, a manager on an employee's)
+- (Operations app only: an admin on anyone's day, a manager on their own, an employee's or another manager's)
   **correct a day** (after the fact, or while it is in progress), **add a day
   worked**, record that someone **started at HH:MM and is still working** with
   no till, or **give the shift to someone else**: see
@@ -67,17 +67,22 @@ it has a call of its own for this ([ADR-0023](../adr/0023-the-operations-app-has
 not exist in the Apps Script app, and the page offers it only when
 `isOpsApp_()` is true.
 
-**Who:** an admin, on anyone's day; a manager, on an **employee's** day only,
-never their own and never another manager's, a payroll admin's or an admin's
-(it is their pay, or a peer's): *"A manager cannot correct their own day or
-another manager's: ask an admin."* (card R4,
+**Who:** an admin, on anyone's day; a manager, on an **employee's** day, on
+**their own** and on **another manager's**, never on an admin's or a payroll
+admin's: *"A manager cannot correct an admin's day: ask an admin."* (card R4;
+card R5, the owner on Dec 6: "A manager should be able to fix his shift also";
 [ADR-0037](../adr/0037-a-day-can-reopen-and-a-manager-can-correct-it.md)). The
 contract (`ops/contracts/rpc-ops.json`) lists both roles, the router enforces
-it, the handler checks again, and the module checks whose day it is from the
-session and the person's **current** role, read under the staff row lock. A
-manager is shown the hours but no rate, no amount paid and nothing owed (as on
-the Staff screen). Payroll admins and employees see the Schedule screen exactly
-as before; so does everyone inside Apps Script.
+it, the handler checks again, and the module checks whose day it is
+(`actorMayFix`) from the session and the person's **current** role, read under
+the staff row lock. A manager is shown the hours but no rate, no amount paid
+and nothing owed for anyone else's day (as on the Staff screen); on **their
+own** day they see their rate, what was paid and what they are owed
+(`viewerCanSeePay`: everyone sees their own pay). A manager's correction of
+their own day is audited like any other, with the details beginning **`Own
+day: `**: on the Audit log screen an admin filters by that manager and the
+action `attendance.` and reads the details. Payroll admins and employees see
+the Schedule screen exactly as before; so does everyone inside Apps Script.
 
 **Where:** on the Schedule screen, tapping a cell for **today or a past day**
 (Toronto) shows, next to what the cell already offers:
@@ -92,31 +97,33 @@ as before; so does everyone inside Apps Script.
 - **Give this shift to…** on a scheduled, in-progress or worked day
   ([below](#give-this-shift-to)).
 
-A manager sees them on an employee's cell only, never on their own row or a
-manager's or an admin's (the page asks the staff list for each person's role;
-the server refuses anyway). An earlier day still **in progress** reads *still
+A manager sees them on an employee's cell, on their own row and on another
+manager's, never on an admin's or a payroll admin's (the page asks the staff
+list for each person's role; a person whose role it does not know gets
+nothing; the server refuses anyway). An earlier day still **in progress** reads *still
 open: needs an end time* on the grid for a manager or an admin.
 
 The correction sheet shows what is recorded, the till sessions that day
-(company, start, end), what has been paid (not to a manager), and the hours the
+(company, start, end), what has been paid (not to a manager, but on their own day), and the hours the
 entered times make. A day **in progress** offers *Still working* (change the
 start), *Worked* (give it an end) and *Did not work*; with a till open it offers
 only *Still working* and says *"A till is open: only the start can change now.
 Close the till to give the day an end."* After saving it says what the person
-is owed for that day, before and after (a manager: *Saved.*).
+is owed for that day, before and after (a manager on someone else's day: *Saved.*).
 
 A correction sets the day to exactly what was entered (it is not a patch). The
 rules, checked in this order:
 
 1. The person exists, active or not (someone who has left can still be
-   corrected), and the caller may act on their day (an admin; a manager on an
-   employee's day that is not their own).
+   corrected), and the caller may act on their day (an admin; a manager on
+   their own day, an employee's or another manager's).
 2. The day is a real `YYYY-MM-DD`, today or earlier in Toronto, and not more
    than 370 days back. A future day is the schedule's job.
 3. A reason of 3 to 300 characters, no control characters. It is the only
    record of why pay changed.
 4. Refused while anything is paid against the day (voided payments do not
-   count): undo the payment first. A manager is told it is paid, not how much.
+   count): undo the payment first. A manager is told it is paid, not how much
+   (but on their own day, the amount).
 5. The day becomes **worked**, **cancelled** (did not work) or **in
    progress**. While a till of that person is open that day, only *in
    progress* is accepted (its start can change; the till stays open): an end,
@@ -168,8 +175,9 @@ with `giveTo`). The rules:
 - B has **no day** that day, or a **scheduled** one (its times are replaced by
   A's; the sheet says so) or a **cancelled** one; B had no till that day and
   nothing is paid against B's day. B is not A.
-- The manager's whose-day rule applies to **both** people. A reason is
-  required.
+- The manager's whose-day rule applies to **both** people (either may be the
+  manager themself or another manager; neither an admin). A reason is
+  required. The audit row of the manager's own day begins `Own day: `.
 - A's day becomes **cancelled**, its actual times and hours cleared, its
   schedule kept, the note *Given to <B>: <reason>*. B's day is created or
   updated with A's status and times (a worked day's hours are the span of its
@@ -261,8 +269,9 @@ name.
 - **Cancelled days are ignored by payroll.**
 - **A correction never touches a paid day or any money record**, never gives
   an end to a day whose till is open, and a blank rate stays blank.
-- **A manager never corrects their own day, or a manager's, a payroll admin's
-  or an admin's** (Operations app), and never sees pay on these sheets.
+- **A manager never corrects an admin's or a payroll admin's day**
+  (Operations app), and never sees anyone's pay on these sheets but their own;
+  a correction of their own day is marked `Own day: ` in the audit log.
 - **Opening a till is never refused because of the day** (Operations app): a
   worked day reopens; what was paid stays paid.
 - **A blank rate is never snapshotted as 0** (Operations app): the till close
@@ -277,7 +286,7 @@ name.
 | Server | `src/Attendance.gs`: `openOrPromote_`, `schedule_`, `complete_`, `cancel_`, `adjustHours_`, `editActualTimes_` |
 | RPC | `src/WebApp.gs`: `rpcGetWeekSchedule`, `rpcScheduleShift`, `rpcCancelScheduledShift`, `rpcAdjustAttendanceHours`, `rpcEditAttendanceTimes` |
 | UI | `src/Index.html`: `renderScheduleTab`, `editScheduleCell` |
-| Corrections (Operations app) | `ops/src/modules/attendance-corrections.ts` (`getDay`, `correct`, `give`, `whoseDayRefusal`), `ops/src/rpc/handlers/attendance-corrections.ts`; page: `scheduleCellOffers_`, `scheduleTarget_`, `scheduleRoles_`, `scheduleStillOpen_`, `torontoInstant_`, `openDayCorrection_`, `openStartedStill_`, `openGiveShift_` |
+| Corrections (Operations app) | `ops/src/modules/attendance-corrections.ts` (`getDay`, `correct`, `give`, `actorMayFix`, `whoseDayRefusal`, `payHiddenFor`, `markOwn`), `ops/src/rpc/handlers/attendance-corrections.ts`; page: `scheduleCellOffers_`, `managerMayFix_`, `scheduleTarget_`, `scheduleRoles_`, `scheduleStillOpen_`, `torontoInstant_`, `openDayCorrection_`, `openStartedStill_`, `openGiveShift_` |
 | A day that reopens (Operations app) | `ops/src/modules/attendance.ts`: `openOrPromote` (calls `reopen`), `complete`, `dayHours`, `splitGapMs`, `SPLIT_GAP_MS`; `ops/src/modules/till-sessions.ts` `open` (the `-2` id) |
 
 ## Tests
@@ -286,8 +295,9 @@ name.
 |---|---|
 | `ops/test/attendance-corrections.test.ts` | corrections: the two owner cases end to end with payroll; through the real router; every rule with an accepting and a refusing case; the audit row; nothing else moves; two corrections at once, and a correction racing a payment |
 | `ops/test/manager-corrections.test.ts` | card R4: who may act on whose day (all four calls, every role, the current role), no pay shown to a manager, a day in progress (its start with the till open, its end once closed), "started at, still working", "give this shift" (each rule accepting and refusing, the two audit rows), races with a payment and between two gives |
+| `ops/test/manager-own-day.test.ts` | card R5: a manager's own day and another manager's accepted, an admin's and a payroll admin's refused, by each role, for the four calls and both people of a give; pay shown on their own day only, the paid-day words; the `Own day: ` audit mark; the current role mid-session |
 | `ops/test/second-till.test.ts` | card R4: the hours table (the old span against the new rule), a second till and the same till again through the real router, a cancelled day, a corrected day reopened, pay end to end, two opens at once, a correction racing a close, and every report for a day with two tills |
-| `ui-schedule-corrections` | the correction controls for an admin, and for a manager on an employee's cell only, in the Operations app, today or earlier; "started at", "give this shift", "still open"; Toronto instants across both clock changes; the Apps Script grid and cell sheet byte for byte a frozen copy for every role, and its old calls unchanged |
+| `ui-schedule-corrections` | the correction controls for an admin, and for a manager on an employee's cell, their own row and a manager's (card R5), never an admin's, in the Operations app; a manager's own day with their pay; today or earlier; "started at", "give this shift", "still open"; Toronto instants across both clock changes; the Apps Script grid and cell sheet byte for byte a frozen copy for every role, and its old calls unchanged |
 | `ops/test/attendance.test.ts` | the Operations app's port of the schedule calls |
 | `ops/test/no-rate.test.ts` | the till close stores a blank rate blank, a real 0 as 0 and a rate as itself, every other column as before; the Schedule answers for people with a rate pinned against the pre-change code (card P4-11b) |
 | `ui-no-rate` | the Schedule cell sheet byte-identical to a frozen copy in both apps, for every role |
@@ -299,6 +309,11 @@ state machine and the paid-day guard is on the
 
 ## History
 
+- **Dec 6, 2026 (card R5, the owner):** a manager may correct their own day
+  and another manager's (never an admin's or a payroll admin's), with their
+  own pay shown on their own day; the audit row of their own day begins
+  `Own day: `
+  ([ADR-0037](../adr/0037-a-day-can-reopen-and-a-manager-can-correct-it.md#changed-dec-6-the-owner)).
 - **Dec 2026 (card R4, Operations app):** a worked or cancelled day reopens when
   a till opens again; the last close takes off any stretch over 30 minutes with
   no till open; hours set by hand are kept across a reopen. A manager can
