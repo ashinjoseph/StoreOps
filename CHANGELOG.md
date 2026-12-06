@@ -2315,3 +2315,43 @@ through the real router as `ops_app`, every RPC of both contracts accounted
 for), `ops/test/helpers/update-scan.ts`; extended: `ops/test/sales.test.ts`.
 Written first and seen failing before the migration (43 failures) and on the
 old `Sales.write`, and against eight deliberate mutations.
+
+### A past week's commissions can be recalculated after its sales changed (card R6; the review of Dec 5, item A11)
+
+Operations app only; the Apps Script app is unchanged.
+
+- **Recalculate this week** on the Commissions screen, for an admin or a
+  payroll admin, on each week's first run: a preview in plain words (who, was
+  → now, what happens, the totals), a reason, then **Recalculate**. It works the
+  week out again with the engine's own arithmetic and the sales as they are
+  now. A proposed or approved amount that changed is cancelled and proposed
+  again (approved again by a person); a paid one that should have been more
+  gets a proposed adjustment for the difference; one that should have been
+  less is said in words (*"… was paid $X more than the corrected sales give.
+  Nothing is taken back automatically."*) and nothing is taken back. Nothing is
+  edited or deleted, and nothing becomes payable without approval
+  ([ADR-0038](docs/adr/0038-a-recalculated-week-replaces-proposals-and-adjusts-what-was-paid.md)).
+- The apply does only what the preview showed: if anything changed in between
+  (a sale, a rule, an approval, a payment) it says *Something changed since you
+  looked: look again.* A payment of the same bonus at the same moment is either
+  seen (and the new preview shows the adjustment) or refused (the bonus was
+  cancelled).
+- A week whose sales were written to after its run, and whose recalculation
+  would change something, is marked **Sales changed since this run**; a
+  recalculated week says when, by whom and why. A week that never had a run is
+  refused (*This week has no run: use Run.*).
+- After a till correction or a missed shift an admin's sheet says *A commission
+  run covers this day: recalculate that week on the Commissions screen.* A
+  manager's line is unchanged.
+- New calls: `rpcPreviewCommissionRecalc`, `rpcRecalculateCommissionWeek` and
+  the run list's `rpcGetCommissionWeekMarks` (admin and payroll admin). No
+  schema change: a recalculation is recorded as one `commission.recalculate`
+  audit row on the week's first run. The engine's loop is now
+  `proposeLines` in `ops/src/modules/commissions.ts`, called by the run and the
+  recalculation alike (the parity run is unchanged).
+
+New: `ops/test/commission-recalc.test.ts`, `tests/suites/ui-commission-recalc.js`
+(with the frozen `tests/suites/_lib/commissions-before-r6.txt`). Changed to the
+new words: the commission-line assertions in `tests/suites/ui-till-corrections.js`
+and `tests/suites/ui-missed-shifts.js`. Written first and seen failing, and
+against twelve deliberate mutations.

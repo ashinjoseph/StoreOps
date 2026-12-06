@@ -215,8 +215,8 @@ H.uiScripts().forEach(([label, js]) => {
       const s = w.sheets[w.sheets.length - 1];
       t.ok('it says who, which till and the day', s.title === 'Correct VAPE till: Dara Vance' && s.subtitle === '2026-09-12');
       t.ok('it shows what is recorded now', ['Cash counted $1,520.00', 'Expected cash $1,250.00', 'Variance +$270.00 (investigate)', 'Cash removed $1,420.00', 'Total $1,650.00'].every(x => s.bodyHTML.indexOf(x) !== -1));
-      t.ok('the cash handed over, the reconcile and the commission runs', s.bodyHTML.indexOf('already handed over: <strong>$300.00</strong>') !== -1 &&
-        s.bodyHTML.indexOf('This day has been reconciled.') !== -1 && s.bodyHTML.indexOf('week ending 2026-09-13 (proposed)') !== -1);
+      t.ok('the cash handed over, the reconcile and the commission run (card R6: where to recalculate it)', s.bodyHTML.indexOf('already handed over: <strong>$300.00</strong>') !== -1 &&
+        s.bodyHTML.indexOf('This day has been reconciled.') !== -1 && s.bodyHTML.indexOf('<div>A commission run covers this day: recalculate that week on the Commissions screen.</div>') !== -1);
       const d = w.dom();
       t.ok('the preview starts from the record', /\+\$270\.00 \(investigate\)/.test(d.get('tcSummary').innerHTML));
       d.type('tcCount', '1250');
@@ -239,7 +239,7 @@ H.uiScripts().forEach(([label, js]) => {
       const done = w.sheets[w.sheets.length - 1].bodyHTML;
       t.ok('then shows the server\'s figures, before and after', done.indexOf('Variance $270.00 → $0.00. Cash removed $1,420.00 → $1,150.00. Day\'s total $1,650.00 → $1,650.00.') !== -1);
       t.ok('says the day must be reconciled again', done.indexOf('This day was reconciled on the old figures: run the reconcile for it again.') !== -1);
-      t.ok('and that the commission run was not recalculated', done.indexOf('Commission run for the week ending 2026-09-13 used the old sales figures and has not been recalculated.') !== -1);
+      t.ok('and (card R6) that a commission run covers the day, to recalculate on the Commissions screen', done.indexOf('A commission run covers this day: recalculate that week on the Commissions screen.') !== -1);
       t.eq('and reloads the Sales screen', w.reloads, 1);
     }));
 
@@ -269,7 +269,7 @@ H.uiScripts().forEach(([label, js]) => {
     const ah = fn(world({ role: 'admin', ops: true }), 'tillCorrectionHTML_')(view({ handedOver: 300, reconciled: true, commissionRunsTouched: [{ runId: 'CR_1', weekEnd: '2026-09-13', status: 'proposed' }] }));
     const COVERS = '<div>A commission run covers this day: an admin or payroll admin will re-run it.</div>';
     t.ok('a manager\'s sheet says only that a commission run covers the day, and who re-runs it', mh.indexOf(COVERS) !== -1 && mh.indexOf('week ending') === -1 && mh.indexOf('CR_1') === -1 && mh.indexOf('proposed') === -1);
-    t.ok('everything else on it is an admin\'s sheet: the till, its cash and its sales', mh.replace(COVERS, '') === ah.replace('<div>Commission runs over this day: week ending 2026-09-13 (proposed)</div>', ''));
+    t.ok('everything else on it is an admin\'s sheet: the till, its cash and its sales', mh.replace(COVERS, '') === ah.replace('<div>A commission run covers this day: recalculate that week on the Commissions screen.</div>', ''));
     t.ok('no run over the day: the same words as an admin\'s', html(view(Object.assign({}, hidden, { commissionRunCovers: false }))).indexOf('<div>No commission run covers this day.</div>') !== -1);
     const res = fn(world({ role: 'manager', ops: true }), 'tillCorrectionResultHTML_')({
       session: session(), sales: salesRow(), changed: [{ field: 'cashSales', before: 1150, after: 1160 }], varianceBefore: 270, varianceAfter: 260,

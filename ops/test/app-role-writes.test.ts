@@ -36,7 +36,7 @@ const READ = new Set([
   "rpcGetActiveStaffForLogin", "rpcGetMe", "rpcGetBootstrap", "rpcGetStaffDirectory", "rpcGetMyOwedSummary", "rpcGetMyShiftState",
   "rpcCheckWhatsApp", "rpcGetWeekSchedule", "rpcGetPayrollOverview", "rpcGetOwedSummary", "rpcGetProposedBonuses", "rpcGetSalesDashboard",
   "rpcGetReconciliation", "rpcGetCashPosition", "rpcGetCashOutstandingFor", "rpcGetCashHandoverHistory", "rpcGetPaymentHistory",
-  "rpcGetCommissionRuns", "rpcGetCommissionRules", "rpcGetAllStaff", "rpcGetSettings", "rpcGetAttendanceDay", "rpcGetStaffAdmin",
+  "rpcGetCommissionRuns", "rpcGetCommissionRules", "rpcPreviewCommissionRecalc", "rpcGetCommissionWeekMarks", "rpcGetAllStaff", "rpcGetSettings", "rpcGetAttendanceDay", "rpcGetStaffAdmin",
   "rpcPreviewRateChange", "rpcGetTillCorrection", "rpcGetOpenTillsToClose", "rpcGetAssistantKeys", "rpcPreviewMissedShift", "rpcGetAuditLog",
   "rpcGetCommissionRunPaused", "rpcGetReceiptInbox", "rpcGetBusinesses", "rpcGetSalesByChannel", "rpcGetReceiptDraft", "rpcGetReceiptReview",
   "rpcGetReceiptSuppliers", "rpcGetReceiptBooks", "rpcGetLegacyPurchases", "rpcGetLegacySpellings", "rpcGetPriceFlags", "rpcGetItemCosts",
@@ -56,6 +56,8 @@ const COVERED: Record<string, string> = {
   rpcUpdateBusiness: "test/businesses.test.ts", rpcAddBusinessSign: "test/businesses.test.ts", rpcRemoveBusinessSign: "test/businesses.test.ts",
   rpcSetTillStore: "test/till-link.test.ts", rpcLinkTillStaff: "test/till-link.test.ts", rpcUnlinkTillStaff: "test/till-link.test.ts",
   rpcRunBackupNow: "test/backup-run.test.ts",
+  // Card R6: cancels and proposes bonuses (bonuses.status and notes, inserts): no grant changed for it.
+  rpcRecalculateCommissionWeek: "test/commission-recalc.test.ts",
   rpcEnterReceiptDraft: "test/receipt-drafts.test.ts", rpcSaveReceiptCorrection: "test/receipt-review.test.ts", rpcConfirmReceipt: "test/receipt-review.test.ts",
   rpcVoidReceipt: "test/receipt-review.test.ts", rpcCreateReceiptSupplier: "test/receipt-review.test.ts", rpcUpdateReceiptSupplier: "test/receipt-review.test.ts",
   rpcSetLegacyBusiness: "test/legacy-purchases.test.ts", rpcLinkLegacySupplier: "test/legacy-purchases.test.ts",

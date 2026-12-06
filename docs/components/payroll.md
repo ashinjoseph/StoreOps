@@ -127,7 +127,11 @@ its amount, and its status moves `pending → paid`.
   commission, once approved, is on their My Pay.
 - **Only `pending` bonuses are payable.** A `proposed` one is refused with
   "Approve it first", so nothing the [commission engine](commissions.md)
-  computes is paid until a person approves it.
+  computes is paid until a person approves it. That holds for a recalculated
+  week too (card R6): a changed amount is proposed again, what was already
+  paid is topped up by a proposed adjustment and never taken back, and a
+  payment racing a recalculation is refused if the recalculation cancelled the
+  bonus first ([recalculating a week](commissions.md#recalculating-a-week-operations-app)).
 
 ## Code map
 
@@ -160,6 +164,9 @@ undo) is on the [backlog](../guides/docs-process.md#known-gaps).
   app's role a change to a payment's amount, person, date or method, to a payment
   item, or to a bonus's amount, person, rule or run; undoing a payment (the void
   columns) and a bonus's status stay allowed ([ADR-0039](../adr/0039-the-app-role-may-update-only-the-columns-it-updates.md)).
+- **Dec 6, 2026 (card R6, review A11):** a recalculated commission week shows
+  on Payroll and My Pay only once its new proposals are approved; an adjustment
+  for a paid week is a separate bonus to approve and pay.
 - **Dec 6, 2026 (card R5, the owner):** a manager may correct their own day,
   and sees their own pay on it (nobody else's); commissions are hidden from a
   manager, their own stays on My Pay.

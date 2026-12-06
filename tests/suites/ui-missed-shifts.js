@@ -264,7 +264,7 @@ H.uiScripts().forEach(([label, js]) => {
       const done = w.sheets[w.sheets.length - 1];
       t.ok('then says what was created', done.title === '✓ VAPE shift entered' && done.bodyHTML.indexOf('Entered the VAPE till for Dara Vance on 2026-09-12, 09:00 to 17:00. Variance +$0.00 (OK). Cash removed $1,150.00. Total $1,650.00.') !== -1);
       t.ok('and what is now out of date, in a correction\'s words', done.bodyHTML.indexOf('This day was reconciled on the old figures: run the reconcile for it again.') !== -1 &&
-        done.bodyHTML.indexOf('Commission run for the week ending 2026-09-13 used the old sales figures and has not been recalculated.') !== -1);
+        done.bodyHTML.indexOf('A commission run covers this day: recalculate that week on the Commissions screen.') !== -1);
       t.eq('and reloads the Sales screen', w.reloads, 1);
     }));
   }

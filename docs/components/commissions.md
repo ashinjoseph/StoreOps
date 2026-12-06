@@ -77,6 +77,95 @@ Commissions group of [Settings](settings.md).
   never asks: the setting does not exist there.
 - Pausing and un-pausing is a `config.update` row in the audit log, with who.
 
+## Recalculating a week (Operations app)
+
+A till of a past week can be corrected, or a missed shift entered into it
+([shifts and the close](shifts-and-close.md#corrections-after-the-close)),
+after the week's run has proposed its commissions. The Run button cannot put
+that right: it covers last week only, and even forced it skips every rule that
+already proposed. Since card R6 (the owner asked for it after the review of
+Dec 5, item A11) an **admin** or a **payroll admin** recalculates the week
+([ADR-0038](../adr/0038-a-recalculated-week-replaces-proposals-and-adjusts-what-was-paid.md)).
+
+**Where.** On the Commissions screen each week's first run row offers
+**Recalculate this week**. A week whose sales were written to after its last
+calculation, and whose recalculation would change something, is marked
+**Sales changed since this run**. A week that has been recalculated says when,
+by whom and why, and what was paid more than the corrected sales give. The
+correction sheets tell an admin *A commission run covers this day: recalculate
+that week on the Commissions screen.* (a manager's sheet is as before: no
+figures, *an admin or payroll admin will re-run it*).
+
+**What it works out.** For that week, with the rules in force on its Monday and
+the sales **as they are now**, what each rule gives each person: the engine's
+own functions (`getActiveOn`, `aggregateByStaffCompany`, `proposeLines`), the
+same arithmetic, rounding and guards. It covers the active people and anyone
+holding a commission of that week (a person switched off since keeps theirs,
+recalculated). That is compared, rule by rule and person by person, with the
+week's commissions from that rule:
+
+| The week holds (for that rule and person) | The corrected sales give | What happens |
+|---|---|---|
+| nothing (or only cancelled ones) | an amount | a new **proposed** bonus; if a person had cancelled the earlier one, the preview says so |
+| a **proposed** bonus | a different amount | it is cancelled (note *Replaced by the recalculation of &lt;day&gt;*) and a new **proposed** one made |
+| a **proposed** bonus | nothing | it is cancelled |
+| an **approved** (pending, unpaid) bonus | a different amount / nothing | the same: cancelled and re-proposed (a person approves the new amount) / cancelled |
+| a **paid** bonus (or an approved one already part paid) | more | a **proposed** bonus for the difference only, note *Adjustment: week of &lt;Monday&gt; recalculated after its sales changed; &lt;paid&gt; already paid* |
+| a **paid** bonus | less, or nothing | nothing is created and nothing taken back: *&lt;name&gt; was paid $X more than the corrected sales give. Nothing is taken back automatically.* The figure is kept with the week |
+| anything | the same amount | no change |
+
+A legacy commission with no rule recorded is never touched; as in the engine,
+it blocks every percentage rule of that person and till. Nothing is deleted,
+nothing is changed in place, nothing becomes payable without a person: every
+new bonus is **proposed**. A new bonus carries the rule and the week like the
+engine's, so a later forced run or Monday run counts it and proposes nothing
+more for that rule.
+
+**Preview, then apply.** The sheet shows the preview in plain words (who, was
+→ now, what happens, the totals) and asks for a reason (3 to 300 characters).
+**Recalculate** is disabled when nothing would change. The apply works it all
+out again under the week's lock and refuses if anything it was worked out from
+changed since the preview (*Something changed since you looked: look again.*):
+the sales rows (a blank is not a 0), the rules, the people, the bonuses and
+what was paid on them. A payment of one of the bonuses at the same moment
+either comes first (the apply is refused; the new preview shows the
+adjustment) or after (the payment is refused: the bonus was cancelled).
+
+**A week that never had a run** is refused: *This week has no run: use Run.*
+The first calculation of a week is the run's. The current unfinished week, a
+future week and a week more than 370 days back are refused too.
+
+**The record.** The week is shown once: a recalculation adds no run row. It
+writes one audit row `commission.recalculate` on the week's first run (who,
+the reason, every bonus before, what was proposed and cancelled, what was paid
+more), plus the ordinary `bonus.cancelled` and `bonus.proposed` rows. The
+newest of those rows is the week's current answer. No column or table was
+added.
+
+**How a changed week is found** without slowing the run list: one query looks
+for a sales write (`till.correct`, `till.enter_missed`, `sales.create`,
+`sales.update`: a correction, a missed shift, a late close) on a day of the
+week after the week's last calculation; only those weeks are worked out in
+full, and marked only if the recalculation would change something. It misses
+changes that write no such row (a rule edited, a person switched off, a hand
+edit in the database): the button is on every week, and the preview is always
+the truth.
+
+### Worked example
+
+Maya Chen sells on vape; the rule is 5% of vape sales over $1,000.
+
+1. Monday's run: her week's sales are $1,500, so **$25.00** is proposed.
+2. Wednesday her till of the 22nd is corrected to $2,100. The week is marked.
+   The preview: *Maya Chen (Vape 5%, vape): $25.00 (proposed) is cancelled and
+   $55.00 is proposed for approval.* Recalculate; approve; pay **$55.00**.
+3. The till is corrected again, to $2,500 ($75.00 due). The preview: *$55.00
+   already paid; the corrected sales give $75.00: $20.00 more is proposed for
+   approval.* An adjustment of **$20.00**; approved and paid, $75.00 in all.
+4. It is corrected down, to $1,800 ($40.00 due). The preview: *Maya Chen was
+   paid $35.00 more than the corrected sales give. Nothing is taken back
+   automatically.* Nothing is created; the week shows the $35.00.
+
 ## How it works
 
 ```mermaid
@@ -118,8 +207,8 @@ sequenceDiagram
 A till correction in the Operations app
 ([shifts and the close](shifts-and-close.md#corrections-after-the-close))
 changes the sales figures a run summed but never recalculates a run or its
-proposals: the correction names each run whose week contains the day, and the
-admin decides whether to re-run it.
+proposals itself: the correction says a run covers the day, and an admin or
+payroll admin recalculates the week ([above](#recalculating-a-week-operations-app)).
 
 ## Rules it must not break
 
@@ -139,6 +228,11 @@ admin decides whether to re-run it.
   rule ID still blocks as it always did.
 - **A rule that would pay nothing is refused** at creation: a fixed rule needs
   an amount above zero, a percentage rule a percentage.
+- **A recalculation replaces proposals and adjusts what was paid; it never
+  edits, deletes or takes back** (card R6,
+  [ADR-0038](../adr/0038-a-recalculated-week-replaces-proposals-and-adjusts-what-was-paid.md)):
+  what it makes is proposed, an approved amount that changes is approved again,
+  and it applies only what its preview showed.
 
 ## Code map
 
@@ -150,6 +244,7 @@ admin decides whether to re-run it.
 | Trigger | Sheet menu: **Install Weekly Auto-Trigger**; Mondays at `commission_run_hour` |
 | Who sees (Operations app) | `ops/src/auth/roles.ts`: `requirePayViewer`, `viewerCanSeePay`; the handlers in `ops/src/rpc/handlers/commissions.ts` and `commission-rules.ts`; `ops/src/modules/till-corrections.ts` `commissionsFor`; page: `MORE_ITEMS` (`opsRoles`), `moreItemsFor_`, `prefetchTabs` |
 | Pause (Operations app) | `ops/src/cron.ts`: `runWeeklyCommissions` reads `commission_run_paused`; `ops/src/rpc/handlers/commission-pause.ts`: `rpcGetCommissionRunPaused`; `src/Index.html`: `commissionRunPaused_` |
+| Recalculate a week (Operations app) | `ops/src/modules/commission-recalc.ts`: `preview`, `apply`, `weekMarks`, `weekOf`; the engine's own `proposeLines`, `takenThisWeek`, `percentageRuleIdsOf` in `ops/src/modules/commissions.ts`; `ops/src/rpc/handlers/commission-recalc.ts`: `rpcPreviewCommissionRecalc`, `rpcRecalculateCommissionWeek`, `rpcGetCommissionWeekMarks`; `src/Index.html`: `commissionWeekMarks_`, `commissionRunRecalcHTML_`, `openCommissionRecalc_`, `commissionRecalcHTML_` |
 
 ## Tests
 
@@ -159,10 +254,17 @@ admin decides whether to re-run it.
 | `ops/test/manager-own-day.test.ts` (who sees) | card R5: the runs, the rules and the paused line answer an admin and a payroll admin and refuse a manager (router and handler, the current role mid-session) and an employee; no other answer a manager can get holds a run total, a percentage or another person's bonus; their own commission on My Pay |
 | `ops-ui-build` (the drawer) | card R5: in the Operations app no Commissions entry and no commission warm-up for a manager; inside Apps Script the drawer is the frozen one for every role; the three reads named only by their own screens |
 | `tests/suites/ui-audit-log.js` (the line) | "The Monday run is paused (Settings)." shows only in the Operations app and only when paused; Apps Script makes no call |
+| `ops/test/commission-recalc.test.ts` (recalculating a week) | card R6: the review's case through the router (run, correct, marked, preview, apply, approve, pay, Payroll and My Pay to the cent; again up: the adjustment; down: "paid more", nothing taken back); every line of the table with a percentage and a fixed rule crossing their thresholds both ways; part paid; rounding; a legacy row; a missed shift; a later forced and Monday run propose no duplicate and skip nothing; a week with no run; the fingerprint (sales, a blank for a 0, rules, approvals, people); two applies at once; an apply racing a payment both ways; the four roles through the router and the handler; the week and reason rules; a rule ending mid-week; a person switched off since; a blank sales figure; the marks |
+| `tests/suites/ui-commission-recalc.js` (the page) | card R6: what each role is offered, the mark and the recalculated line, the sheet's words and table, the reason, disabled when nothing changes, escaping; inside Apps Script the screen byte-identical to a frozen copy |
 | `commission-fixed` | a fee pays with or without sales; fee and commission both pay; order doesn't matter; once per week; stops when the rule ends; inactive pays nothing; deleted rule stops blocking; legacy rows still block; threshold makes a fee conditional; percentage rules unchanged; zero-paying rules refused |
 
 ## History
 
+- **Dec 6, 2026 (card R6, review A11, the owner):** an admin or payroll admin
+  can recalculate a past week whose sales changed (Operations app): proposals
+  are replaced, what was paid is adjusted by a proposed difference, nothing is
+  taken back; the week is marked when its sales changed since; the correction
+  sheets point to it ([ADR-0038](../adr/0038-a-recalculated-week-replaces-proposals-and-adjusts-what-was-paid.md)).
 - **Dec 6, 2026 (card R5, the owner):** commissions are hidden from a manager
   in the Operations app: the runs, the rules and the paused line are refused,
   the drawer does not offer the screen, and a till correction says only that a

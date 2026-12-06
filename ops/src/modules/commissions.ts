@@ -208,8 +208,132 @@ function dateOf(v: Date | string): Date {
   return d;
 }
 
-interface Taken {
+export interface Taken {
   ruleId: string;
+}
+
+/** What the engine writes for one line: the line and its bonus's reason. */
+export interface WrittenLine {
+  line: ProposedLine;
+  reason: string;
+}
+
+/** The ids of every percentage rule (a blank type is one), on or off: the rules that may block a percentage rule. */
+export async function percentageRuleIdsOf(db: Db): Promise<Set<string>> {
+  return new Set((await commissionRules.getAll(db)).filter((r) => r.ruleType !== "fixed").map((r) => r.ruleId));
+}
+
+function noteTaken(have: Map<string, Taken[]>, staffId: string, company: string, ruleId: string): void {
+  const k = staffId + "|" + company;
+  const list = have.get(k);
+  if (list) list.push({ ruleId });
+  else have.set(k, [{ ruleId }]);
+}
+
+/**
+ * The week's commissions that are not cancelled, by 'staffId|company', each with its rule ('' for a legacy row
+ * written before rules were recorded), read once. `keep` chooses which count: the engine keeps all of them; a
+ * recalculation only the legacy rows (commission-recalc.ts).
+ */
+export async function takenThisWeek(db: Db, periodStart: string, periodEnd: string, keep: (ruleId: string) => boolean): Promise<Map<string, Taken[]>> {
+  const have = new Map<string, Taken[]>();
+  const existing = await db.query<{ staff_id: string; company: string | null; source_rule_id: string | null }>(
+    `select staff_id, company, source_rule_id from ops.bonuses
+      where type = 'commission' and status <> 'cancelled' and period_start = $1 and period_end = $2`,
+    [periodStart, periodEnd],
+  );
+  for (const b of existing) {
+    const ruleId = (b.source_rule_id || "").trim();
+    if (keep(ruleId)) noteTaken(have, (b.staff_id || "").trim(), (b.company || "").trim(), ruleId);
+  }
+  return have;
+}
+
+export interface ProposeArgs {
+  /** The rules in force on the week's first day, in rule order. */
+  rules: readonly commissionRules.RuleRecord[];
+  /** The people a rule may cover (the engine: the active ones). */
+  people: readonly staff.StaffRecord[];
+  /** The week's sales by 'staffId|company' (sales.aggregateByStaffCompany). */
+  salesMap: ReadonlyMap<string, sales.StaffCompanyTotal>;
+  percentageRuleIds: ReadonlySet<string>;
+  /** What each person already has this week; each line made here is added to it as it goes. */
+  have: Map<string, Taken[]>;
+  /** The id of each line, called in the order the lines are made. */
+  newBonusId: () => string;
+}
+
+/**
+ * The engine's arithmetic and guards for one week (see the header): what each rule pays each person it covers,
+ * rules then people. Writes nothing. runForWeek writes what this answers; a recalculation compares it with what
+ * the week holds (commission-recalc.ts), so the two cannot drift.
+ */
+export function proposeLines(a: ProposeArgs): WrittenLine[] {
+  const { rules, salesMap, percentageRuleIds, have } = a;
+  const allStaff = a.people;
+  const written: WrittenLine[] = [];
+  for (const rule of rules) {
+    // Determine which staff this rule covers
+    const targetStaff = rule.appliesTo === "all_staff" ? allStaff : allStaff.filter((s) => s.staffId === rule.staffId);
+    const isFixed = rule.ruleType === "fixed";
+
+    for (const person of targetStaff) {
+      const key = person.staffId + "|" + rule.company;
+      const row = salesMap.get(key);
+      const salesTotal = row ? row.total : 0;
+
+      // A percentage rule needs sales above the threshold to earn anything. A fixed rule only consults the
+      // threshold when one is set (ADR-0013).
+      if (isFixed) {
+        if (rule.threshold > 0 && salesTotal <= rule.threshold + 0.005) continue;
+      } else if (!row || salesTotal <= rule.threshold + 0.005) {
+        continue;
+      }
+
+      // Layered rules of the same kind must not double-pay. A fee asks only whether IT has already paid
+      // this week; a percentage rule ignores rows a fee produced, so the two can both land.
+      const mine = have.get(key) ?? [];
+      const already = isFixed ? mine.some((b) => b.ruleId === rule.ruleId) : mine.some((b) => !b.ruleId || percentageRuleIds.has(b.ruleId));
+      if (already) continue;
+
+      let amount: number;
+      let reason: string;
+      if (isFixed) {
+        amount = roundMoney(rule.fixedAmount);
+        reason =
+          "Weekly fixed amount: " +
+          rule.name +
+          (rule.threshold > 0
+            ? " (" + rule.company + " sales of " + formatMoney(salesTotal) + " over " + formatMoney(rule.threshold) + " threshold)"
+            : " (" + rule.company + ", not tied to sales)");
+      } else {
+        const excess = roundMoney(salesTotal - rule.threshold);
+        amount = roundMoney((excess * rule.percentage) / 100);
+        reason = "Weekly commission: " + rule.company + " sales of " + formatMoney(salesTotal) + " over " + formatMoney(rule.threshold) + " threshold @ " + rule.percentage + "%";
+      }
+      if (amount <= 0.005) continue;
+
+      // What Bonuses.propose refuses, refused here (it ran after the guards, as this does).
+      if (!rule.company || COMPANIES.indexOf(rule.company) === -1) throw new Error("Invalid company: " + rule.company);
+
+      const line: ProposedLine = {
+        bonusId: a.newBonusId(),
+        staffId: person.staffId,
+        staffName: person.name,
+        company: rule.company,
+        ruleId: rule.ruleId,
+        ruleType: rule.ruleType,
+        sales: salesTotal,
+        threshold: rule.threshold,
+        percentage: isFixed ? 0 : rule.percentage,
+        fixedAmount: isFixed ? rule.fixedAmount : 0,
+        amount,
+      };
+      written.push({ line, reason });
+      noteTaken(have, person.staffId, rule.company, rule.ruleId);
+    }
+  }
+  return written;
 }
 
 /**
@@ -260,97 +384,21 @@ export async function runForWeek(db: Tx, input: RunInput, deps: EngineDeps): Pro
 
   // Which rules may block a percentage rule: the other percentage rules. Named this way round on purpose
   // (ADR-0013): a fee whose rule was ended stops blocking anything.
-  const percentageRuleIds = new Set((await commissionRules.getAll(db)).filter((r) => r.ruleType !== "fixed").map((r) => r.ruleId));
+  const percentageRuleIds = await percentageRuleIdsOf(db);
 
   // What each person already has this week: every commission that is not cancelled, read once. (The old
   // code asked Bonuses.existsCommissionFor per person and rule; the Sheet showed it what the run had
   // already written, so what this run proposes is added to the list as it goes.)
   const periodStart = weekDay;
   const periodEnd = formatDate(weekEnd);
-  const have = new Map<string, Taken[]>();
-  const note = (staffId: string, company: string, ruleId: string): void => {
-    const k = staffId + "|" + company;
-    const list = have.get(k);
-    if (list) list.push({ ruleId });
-    else have.set(k, [{ ruleId }]);
-  };
-  const existing = await db.query<{ staff_id: string; company: string | null; source_rule_id: string | null }>(
-    `select staff_id, company, source_rule_id from ops.bonuses
-      where type = 'commission' and status <> 'cancelled' and period_start = $1 and period_end = $2`,
-    [periodStart, periodEnd],
-  );
-  for (const b of existing) note((b.staff_id || "").trim(), (b.company || "").trim(), (b.source_rule_id || "").trim());
+  const have = await takenThisWeek(db, periodStart, periodEnd, () => true);
 
-  const lines: ProposedLine[] = [];
-  const staffWithCommission = new Set<string>();
+  // What is written for each line, in the order proposed (rules, then people: proposeLines).
+  const written = proposeLines({ rules, people: allStaff, salesMap, percentageRuleIds, have, newBonusId: () => newId("B", idDeps) });
+  const lines: ProposedLine[] = written.map((w) => w.line);
+  const staffWithCommission = new Set(lines.map((l) => l.staffId));
   let totalAmount = 0;
-  // What is written for each line, in the order proposed.
-  const written: Array<{ line: ProposedLine; reason: string }> = [];
-
-  for (const rule of rules) {
-    // Determine which staff this rule covers
-    const targetStaff = rule.appliesTo === "all_staff" ? allStaff : allStaff.filter((s) => s.staffId === rule.staffId);
-    const isFixed = rule.ruleType === "fixed";
-
-    for (const person of targetStaff) {
-      const key = person.staffId + "|" + rule.company;
-      const row = salesMap.get(key);
-      const salesTotal = row ? row.total : 0;
-
-      // A percentage rule needs sales above the threshold to earn anything. A fixed rule only consults the
-      // threshold when one is set (ADR-0013).
-      if (isFixed) {
-        if (rule.threshold > 0 && salesTotal <= rule.threshold + 0.005) continue;
-      } else if (!row || salesTotal <= rule.threshold + 0.005) {
-        continue;
-      }
-
-      // Layered rules of the same kind must not double-pay. A fee asks only whether IT has already paid
-      // this week; a percentage rule ignores rows a fee produced, so the two can both land.
-      const mine = have.get(key) ?? [];
-      const already = isFixed ? mine.some((b) => b.ruleId === rule.ruleId) : mine.some((b) => !b.ruleId || percentageRuleIds.has(b.ruleId));
-      if (already) continue;
-
-      let amount: number;
-      let reason: string;
-      if (isFixed) {
-        amount = roundMoney(rule.fixedAmount);
-        reason =
-          "Weekly fixed amount: " +
-          rule.name +
-          (rule.threshold > 0
-            ? " (" + rule.company + " sales of " + formatMoney(salesTotal) + " over " + formatMoney(rule.threshold) + " threshold)"
-            : " (" + rule.company + ", not tied to sales)");
-      } else {
-        const excess = roundMoney(salesTotal - rule.threshold);
-        amount = roundMoney((excess * rule.percentage) / 100);
-        reason = "Weekly commission: " + rule.company + " sales of " + formatMoney(salesTotal) + " over " + formatMoney(rule.threshold) + " threshold @ " + rule.percentage + "%";
-      }
-      if (amount <= 0.005) continue;
-
-      // What Bonuses.propose refuses, refused here (it ran after the guards, as this does).
-      if (!rule.company || COMPANIES.indexOf(rule.company) === -1) throw new Error("Invalid company: " + rule.company);
-
-      const line: ProposedLine = {
-        bonusId: newId("B", idDeps),
-        staffId: person.staffId,
-        staffName: person.name,
-        company: rule.company,
-        ruleId: rule.ruleId,
-        ruleType: rule.ruleType,
-        sales: salesTotal,
-        threshold: rule.threshold,
-        percentage: isFixed ? 0 : rule.percentage,
-        fixedAmount: isFixed ? rule.fixedAmount : 0,
-        amount,
-      };
-      lines.push(line);
-      written.push({ line, reason });
-      note(person.staffId, rule.company, rule.ruleId);
-      staffWithCommission.add(person.staffId);
-      totalAmount = roundMoney(totalAmount + amount);
-    }
-  }
+  for (const l of lines) totalAmount = roundMoney(totalAmount + l.amount);
 
   // Every proposal in one statement, status proposed (never pending, never paid).
   if (written.length > 0) {

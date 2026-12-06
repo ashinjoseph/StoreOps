@@ -198,8 +198,12 @@ The rules, in this order:
     and the sales row keeps its id and place. The answer says what is now
     stale: a reconcile result for that till and day (*run the reconcile for it
     again*: [Running a past day again](reconcile.md#running-a-past-day-again)), each commission run whose week contains the day when the sales
-    figures changed (*not recalculated*), and the next cstore close when the
+    figures changed, and the next cstore close when the
     reserve count changed (its expected cash was measured against the old count).
+    Since card R6 an admin's sheet says *A commission run covers this day:
+    recalculate that week on the Commissions screen.*, where the week is marked
+    **Sales changed since this run**
+    ([Recalculating a week](commissions.md#recalculating-a-week-operations-app)).
 12. A correction that changes nothing writes nothing.
 
 **Worked example — a cash count typed as 1,520.00 that was 1,250.00.** Dara
@@ -297,8 +301,9 @@ comes from `closeFigures`, as for a close and a correction. The rules, in order:
     as stored, and the reason. Nothing is sent anywhere: no WhatsApp message, no
     Clover call, no reconcile.
 13. The answer says what went stale, as a correction does: a reconcile result
-    for that day and till, each commission run whose week contains the day, the
-    next cstore close.
+    for that day and till, each commission run whose week contains the day (an
+    admin is told to recalculate that week on the Commissions screen, card R6),
+    the next cstore close.
 
 A row written today for a past day is written after every close before it:
 `sales.seq` puts it last among that day's rows on the Sales screen. Totals do
@@ -437,6 +442,11 @@ button enabled. Apps Script keeps its old `call`.
   to its opening; the close and a till correction still write the figures. A
   second close of the same till no longer rewrites the sales row's id, person,
   till and day ([ADR-0039](../adr/0039-the-app-role-may-update-only-the-columns-it-updates.md)).
+- **R6 (Dec 6, review A11):** after a correction or a missed shift an admin's
+  sheet says *A commission run covers this day: recalculate that week on the
+  Commissions screen.*, and the week can be recalculated there
+  ([commissions](commissions.md#recalculating-a-week-operations-app)); a
+  manager's line is unchanged.
 - **R5 (Dec 6, the owner):** a manager can correct a closed till's money
   figures (not an admin's or a payroll admin's), and enter their own or another
   manager's missed shift; their own are marked `Own till: ` / `Own day: ` in the

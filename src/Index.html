@@ -3535,7 +3535,7 @@
       (d.commissionsHidden
         ? (d.commissionRunCovers ? '<div>A commission run covers this day: an admin or payroll admin will re-run it.</div>' : '<div>No commission run covers this day.</div>')
         : d.commissionRunsTouched && d.commissionRunsTouched.length
-        ? '<div>Commission runs over this day: ' + d.commissionRunsTouched.map(x => 'week ending ' + esc(x.weekEnd || '?') + ' (' + esc(x.status) + ')').join(', ') + '</div>'
+        ? '<div>A commission run covers this day: recalculate that week on the Commissions screen.</div>'
         : '<div>No commission run covers this day.</div>') +
       '</div>';
     if (!d.canCorrect) {
@@ -3618,7 +3618,8 @@
   // answer names no run, week or state, only that one covers the day (card R5).
   function commissionStaleNotes_(res) {
     if (res.commissionsHidden) return res.commissionRunCovers ? ['A commission run covers this day and used the old sales figures: an admin or payroll admin will re-run it.'] : [];
-    return (res.commissionRunsTouched || []).map(x => 'Commission run ' + esc(x.weekEnd ? 'for the week ending ' + x.weekEnd : x.runId) + ' used the old sales figures and has not been recalculated.');
+    // Card R6: an admin or payroll admin recalculates the week on the Commissions screen.
+    return (res.commissionRunsTouched || []).length ? ['A commission run covers this day: recalculate that week on the Commissions screen.'] : [];
   }
 
   // What the server says has changed and gone stale, in words.
@@ -5696,14 +5697,15 @@
       view.innerHTML = '<div class="loading"><div class="spinner"></div>Loading commissions…</div>';
     }
     try {
-      const [runs, proposed, paused] = await Promise.all([
+      const [runs, proposed, paused, marks] = await Promise.all([
         cachedCall('rpcGetCommissionRuns', [state.token, 12], TTL_SEMI, { force }),
         canSeeProposed
           ? cachedCall('rpcGetProposedBonuses', [state.token], TTL_SEMI, { force }).catch(() => [])
           : Promise.resolve([]),
         commissionRunPaused_(force),
+        commissionWeekMarks_(force, canSeeProposed),
       ]);
-      renderCommissionsTab(runs, proposed, paused);
+      renderCommissionsTab(runs, proposed, paused, marks);
     } catch (e) {
       handleRpcError(e, view);
     }
@@ -5723,11 +5725,47 @@
     }
   }
 
-  function renderCommissionsTab(runs, proposed, paused) {
+  // Card R6: each week's first run, last recalculation and whether its sales changed since. Only the Operations
+  // app can recalculate a week, and only for an admin or a payroll admin; in Apps Script no call is made and the
+  // screen is as it was. A failed read just means no marks.
+  async function commissionWeekMarks_(force, canSee) {
+    if (!isOpsApp_() || !canSee) return [];
+    try {
+      const data = await cachedCall('rpcGetCommissionWeekMarks', [state.token], TTL_SEMI, { force });
+      return Array.isArray(data) ? data : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  // The lines a week's first run row gains in the Operations app (card R6): when it was recalculated, by whom
+  // and why; what was paid more than the corrected sales give; the mark; and the button.
+  function commissionRunRecalcHTML_(m) {
+    let html = '';
+    if (m.recalculatedAt) {
+      html += '<div class="history-meta">First run ' + esc(m.firstComputedAt ? fmtDate(m.firstComputedAt) : '—') +
+        ' · recalculated ' + esc(fmtDate(m.recalculatedAt)) + (m.recalculatedByName ? ' by ' + esc(m.recalculatedByName) : '') +
+        (m.recalculationReason ? ': ' + esc(m.recalculationReason) : '') + '</div>';
+    }
+    if (Number(m.overpaid) > 0.005) {
+      html += '<div class="history-meta" style="color:#92611a">Paid ' + money(m.overpaid) + ' more than the corrected sales give. Nothing is taken back automatically.</div>';
+    }
+    if (m.salesChanged) {
+      html += '<div class="recalc-mark" style="display:inline-block;margin-top:6px;background:#fef3c7;border:1px solid #f59e0b;border-radius:6px;padding:3px 8px;font-size:11px;font-weight:700;color:#92611a">Sales changed since this run</div>';
+    }
+    if (m.recalculable) {
+      html += '<div style="margin-top:6px"><button class="proposed-btn" data-recalc-week="' + esc(m.weekStart) + '" style="padding:7px 10px;font-size:12px;border:1px solid #c7cad1;border-radius:8px;background:#fff;font-weight:600">Recalculate this week</button></div>';
+    }
+    return html;
+  }
+
+  function renderCommissionsTab(runs, proposed, paused, marks) {
     const view = $('view-commissions');
     runs = runs || [];
     proposed = proposed || [];
     const canRun = state.me.role === 'admin' || state.me.role === 'payroll_admin';
+    const recalcOf = {};
+    if (isOpsApp_() && canRun) (marks || []).forEach(m => { if (m && m.firstRunId) recalcOf[m.firstRunId] = m; });
 
     let html = moreBack();
     if (paused === true && isOpsApp_()) {
@@ -5789,6 +5827,7 @@
                 (r.computedByName ? ' by ' + esc(r.computedByName) : '') +
               '</div>' +
               (r.notes ? '<div class="history-meta" style="font-style:italic">' + esc(r.notes) + '</div>' : '') +
+              (recalcOf[r.runId] ? commissionRunRecalcHTML_(recalcOf[r.runId]) : '') +
             '</div>' +
             '<div class="history-amount">' + money(r.totalCommissionAmount) + '</div>' +
           '</div>' +
@@ -5816,6 +5855,9 @@
             loadCommissionsTab();
           } catch (e) { toast(e.message, 'error'); b.disabled = false; }
         };
+      });
+      view.querySelectorAll('[data-recalc-week]').forEach(b => {
+        b.onclick = () => openCommissionRecalc_(b.dataset.recalcWeek);
       });
       view.querySelectorAll('[data-cancel]').forEach(b => {
         b.onclick = async () => {
@@ -5851,6 +5893,91 @@
       toast(e.message, 'error');
       if (btn) btn.disabled = false;
     }
+  }
+
+  // ── Recalculate a past week (card R6, Operations app only) ──
+  // The preview in plain words: who, what the week holds for each rule and what the corrected sales give, and
+  // what happens. A table of three columns that fits a phone 390 wide.
+  function commissionRecalcWhat_(l) {
+    if (l.action === 'new') return 'Propose ' + money(l.propose) + (l.personCancelled ? ' (a person had cancelled the earlier one)' : '');
+    if (l.action === 'replace') return 'Cancel ' + money(l.open) + ', propose ' + money(l.propose);
+    if (l.action === 'cancel') return 'Cancel ' + money(l.open);
+    if (l.action === 'adjust') return 'Propose ' + money(l.propose) + ' more (' + money(l.committed) + ' paid)' + (l.open > 0.005 ? '; cancel ' + money(l.open) : '');
+    if (l.action === 'overpaid') return 'Paid ' + money(l.overpaid) + ' more: nothing taken back' + (l.open > 0.005 ? '; cancel ' + money(l.open) : '');
+    return 'No change';
+  }
+
+  function commissionRecalcHTML_(p) {
+    const lines = p.lines || [];
+    const t = p.totals || {};
+    let html = '<div id="crPreview" style="font-size:13px;color:#1a1a1a;line-height:1.5">' +
+      '<div>Week of ' + esc(p.weekStart) + ' to ' + esc(p.weekEnd) + ', with the sales as they are now and the rules of that Monday.</div>';
+    if (!lines.length) {
+      html += '<div style="margin-top:10px">No rule gives anyone anything this week, and nothing was proposed.</div>';
+    } else {
+      html += '<table id="crTable" style="width:100%;border-collapse:collapse;margin-top:10px;font-size:12px;table-layout:fixed">' +
+        '<tr style="text-align:left;color:#6a6e79"><th style="width:34%;padding:4px 4px 4px 0">Who</th><th style="width:28%;padding:4px">Was → now</th><th style="padding:4px 0 4px 4px">What happens</th></tr>';
+      lines.forEach(l => {
+        const sales = l.salesNow === null || l.salesNow === undefined ? 'no sales recorded' : 'sales ' + money(l.salesNow);
+        html += '<tr style="border-top:1px solid #e5e7eb;vertical-align:top' + (l.action === 'none' ? ';color:#6a6e79' : '') + '">' +
+          '<td style="padding:6px 4px 6px 0;overflow-wrap:anywhere"><strong>' + esc(l.staffName) + '</strong><div style="font-size:11px;color:#6a6e79">' + esc(l.ruleName) + ' · ' + esc(l.company) + ' · ' + esc(sales) + '</div></td>' +
+          '<td style="padding:6px 4px">' + money(l.was) + ' → ' + money(l.now) + '</td>' +
+          '<td style="padding:6px 0 6px 4px;overflow-wrap:anywhere">' + esc(commissionRecalcWhat_(l)) + '</td>' +
+        '</tr>';
+      });
+      html += '</table>';
+    }
+    if (p.changes > 0) {
+      html += '<ul id="crWords" style="margin:10px 0 0;padding-left:18px">' + (p.words || []).map(w => '<li>' + esc(w) + '</li>').join('') + '</ul>' +
+        '<div id="crTotals" style="margin-top:8px">To propose for approval: <strong>' + money(t.proposed) + '</strong> · to cancel: <strong>' + money(t.cancelled) + '</strong>' +
+        (t.overpaid > 0.005 ? ' · paid more than the corrected sales give: <strong>' + money(t.overpaid) + '</strong>' : '') + '</div>' +
+        '<div style="margin-top:6px;color:#6a6e79">Nothing becomes payable until a person approves it, and nothing already paid is taken back.</div>' +
+        '<div class="sheet-field" style="margin-top:10px"><label>Reason (required)</label><input id="crReason" type="text" maxlength="300" placeholder="e.g. Till of the 22nd was corrected"></div>';
+    } else {
+      html += '<div id="crNothing" style="margin-top:10px;font-weight:600">Nothing would change.</div>';
+    }
+    return html + '</div>';
+  }
+
+  async function openCommissionRecalc_(weekStart) {
+    openSheet({
+      title: 'Recalculate this week', subtitle: weekStart,
+      bodyHTML: '<div class="loading"><div class="spinner"></div>Loading…</div>',
+      actionsHTML: '<button class="sheet-cancel" onclick="closeSheet()">Close</button>',
+    });
+    let p;
+    try {
+      p = await call('rpcPreviewCommissionRecalc', state.token, { weekStart });
+    } catch (e) {
+      handleRpcError(e, $('sheetBody'));
+      return;
+    }
+    openSheet({
+      title: 'Recalculate this week', subtitle: weekStart,
+      bodyHTML: commissionRecalcHTML_(p),
+      actionsHTML: '<button class="sheet-cancel" onclick="closeSheet()">Close</button>' +
+        '<button class="sheet-submit" id="crApply"' + (p.changes > 0 ? '' : ' disabled') + '>Recalculate</button>',
+    });
+    const btn = $('crApply');
+    if (!btn || !(p.changes > 0)) return;
+    btn.onclick = async () => {
+      const reason = String($('crReason').value || '').trim();
+      if (reason.length < 3) { toast('Give a reason (at least 3 characters)', 'error'); return; }
+      haptic();
+      btn.disabled = true;
+      btn.textContent = 'Recalculating…';
+      try {
+        const res = await call('rpcRecalculateCommissionWeek', state.token, { weekStart, reason, fingerprint: p.fingerprint });
+        const n = (res.proposedBonusIds || []).length;
+        closeSheet();
+        toast('✓ Week recalculated: ' + n + ' proposed for approval', 'success');
+        loadCommissionsTab(true);
+      } catch (e) {
+        toast(e.message, 'error');
+        btn.disabled = false;
+        btn.textContent = 'Recalculate';
+      }
+    };
   }
 
   // ============================================================

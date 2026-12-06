@@ -50,6 +50,7 @@ requests and the code. Their dates are when the decision took effect.
 | [0035](0035-the-report-pages-need-a-secret-in-the-link.md) | The report pages need a secret in the link: closed by default, one button makes a new link, a message carries only this app's | Accepted | 2026-12 |
 | [0036](0036-closing-someone-elses-till-is-its-own-call-with-a-reason.md) | Closing someone else's till is its own call, `rpcCloseTillFor`: a manager or admin, a reason of 3 to 300 characters, the till and its cash stay the cashier's; `rpcCloseShift` is unchanged | Accepted | 2026-12 |
 | [0037](0037-a-day-can-reopen-and-a-manager-can-correct-it.md) | A worked day reopens when a till opens again (a gap over 30 minutes is not worked), and a manager can correct an employee's day | Accepted | 2026-12 |
+| [0038](0038-a-recalculated-week-replaces-proposals-and-adjusts-what-was-paid.md) | A recalculated commission week replaces its proposals and proposes the difference on what was paid; nothing is edited, deleted or taken back | Accepted | 2026-12 |
 | [0039](0039-the-app-role-may-update-only-the-columns-it-updates.md) | The app's database role may update only the columns the app's code updates; amounts, people and days of money records are refused by the database | Accepted | 2026-12 |
 
 ## When to write one

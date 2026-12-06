@@ -1,0 +1,164 @@
+// Frozen before card R6 (commit 986e830): the Commissions screen exactly as it was.
+// Inside Apps Script the page must still render what these render (tests/suites/ui-commission-recalc.js).
+async function loadCommissionsTab(force) {
+    const view = $('view-commissions');
+    const canSeeProposed = state.me.role === 'admin' || state.me.role === 'payroll_admin';
+    const fresh = cacheFresh('rpcGetCommissionRuns', [state.token, 12], TTL_SEMI) &&
+      (!canSeeProposed || cacheFresh('rpcGetProposedBonuses', [state.token], TTL_SEMI));
+    if (force || !fresh) {
+      view.innerHTML = '<div class="loading"><div class="spinner"></div>Loading commissions…</div>';
+    }
+    try {
+      const [runs, proposed, paused] = await Promise.all([
+        cachedCall('rpcGetCommissionRuns', [state.token, 12], TTL_SEMI, { force }),
+        canSeeProposed
+          ? cachedCall('rpcGetProposedBonuses', [state.token], TTL_SEMI, { force }).catch(() => [])
+          : Promise.resolve([]),
+        commissionRunPaused_(force),
+      ]);
+      renderCommissionsTab(runs, proposed, paused);
+    } catch (e) {
+      handleRpcError(e, view);
+    }
+  }
+
+async function commissionRunPaused_(force) {
+    if (!isOpsApp_()) return false;
+    try {
+      const data = await cachedCall('rpcGetCommissionRunPaused', [state.token], TTL_SEMI, { force });
+      return !!data && data.paused === true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+function renderCommissionsTab(runs, proposed, paused) {
+    const view = $('view-commissions');
+    runs = runs || [];
+    proposed = proposed || [];
+    const canRun = state.me.role === 'admin' || state.me.role === 'payroll_admin';
+
+    let html = moreBack();
+    if (paused === true && isOpsApp_()) {
+      html += '<div id="commissionPausedLine" style="background:#fef3c7;border:1px solid #f59e0b;border-radius:8px;padding:8px 10px;font-size:12px;font-weight:600;margin-bottom:10px">' +
+        'The Monday run is paused (Settings).</div>';
+    }
+
+    // Run-engine card
+    if (canRun) {
+      html += '<div class="payroll-totals" style="text-align:left">' +
+        '<div class="payroll-totals-label">RUN COMMISSION ENGINE</div>' +
+        '<div style="font-size:12px;color:#4a4e59;margin:4px 0 10px;line-height:1.5">' +
+          'Computes commissions for the previous full week (Mon–Sun) using all active rules. ' +
+          'Idempotent: if already run this week, nothing happens unless forced.' +
+        '</div>' +
+        '<button class="btn-primary" id="runEngineBtn" style="padding:10px 14px;font-size:13px">▶ Run for last week</button>' +
+        ' <button class="btn-primary" id="runEngineForceBtn" style="padding:10px 14px;font-size:13px;background:#92611a">⟳ Force re-run</button>' +
+      '</div>';
+    }
+
+    // Proposed commissions
+    if (canRun) {
+      html += '<div class="recent-title" style="margin-top:14px;margin-bottom:8px">⏳ PROPOSED COMMISSIONS — NEEDS APPROVAL (' + proposed.length + ')</div>';
+      if (proposed.length === 0) {
+        html += '<div class="empty" style="padding:20px"><div class="empty-icon">✓</div>No proposed commissions awaiting approval.</div>';
+      } else {
+        proposed.forEach(p => {
+          html += '<div class="proposed-card">' +
+            '<div class="proposed-card-head">' +
+              '<div class="proposed-name">' + esc(p.staffName) + '</div>' +
+              '<div class="proposed-amount">' + money(p.amount) + '</div>' +
+            '</div>' +
+            '<div class="proposed-meta">' + esc(p.reason || '') + '</div>' +
+            '<div class="proposed-actions">' +
+              '<button class="proposed-btn proposed-btn-cancel" data-cancel="' + esc(p.bonusId) + '">Cancel</button>' +
+              '<button class="proposed-btn proposed-btn-approve" data-approve="' + esc(p.bonusId) + '">Approve</button>' +
+            '</div>' +
+          '</div>';
+        });
+      }
+    }
+
+    // Past runs
+    html += '<div class="recent-title" style="margin-top:14px;margin-bottom:8px">📜 PAST RUNS (' + runs.length + ')</div>';
+    if (runs.length === 0) {
+      html += '<div class="empty" style="padding:20px"><div class="empty-icon">🗒️</div>No commission runs yet.</div>';
+    } else {
+      runs.forEach(r => {
+        const ws = r.weekStart ? fmtDate(r.weekStart) : '—';
+        const we = r.weekEnd ? fmtDate(r.weekEnd) : '—';
+        const computedAt = r.computedAt ? fmtDate(r.computedAt) : '—';
+        html += '<div class="history-item">' +
+          '<div class="history-head">' +
+            '<div style="flex:1;min-width:0">' +
+              '<div class="history-name">' + esc(ws) + ' → ' + esc(we) + '</div>' +
+              '<div class="history-meta">' +
+                r.bonusesCreated + ' bonus' + (r.bonusesCreated === 1 ? '' : 'es') + ' · ' +
+                r.staffCount + ' staff · computed ' + esc(computedAt) +
+                (r.computedByName ? ' by ' + esc(r.computedByName) : '') +
+              '</div>' +
+              (r.notes ? '<div class="history-meta" style="font-style:italic">' + esc(r.notes) + '</div>' : '') +
+            '</div>' +
+            '<div class="history-amount">' + money(r.totalCommissionAmount) + '</div>' +
+          '</div>' +
+        '</div>';
+      });
+    }
+
+    view.innerHTML = html;
+
+    if (canRun) {
+      const runBtn = $('runEngineBtn');
+      if (runBtn) runBtn.onclick = () => triggerCommissionRun(false);
+      const forceBtn = $('runEngineForceBtn');
+      if (forceBtn) forceBtn.onclick = () => {
+        if (!confirm('Force re-run? This will compute again for the same week even if a run already exists.')) return;
+        triggerCommissionRun(true);
+      };
+      view.querySelectorAll('[data-approve]').forEach(b => {
+        b.onclick = async () => {
+          haptic();
+          b.disabled = true;
+          try {
+            await call('rpcApproveBonus', state.token, b.dataset.approve);
+            toast('✓ Bonus approved', 'success');
+            loadCommissionsTab();
+          } catch (e) { toast(e.message, 'error'); b.disabled = false; }
+        };
+      });
+      view.querySelectorAll('[data-cancel]').forEach(b => {
+        b.onclick = async () => {
+          if (!confirm('Cancel this proposed commission?')) return;
+          haptic();
+          b.disabled = true;
+          try {
+            await call('rpcCancelBonus', state.token, b.dataset.cancel, 'Cancelled from Commissions view');
+            toast('Cancelled', 'warning');
+            loadCommissionsTab();
+          } catch (e) { toast(e.message, 'error'); b.disabled = false; }
+        };
+      });
+    }
+  }
+
+async function triggerCommissionRun(force) {
+    const btn = $('runEngineBtn') || $('runEngineForceBtn');
+    if (btn) btn.disabled = true;
+    haptic();
+    try {
+      const result = (await call('rpcRunCommissionEngine', state.token, force === true)) || {};
+      if (result.skipped) {
+        const range = (result.weekStart && result.weekEnd)
+          ? fmtDate(result.weekStart) + '–' + fmtDate(result.weekEnd) : 'that week';
+        toast('Commissions for ' + range + ' were already computed. Tap "⟳ Force re-run" to recompute.', 'warning');
+      } else {
+        toast('✓ Created ' + (result.bonusesProposed ? result.bonusesProposed.length : 0) +
+              ' commission(s), total ' + money(result.totalAmount || 0), 'success');
+      }
+      loadCommissionsTab();
+    } catch (e) {
+      toast(e.message, 'error');
+      if (btn) btn.disabled = false;
+    }
+  }
+

@@ -8,6 +8,7 @@ import { loadConfig } from "../lib/config";
 import { rpcRunBackupNow } from "./handlers/backup";
 import { rpcGetAuditLog } from "./handlers/audit-view";
 import { rpcGetCommissionRunPaused } from "./handlers/commission-pause";
+import { rpcGetCommissionWeekMarks, rpcPreviewCommissionRecalc, rpcRecalculateCommissionWeek } from "./handlers/commission-recalc";
 import { rpcCreateAssistantKey,rpcGetAssistantKeys, rpcRevokeAssistantKey } from "./handlers/assistants";
 import { rpcAdjustAttendanceHours, rpcCancelScheduledShift, rpcEditAttendanceTimes, rpcGetWeekSchedule, rpcScheduleShift } from "./handlers/attendance";
 import { rpcCorrectAttendance, rpcGetAttendanceDay } from "./handlers/attendance-corrections";
@@ -130,6 +131,9 @@ export const handlers: RpcHandlers = {
   rpcEnterMissedShift,
   rpcGetAuditLog,
   rpcGetCommissionRunPaused,
+  rpcPreviewCommissionRecalc,
+  rpcRecalculateCommissionWeek,
+  rpcGetCommissionWeekMarks,
   rpcGetReceiptInbox,
   rpcSetReceiptAside,
   rpcSetReceiptBusiness,
