@@ -309,12 +309,14 @@ export async function write(db: Db, input: SalesInput, actorId: string | null | 
   if (existing) {
     action = "sales.update";
     before = { cashSales: existing.cashSales, creditCardSales: existing.creditCardSales, debitCardSales: existing.debitCardSales };
+    // The figures only: the row's identity (its id, person, till and day) is its session's and never
+    // changes, and the app role may not change it (migration 0022, ADR-0039).
     await db.query(
-      `update ops.sales set sales_id = $1, staff_id = $2, company = $3, date = $4, cash_sales = $5, credit_card_sales = $6, debit_card_sales = $7,
-         cashback_paid = $8, hst_collected = $9, bottle_deposit = $10, round_off = $11, misc_cash_sales = $12, misc_credit_sales = $13,
-         misc_debit_sales = $14, misc_notes = $15, card_total_sales = $16, misc_card_sales = $17
-       where sales_id = $18`,
-      [...params, existing.salesId],
+      `update ops.sales set cash_sales = $2, credit_card_sales = $3, debit_card_sales = $4,
+         cashback_paid = $5, hst_collected = $6, bottle_deposit = $7, round_off = $8, misc_cash_sales = $9, misc_credit_sales = $10,
+         misc_debit_sales = $11, misc_notes = $12, card_total_sales = $13, misc_card_sales = $14
+       where sales_id = $1`,
+      [existing.salesId, ...params.slice(4)],
     );
   } else {
     action = "sales.create";

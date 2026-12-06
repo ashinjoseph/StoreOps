@@ -432,6 +432,11 @@ button enabled. Apps Script keeps its old `call`.
 
 ## History
 
+- **R7 (Operations app, review A13):** the database refuses the app's role a
+  change to who, which till and which day of a till session or a sales row, or
+  to its opening; the close and a till correction still write the figures. A
+  second close of the same till no longer rewrites the sales row's id, person,
+  till and day ([ADR-0039](../adr/0039-the-app-role-may-update-only-the-columns-it-updates.md)).
 - **R5 (Dec 6, the owner):** a manager can correct a closed till's money
   figures (not an admin's or a payroll admin's), and enter their own or another
   manager's missed shift; their own are marked `Own till: ` / `Own day: ` in the

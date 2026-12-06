@@ -236,6 +236,9 @@ day in progress and a scheduled day are not touched.
 
 ## History
 
+- **Dec 2026 (card R7, review A13):** the database refuses the Operations app's
+  role a change to a person's `staff_id` or when they were added; role, active,
+  rate and PIN stay updatable because this screen edits them ([ADR-0039](../adr/0039-the-app-role-may-update-only-the-columns-it-updates.md), which says what would lock them).
 - **Dec 6, 2026 (card R5):** the *locked out* badge reads the sign-in's own
   default, a day (`login_lockout_mins` 1440), not 60 minutes, when Settings
   holds no value ([ADR-0034](../adr/0034-sign-in-limits-and-known-devices.md#changed-dec-6-the-owner)).

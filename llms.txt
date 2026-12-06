@@ -85,6 +85,7 @@ Server code is `src/*.gs` (one module object per file, one global scope); the UI
 - [0035. The report pages need a secret in the link](docs/adr/0035-the-report-pages-need-a-secret-in-the-link.md)
 - [0036. Closing someone else's till is its own call, and it asks why](docs/adr/0036-closing-someone-elses-till-is-its-own-call-with-a-reason.md)
 - [0037. A worked day reopens when a till opens again, and a manager can correct an employee's day](docs/adr/0037-a-day-can-reopen-and-a-manager-can-correct-it.md)
+- [0039. The app's database role may update only the columns the app's code updates](docs/adr/0039-the-app-role-may-update-only-the-columns-it-updates.md)
 
 ## Guides
 

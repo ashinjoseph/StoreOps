@@ -1,0 +1,1336 @@
+{
+  "about": [
+    "What the app role ops_app may UPDATE, table by table and column by column, and the code that needs each column (card R7, ADR-0039).",
+    "Checked by ops/test/app-update-grants.test.ts against the database's catalog (a column granted and not listed, listed and not granted, or a table with UPDATE and no entry, fails) and against the code (an UPDATE in ops/src or ops/tools that names a column not listed here, or a listed column no code updates, fails).",
+    "grant 'columns': ops_app may update exactly the listed columns. grant 'table': table-wide UPDATE, left as roles.sql gives it, with the reason; the listed columns are what the code updates.",
+    "by: file#function of each UPDATE that sets the column. builders: UPDATEs whose SET list is put together at run time, with every column the builder can put in.",
+    "ownerOnly: code that runs as ops_owner, never as ops_app, so this list does not bind it.",
+    "Adding an UPDATE of a new column, a new column the app updates, or a table: grant it in the same migration (revoke update on the table, then grant update (columns)), and add it here with its reason."
+  ],
+  "tables": {
+    "assistant_keys": {
+      "grant": "columns",
+      "migration": "0009",
+      "why": "An assistant's key (only its hash).",
+      "columns": {
+        "last_used_at": {
+          "by": [
+            "src/mcp/keys.ts#markUsed"
+          ],
+          "why": "every MCP call with the key"
+        },
+        "withdrawn_by": {
+          "by": [
+            "src/mcp/keys.ts#revokeKey"
+          ],
+          "why": "rpcRevokeAssistantKey"
+        },
+        "withdrawn_at": {
+          "by": [
+            "src/mcp/keys.ts#revokeKey"
+          ],
+          "why": "rpcRevokeAssistantKey"
+        },
+        "withdrawn_reason": {
+          "by": [
+            "src/mcp/keys.ts#revokeKey"
+          ],
+          "why": "rpcRevokeAssistantKey"
+        }
+      }
+    },
+    "attendance": {
+      "grant": "columns",
+      "migration": "0022",
+      "why": "Time worked: the payroll source of truth. Whose day, which day, its store and who first wrote it never change.",
+      "columns": {
+        "scheduled_start": {
+          "by": [
+            "src/modules/attendance-corrections.ts#writeDay",
+            "src/modules/attendance.ts#schedule"
+          ],
+          "why": "rpcScheduleShift (schedule the same day again); rpcCorrectAttendance"
+        },
+        "scheduled_end": {
+          "by": [
+            "src/modules/attendance-corrections.ts#writeDay",
+            "src/modules/attendance.ts#schedule"
+          ],
+          "why": "rpcScheduleShift; rpcCorrectAttendance"
+        },
+        "actual_start": {
+          "by": [
+            "src/modules/attendance-corrections.ts#writeDay",
+            "src/modules/attendance.ts#editActualTimes",
+            "src/modules/attendance.ts#openOrPromote",
+            "src/modules/attendance.ts#reopen",
+            "src/modules/missed-shifts.ts#work"
+          ],
+          "why": "rpcOpenShift (start a scheduled day); reopen; rpcEditAttendanceTimes; rpcCorrectAttendance; rpcEnterMissedShift"
+        },
+        "actual_end": {
+          "by": [
+            "src/modules/attendance-corrections.ts#writeDay",
+            "src/modules/attendance.ts#complete",
+            "src/modules/attendance.ts#editActualTimes",
+            "src/modules/attendance.ts#reopen",
+            "src/modules/missed-shifts.ts#work"
+          ],
+          "why": "the close of a shift; reopen; rpcEditAttendanceTimes; rpcCorrectAttendance; rpcEnterMissedShift"
+        },
+        "hours_worked": {
+          "by": [
+            "src/modules/attendance-corrections.ts#writeDay",
+            "src/modules/attendance.ts#adjustHours",
+            "src/modules/attendance.ts#complete",
+            "src/modules/attendance.ts#editActualTimes",
+            "src/modules/attendance.ts#reopen",
+            "src/modules/missed-shifts.ts#work"
+          ],
+          "why": "the close; reopen; rpcAdjustAttendanceHours; rpcEditAttendanceTimes; rpcCorrectAttendance; rpcEnterMissedShift"
+        },
+        "rate_at_attendance": {
+          "by": [
+            "src/modules/attendance-corrections.ts#writeDay",
+            "src/modules/attendance.ts#complete",
+            "src/modules/missed-shifts.ts#work",
+            "src/modules/staff-admin.ts#update"
+          ],
+          "why": "the close (the rate snapshotted); rpcCorrectAttendance; rpcEnterMissedShift; rpcUpdateStaff (a raise applied to unpaid days)"
+        },
+        "status": {
+          "by": [
+            "src/modules/attendance-corrections.ts#writeDay",
+            "src/modules/attendance.ts#cancel",
+            "src/modules/attendance.ts#complete",
+            "src/modules/attendance.ts#openOrPromote",
+            "src/modules/attendance.ts#reopen",
+            "src/modules/attendance.ts#schedule",
+            "src/modules/missed-shifts.ts#work"
+          ],
+          "why": "schedule again after a cancel; rpcCancelScheduledShift; open; close; reopen; rpcCorrectAttendance; rpcEnterMissedShift"
+        },
+        "notes": {
+          "by": [
+            "src/modules/attendance-corrections.ts#writeDay",
+            "src/modules/attendance.ts#cancel",
+            "src/modules/attendance.ts#complete",
+            "src/modules/attendance.ts#reopen"
+          ],
+          "why": "rpcCancelScheduledShift; the close; reopen; rpcCorrectAttendance"
+        },
+        "modified_by": {
+          "by": [
+            "src/modules/attendance-corrections.ts#writeDay",
+            "src/modules/attendance.ts#adjustHours",
+            "src/modules/attendance.ts#cancel",
+            "src/modules/attendance.ts#complete",
+            "src/modules/attendance.ts#editActualTimes",
+            "src/modules/attendance.ts#openOrPromote",
+            "src/modules/attendance.ts#reopen",
+            "src/modules/attendance.ts#schedule",
+            "src/modules/missed-shifts.ts#work",
+            "src/modules/staff-admin.ts#update"
+          ],
+          "why": "every attendance change records who made it"
+        },
+        "modified_at": {
+          "by": [
+            "src/modules/attendance-corrections.ts#writeDay",
+            "src/modules/attendance.ts#adjustHours",
+            "src/modules/attendance.ts#cancel",
+            "src/modules/attendance.ts#complete",
+            "src/modules/attendance.ts#editActualTimes",
+            "src/modules/attendance.ts#openOrPromote",
+            "src/modules/attendance.ts#reopen",
+            "src/modules/attendance.ts#schedule",
+            "src/modules/missed-shifts.ts#work",
+            "src/modules/staff-admin.ts#update"
+          ],
+          "why": "every attendance change records when"
+        },
+        "hours_basis": {
+          "by": [
+            "src/modules/attendance-corrections.ts#writeDay",
+            "src/modules/attendance.ts#adjustHours",
+            "src/modules/attendance.ts#editActualTimes",
+            "src/modules/attendance.ts#reopen"
+          ],
+          "why": "rpcAdjustAttendanceHours; cleared by an edit of the times, a reopen and a correction"
+        }
+      }
+    },
+    "bonuses": {
+      "grant": "columns",
+      "migration": "0022",
+      "why": "A bonus, commission or fee owed. Its amount, person, dates, type, reason, rule and run are written once (recalculating cancels and proposes again; it never edits an amount).",
+      "columns": {
+        "status": {
+          "by": [
+            "src/modules/bonuses.ts#approve",
+            "src/modules/bonuses.ts#cancel",
+            "src/modules/bonuses.ts#markPaid",
+            "src/modules/bonuses.ts#revertToPending"
+          ],
+          "why": "rpcApproveBonus (proposed -> pending), rpcPayBonus / rpcPayShifts (-> paid), rpcUndoPayment (paid -> pending), rpcCancelBonus (-> cancelled)"
+        },
+        "notes": {
+          "by": [
+            "src/modules/bonuses.ts#cancel"
+          ],
+          "why": "rpcCancelBonus: the reason a bonus was cancelled, when one is given"
+        }
+      }
+    },
+    "business_signs": {
+      "grant": "columns",
+      "migration": "0010",
+      "why": "A sign that a receipt belongs to a business.",
+      "columns": {
+        "removed_by": {
+          "by": [
+            "src/receipts/businesses.ts#removeSign"
+          ],
+          "why": "rpcRemoveBusinessSign"
+        },
+        "removed_at": {
+          "by": [
+            "src/receipts/businesses.ts#removeSign"
+          ],
+          "why": "rpcRemoveBusinessSign"
+        }
+      }
+    },
+    "businesses": {
+      "grant": "columns",
+      "migration": "0010",
+      "why": "The two businesses (cstore, vape) receipts are filed under.",
+      "columns": {
+        "legal_name": {
+          "by": [
+            "src/receipts/businesses.ts#update"
+          ],
+          "why": "rpcUpdateBusiness"
+        },
+        "hst_number": {
+          "by": [
+            "src/receipts/businesses.ts#update"
+          ],
+          "why": "rpcUpdateBusiness"
+        },
+        "notes": {
+          "by": [
+            "src/receipts/businesses.ts#update"
+          ],
+          "why": "rpcUpdateBusiness"
+        },
+        "modified_by": {
+          "by": [
+            "src/receipts/businesses.ts#update"
+          ],
+          "why": "rpcUpdateBusiness"
+        },
+        "modified_at": {
+          "by": [
+            "src/receipts/businesses.ts#update"
+          ],
+          "why": "rpcUpdateBusiness"
+        }
+      }
+    },
+    "cash_handover_items": {
+      "grant": "columns",
+      "migration": "0022",
+      "why": "Which shift a handover settled, and how much. Written once with its handover.",
+      "columns": {}
+    },
+    "cash_handovers": {
+      "grant": "columns",
+      "migration": "0022",
+      "why": "Cash handed from a cashier to the cash manager. Voided, never edited (ADR-0014).",
+      "columns": {
+        "status": {
+          "by": [
+            "src/modules/cash-handling.ts#voidHandover"
+          ],
+          "why": "rpcVoidCashHandover: recorded -> voided"
+        },
+        "voided_by": {
+          "by": [
+            "src/modules/cash-handling.ts#voidHandover"
+          ],
+          "why": "rpcVoidCashHandover: who voided it"
+        },
+        "voided_at": {
+          "by": [
+            "src/modules/cash-handling.ts#voidHandover"
+          ],
+          "why": "rpcVoidCashHandover: when"
+        }
+      }
+    },
+    "commission_rules": {
+      "grant": "columns",
+      "migration": "0022",
+      "why": "A commission rule. The Commission screen edits its terms (rpcUpdateCommissionRule); who it applies to, its till, its kind, its start and who made it never change.",
+      "columns": {
+        "name": {
+          "by": [
+            "src/modules/commission-rules.ts#update"
+          ],
+          "why": "rpcUpdateCommissionRule"
+        },
+        "threshold": {
+          "by": [
+            "src/modules/commission-rules.ts#update"
+          ],
+          "why": "rpcUpdateCommissionRule"
+        },
+        "percentage": {
+          "by": [
+            "src/modules/commission-rules.ts#update"
+          ],
+          "why": "rpcUpdateCommissionRule"
+        },
+        "active": {
+          "by": [
+            "src/modules/commission-rules.ts#update"
+          ],
+          "why": "rpcUpdateCommissionRule (switch a rule off or on)"
+        },
+        "effective_to": {
+          "by": [
+            "src/modules/commission-rules.ts#update"
+          ],
+          "why": "rpcUpdateCommissionRule (end a rule)"
+        },
+        "notes": {
+          "by": [
+            "src/modules/commission-rules.ts#update"
+          ],
+          "why": "rpcUpdateCommissionRule"
+        },
+        "fixed_amount": {
+          "by": [
+            "src/modules/commission-rules.ts#update"
+          ],
+          "why": "rpcUpdateCommissionRule (a fixed rule only)"
+        }
+      }
+    },
+    "commission_runs": {
+      "grant": "columns",
+      "migration": "0022",
+      "why": "One run of the commission engine: written once.",
+      "columns": {}
+    },
+    "config": {
+      "grant": "table",
+      "migration": "roles.sql",
+      "why": "Settings, key/value. Left table-wide by card R7 (the owner's decision 3): rpcUpdateSetting and rpcMakeReportLink update value; key and description are never updated by the code, so a later card may narrow it to (value).",
+      "columns": {
+        "value": {
+          "by": [
+            "src/modules/report-link.ts#make",
+            "src/modules/settings.ts#update"
+          ],
+          "why": "rpcUpdateSetting; rpcMakeReportLink (the report secret and link)"
+        }
+      }
+    },
+    "device_tokens": {
+      "grant": "columns",
+      "migration": "0021",
+      "why": "A phone a person signed in on (only its hash).",
+      "columns": {
+        "last_used_at": {
+          "by": [
+            "src/auth/devices.ts#touchDevice"
+          ],
+          "why": "a sign-in from a known phone"
+        }
+      }
+    },
+    "item_costs": {
+      "grant": "columns",
+      "migration": "0016",
+      "why": "A cost seen on a confirmed receipt.",
+      "columns": {
+        "counted": {
+          "by": [
+            "src/receipts/costs.ts#unobserveReceipt"
+          ],
+          "why": "a voided or replaced receipt stops counting"
+        },
+        "uncounted_reason": {
+          "by": [
+            "src/receipts/costs.ts#unobserveReceipt"
+          ],
+          "why": "same"
+        },
+        "uncounted_at": {
+          "by": [
+            "src/receipts/costs.ts#unobserveReceipt"
+          ],
+          "why": "same"
+        }
+      }
+    },
+    "legacy_purchase_files": {
+      "grant": "columns",
+      "migration": "0015",
+      "why": "An imported purchases file.",
+      "columns": {
+        "superseded_by": {
+          "by": [
+            "src/receipts/legacy.ts#loadFile"
+          ],
+          "why": "a newer file of the same tab (import-purchases, as ops_app)"
+        },
+        "superseded_at": {
+          "by": [
+            "src/receipts/legacy.ts#loadFile"
+          ],
+          "why": "a newer file"
+        }
+      }
+    },
+    "legacy_purchases": {
+      "grant": "columns",
+      "migration": "0015",
+      "why": "A row of the old purchases list.",
+      "columns": {
+        "business": {
+          "by": [
+            "src/receipts/legacy.ts#loadFile",
+            "src/receipts/legacy.ts#setBusiness"
+          ],
+          "why": "rpcSetLegacyBusiness; carried to a newer file"
+        },
+        "business_set_by": {
+          "by": [
+            "src/receipts/legacy.ts#loadFile",
+            "src/receipts/legacy.ts#setBusiness"
+          ],
+          "why": "rpcSetLegacyBusiness; carried"
+        },
+        "business_set_at": {
+          "by": [
+            "src/receipts/legacy.ts#loadFile",
+            "src/receipts/legacy.ts#setBusiness"
+          ],
+          "why": "rpcSetLegacyBusiness; carried"
+        },
+        "supplier_id": {
+          "by": [
+            "src/receipts/legacy.ts#linkSupplier",
+            "src/receipts/legacy.ts#loadFile"
+          ],
+          "why": "rpcLinkLegacySupplier; carried"
+        },
+        "linked_by": {
+          "by": [
+            "src/receipts/legacy.ts#linkSupplier",
+            "src/receipts/legacy.ts#loadFile"
+          ],
+          "why": "rpcLinkLegacySupplier; carried"
+        },
+        "linked_at": {
+          "by": [
+            "src/receipts/legacy.ts#linkSupplier",
+            "src/receipts/legacy.ts#loadFile"
+          ],
+          "why": "rpcLinkLegacySupplier; carried"
+        },
+        "superseded_at": {
+          "by": [
+            "src/receipts/legacy.ts#loadFile"
+          ],
+          "why": "a newer file of the same tab"
+        }
+      }
+    },
+    "login_failures": {
+      "grant": "table",
+      "migration": "roles.sql",
+      "why": "One failed sign-in (a success deletes them). Left table-wide by card R7: no money, time or role in it; the app never updates it.",
+      "columns": {}
+    },
+    "payment_items": {
+      "grant": "columns",
+      "migration": "0022",
+      "why": "What a payment paid. Written once with its payment; an undo voids the payment, not the items.",
+      "columns": {}
+    },
+    "payments": {
+      "grant": "columns",
+      "migration": "0022",
+      "why": "Money paid to a person. Undoing a payment voids it (never deleted, AGENTS.md hard rule 9); nothing else is ever rewritten.",
+      "columns": {
+        "voided_at": {
+          "by": [
+            "src/modules/payments.ts#undo"
+          ],
+          "why": "rpcUndoPayment: when the payment was voided"
+        },
+        "voided_by": {
+          "by": [
+            "src/modules/payments.ts#undo"
+          ],
+          "why": "rpcUndoPayment: who voided it"
+        },
+        "void_reason": {
+          "by": [
+            "src/modules/payments.ts#undo"
+          ],
+          "why": "rpcUndoPayment: why"
+        }
+      }
+    },
+    "price_flags": {
+      "grant": "columns",
+      "migration": "0016",
+      "why": "A price change worth a look.",
+      "columns": {
+        "state": {
+          "by": [
+            "src/receipts/costs.ts#reconcile",
+            "src/receipts/costs.ts#setFlagState"
+          ],
+          "why": "rpcSetPriceFlag; withdrawn when its receipt goes"
+        },
+        "state_by": {
+          "by": [
+            "src/receipts/costs.ts#setFlagState"
+          ],
+          "why": "rpcSetPriceFlag"
+        },
+        "state_at": {
+          "by": [
+            "src/receipts/costs.ts#setFlagState"
+          ],
+          "why": "rpcSetPriceFlag"
+        },
+        "state_note": {
+          "by": [
+            "src/receipts/costs.ts#setFlagState"
+          ],
+          "why": "rpcSetPriceFlag"
+        },
+        "withdrawn_reason": {
+          "by": [
+            "src/receipts/costs.ts#reconcile"
+          ],
+          "why": "withdrawn when its receipt goes"
+        },
+        "withdrawn_at": {
+          "by": [
+            "src/receipts/costs.ts#reconcile"
+          ],
+          "why": "same"
+        }
+      }
+    },
+    "purchase_receipts": {
+      "grant": "columns",
+      "migration": "0013, 0014, 0018, 0020",
+      "why": "A reading of a receipt: its totals are written once; review, confirm, void and replace move it on.",
+      "columns": {
+        "status": {
+          "by": [
+            "src/receipts/drafts.ts#writeReading",
+            "src/receipts/review.ts#confirm",
+            "src/receipts/review.ts#replaceOld",
+            "src/receipts/review.ts#voidReceipt"
+          ],
+          "why": "a newer reading; confirm; void; replace"
+        },
+        "superseded_by": {
+          "by": [
+            "src/receipts/drafts.ts#writeReading"
+          ],
+          "why": "a newer reading"
+        },
+        "superseded_at": {
+          "by": [
+            "src/receipts/drafts.ts#writeReading"
+          ],
+          "why": "a newer reading"
+        },
+        "confirmed_by": {
+          "by": [
+            "src/receipts/review.ts#confirm"
+          ],
+          "why": "rpcConfirmReceipt"
+        },
+        "confirmed_at": {
+          "by": [
+            "src/receipts/review.ts#confirm"
+          ],
+          "why": "rpcConfirmReceipt"
+        },
+        "voided_by": {
+          "by": [
+            "src/receipts/review.ts#replaceOld",
+            "src/receipts/review.ts#voidReceipt"
+          ],
+          "why": "rpcVoidReceipt; a replaced reading"
+        },
+        "voided_at": {
+          "by": [
+            "src/receipts/review.ts#replaceOld",
+            "src/receipts/review.ts#voidReceipt"
+          ],
+          "why": "rpcVoidReceipt; a replaced reading"
+        },
+        "void_reason": {
+          "by": [
+            "src/receipts/review.ts#replaceOld",
+            "src/receipts/review.ts#voidReceipt"
+          ],
+          "why": "rpcVoidReceipt; a replaced reading"
+        },
+        "confirm_checks": {
+          "by": [
+            "src/receipts/review.ts#confirm"
+          ],
+          "why": "rpcConfirmReceipt"
+        },
+        "confirm_failed": {
+          "by": [
+            "src/receipts/review.ts#confirm"
+          ],
+          "why": "rpcConfirmReceipt"
+        },
+        "confirm_reason": {
+          "by": [
+            "src/receipts/review.ts#confirm"
+          ],
+          "why": "rpcConfirmReceipt"
+        },
+        "review_changes": {
+          "by": [
+            "src/receipts/review.ts#confirm"
+          ],
+          "why": "rpcConfirmReceipt"
+        },
+        "compared_with": {
+          "by": [
+            "src/receipts/review.ts#confirm"
+          ],
+          "why": "rpcConfirmReceipt"
+        },
+        "total_cad": {
+          "by": [
+            "src/receipts/review.ts#addCanadianAmount"
+          ],
+          "why": "rpcAddReceiptCanadianAmount"
+        },
+        "total_cad_by": {
+          "by": [
+            "src/receipts/review.ts#addCanadianAmount"
+          ],
+          "why": "rpcAddReceiptCanadianAmount"
+        },
+        "total_cad_at": {
+          "by": [
+            "src/receipts/review.ts#addCanadianAmount"
+          ],
+          "why": "rpcAddReceiptCanadianAmount"
+        },
+        "replaces": {
+          "by": [
+            "src/receipts/review.ts#confirm"
+          ],
+          "why": "rpcConfirmReceipt (a revision replaces the earlier one)"
+        }
+      }
+    },
+    "receipt_emails": {
+      "grant": "columns",
+      "migration": "0017, 0019",
+      "why": "An email an assistant read receipts from.",
+      "columns": {
+        "sender": {
+          "by": [
+            "src/receipts/emails.ts#record"
+          ],
+          "why": "the assistant records the email again"
+        },
+        "email_date": {
+          "by": [
+            "src/receipts/emails.ts#record"
+          ],
+          "why": "same"
+        },
+        "subject": {
+          "by": [
+            "src/receipts/emails.ts#record"
+          ],
+          "why": "same"
+        },
+        "outcome": {
+          "by": [
+            "src/receipts/emails.ts#record"
+          ],
+          "why": "same"
+        },
+        "originals": {
+          "by": [
+            "src/receipts/emails.ts#record"
+          ],
+          "why": "same"
+        },
+        "note": {
+          "by": [
+            "src/receipts/emails.ts#record"
+          ],
+          "why": "same"
+        },
+        "key_id": {
+          "by": [
+            "src/receipts/emails.ts#record"
+          ],
+          "why": "same"
+        },
+        "staff_id": {
+          "by": [
+            "src/receipts/emails.ts#record"
+          ],
+          "why": "same"
+        },
+        "recorded_at": {
+          "by": [
+            "src/receipts/emails.ts#record"
+          ],
+          "why": "same"
+        },
+        "tries": {
+          "by": [
+            "src/receipts/emails.ts#record",
+            "src/receipts/emails.ts#settle"
+          ],
+          "why": "could-not-read counted; rpcSettleReceiptEmail"
+        },
+        "person_done_by": {
+          "by": [
+            "src/receipts/emails.ts#settle"
+          ],
+          "why": "rpcSettleReceiptEmail"
+        },
+        "person_done_at": {
+          "by": [
+            "src/receipts/emails.ts#settle"
+          ],
+          "why": "rpcSettleReceiptEmail"
+        },
+        "person_note": {
+          "by": [
+            "src/receipts/emails.ts#settle"
+          ],
+          "why": "rpcSettleReceiptEmail"
+        },
+        "same_as": {
+          "by": [
+            "src/receipts/emails.ts#record"
+          ],
+          "why": "the assistant records the email again"
+        }
+      }
+    },
+    "receipt_observations": {
+      "grant": "columns",
+      "migration": "0016",
+      "why": "A receipt whose costs were taken in.",
+      "columns": {
+        "unobserved_at": {
+          "by": [
+            "src/receipts/costs.ts#unobserveReceipt"
+          ],
+          "why": "a voided or replaced receipt"
+        }
+      }
+    },
+    "receipt_originals": {
+      "grant": "columns",
+      "migration": "0010",
+      "why": "A receipt photo or file as it arrived.",
+      "columns": {
+        "business": {
+          "by": [
+            "src/receipts/originals.ts#setBusiness"
+          ],
+          "why": "rpcSetReceiptBusiness"
+        },
+        "status": {
+          "by": [
+            "src/receipts/drafts.ts#writeReading",
+            "src/receipts/originals.ts#setAside",
+            "src/receipts/review.ts#confirm",
+            "src/receipts/review.ts#replaceOld",
+            "src/receipts/review.ts#voidReceipt"
+          ],
+          "why": "set aside, drafted, confirmed, voided, replaced"
+        },
+        "set_aside_reason": {
+          "by": [
+            "src/receipts/originals.ts#setAside",
+            "src/receipts/review.ts#replaceOld"
+          ],
+          "why": "rpcSetReceiptAside; a replaced reading"
+        },
+        "set_aside_by": {
+          "by": [
+            "src/receipts/originals.ts#setAside",
+            "src/receipts/review.ts#replaceOld"
+          ],
+          "why": "rpcSetReceiptAside; a replaced reading"
+        },
+        "set_aside_at": {
+          "by": [
+            "src/receipts/originals.ts#setAside",
+            "src/receipts/review.ts#replaceOld"
+          ],
+          "why": "rpcSetReceiptAside; a replaced reading"
+        }
+      }
+    },
+    "receipt_upload_tickets": {
+      "grant": "columns",
+      "migration": "0012",
+      "why": "A one-use upload ticket an assistant asked for.",
+      "columns": {
+        "spent_at": {
+          "by": [
+            "src/receipts/tickets.ts#spend"
+          ],
+          "why": "the upload that spends it"
+        },
+        "outcome": {
+          "by": [
+            "src/receipts/tickets.ts#lockForPut",
+            "src/receipts/tickets.ts#markExpired",
+            "src/receipts/tickets.ts#markOutcome",
+            "src/receipts/tickets.ts#spend"
+          ],
+          "why": "expired, spent, refused, filed"
+        },
+        "receipt_id": {
+          "by": [
+            "src/receipts/tickets.ts#markOutcome"
+          ],
+          "why": "the receipt the upload made"
+        },
+        "refusal": {
+          "by": [
+            "src/receipts/tickets.ts#markOutcome",
+            "src/receipts/tickets.ts#spend"
+          ],
+          "why": "why an upload was refused"
+        },
+        "decided_at": {
+          "by": [
+            "src/receipts/tickets.ts#lockForPut",
+            "src/receipts/tickets.ts#markExpired",
+            "src/receipts/tickets.ts#markOutcome",
+            "src/receipts/tickets.ts#spend"
+          ],
+          "why": "when the outcome was decided"
+        }
+      }
+    },
+    "sales": {
+      "grant": "columns",
+      "migration": "0022",
+      "why": "The tenders of one till's day. Its identity (sales_id, session, person, till, day, store) never changes; the figures are written by the close (a second close of the same session updates them in place) and rewritten by a till correction.",
+      "columns": {
+        "cash_sales": {
+          "by": [
+            "src/modules/sales.ts#write",
+            "src/modules/till-corrections.ts#correct"
+          ],
+          "why": "the close (Sales.write); rpcCorrectTillSession"
+        },
+        "credit_card_sales": {
+          "by": [
+            "src/modules/sales.ts#write",
+            "src/modules/till-corrections.ts#correct"
+          ],
+          "why": "the close; rpcCorrectTillSession"
+        },
+        "debit_card_sales": {
+          "by": [
+            "src/modules/sales.ts#write",
+            "src/modules/till-corrections.ts#correct"
+          ],
+          "why": "the close; rpcCorrectTillSession"
+        },
+        "cashback_paid": {
+          "by": [
+            "src/modules/sales.ts#write"
+          ],
+          "why": "the close (a second close of the same session)"
+        },
+        "hst_collected": {
+          "by": [
+            "src/modules/sales.ts#write"
+          ],
+          "why": "the close (a second close)"
+        },
+        "bottle_deposit": {
+          "by": [
+            "src/modules/sales.ts#write"
+          ],
+          "why": "the close (a second close)"
+        },
+        "round_off": {
+          "by": [
+            "src/modules/sales.ts#write"
+          ],
+          "why": "the close (a second close)"
+        },
+        "misc_cash_sales": {
+          "by": [
+            "src/modules/sales.ts#write",
+            "src/modules/till-corrections.ts#correct"
+          ],
+          "why": "the close; rpcCorrectTillSession"
+        },
+        "misc_credit_sales": {
+          "by": [
+            "src/modules/sales.ts#write",
+            "src/modules/till-corrections.ts#correct"
+          ],
+          "why": "the close; rpcCorrectTillSession"
+        },
+        "misc_debit_sales": {
+          "by": [
+            "src/modules/sales.ts#write",
+            "src/modules/till-corrections.ts#correct"
+          ],
+          "why": "the close; rpcCorrectTillSession"
+        },
+        "misc_notes": {
+          "by": [
+            "src/modules/sales.ts#write",
+            "src/modules/till-corrections.ts#correct"
+          ],
+          "why": "the close; rpcCorrectTillSession"
+        },
+        "card_total_sales": {
+          "by": [
+            "src/modules/sales.ts#write",
+            "src/modules/till-corrections.ts#correct"
+          ],
+          "why": "the close; rpcCorrectTillSession"
+        },
+        "misc_card_sales": {
+          "by": [
+            "src/modules/sales.ts#write",
+            "src/modules/till-corrections.ts#correct"
+          ],
+          "why": "the close; rpcCorrectTillSession"
+        }
+      }
+    },
+    "sessions": {
+      "grant": "table",
+      "migration": "roles.sql",
+      "why": "A login. Left table-wide by card R7 (decision 3): the sliding expiry updates expires_at and last_seen_at; a later card may narrow it to those two.",
+      "columns": {
+        "expires_at": {
+          "by": [
+            "src/auth/sessions.ts#validateSession"
+          ],
+          "why": "every signed-in call (the session slides forward)"
+        },
+        "last_seen_at": {
+          "by": [
+            "src/auth/sessions.ts#validateSession"
+          ],
+          "why": "every signed-in call"
+        }
+      }
+    },
+    "staff": {
+      "grant": "columns",
+      "migration": "0022",
+      "why": "A person and what they may do. The Staff screen edits a person, role, active, rate and PIN included: grants cannot lock those (the app needs them; ADR-0039 says what would). staff_id and created_at never change.",
+      "columns": {
+        "name": {
+          "by": [
+            "src/modules/staff-admin.ts#update"
+          ],
+          "why": "rpcUpdateStaff"
+        },
+        "hourly_rate": {
+          "by": [
+            "src/modules/staff-admin.ts#update"
+          ],
+          "why": "rpcUpdateStaff"
+        },
+        "active": {
+          "by": [
+            "src/modules/staff-admin.ts#update"
+          ],
+          "why": "rpcUpdateStaff (switch a person off or on)"
+        },
+        "role": {
+          "by": [
+            "src/modules/staff-admin.ts#update"
+          ],
+          "why": "rpcUpdateStaff"
+        },
+        "companies_authorized": {
+          "by": [
+            "src/modules/staff-admin.ts#update"
+          ],
+          "why": "rpcUpdateStaff"
+        },
+        "email": {
+          "by": [
+            "src/modules/staff-admin.ts#update"
+          ],
+          "why": "rpcUpdateStaff"
+        },
+        "start_date": {
+          "by": [
+            "src/modules/staff-admin.ts#update"
+          ],
+          "why": "rpcUpdateStaff"
+        },
+        "notes": {
+          "by": [
+            "src/modules/staff-admin.ts#update"
+          ],
+          "why": "rpcUpdateStaff"
+        },
+        "pin_hash": {
+          "by": [
+            "src/auth/pin.ts#setPin"
+          ],
+          "why": "rpcSetStaffPin; tools/set-pin.ts (as ops_app); the comparison harness's sign-in setup"
+        }
+      }
+    },
+    "staff_stores": {
+      "grant": "columns",
+      "migration": "0022",
+      "why": "Which store a person works at, with which role. The app never edits it.",
+      "columns": {}
+    },
+    "stores": {
+      "grant": "table",
+      "migration": "roles.sql",
+      "why": "A location (one today). Left table-wide by card R7: no money, time or role in it; the app never updates it.",
+      "columns": {}
+    },
+    "supplier_items": {
+      "grant": "columns",
+      "migration": "0016",
+      "why": "An item a supplier sells.",
+      "columns": {
+        "joined_into": {
+          "by": [
+            "src/receipts/costs.ts#joinItems"
+          ],
+          "why": "rpcJoinItems"
+        },
+        "joined_by": {
+          "by": [
+            "src/receipts/costs.ts#joinItems"
+          ],
+          "why": "rpcJoinItems"
+        },
+        "joined_at": {
+          "by": [
+            "src/receipts/costs.ts#joinItems"
+          ],
+          "why": "rpcJoinItems"
+        },
+        "join_reason": {
+          "by": [
+            "src/receipts/costs.ts#joinItems"
+          ],
+          "why": "rpcJoinItems"
+        }
+      }
+    },
+    "supplier_names": {
+      "grant": "columns",
+      "migration": "0013",
+      "why": "A spelling of a supplier's name.",
+      "columns": {
+        "removed_by": {
+          "by": [],
+          "why": "granted by migration 0013 for removing a spelling; no code updates it today. Left as granted (card R7 leaves the receipt tables' grants alone); the removal is not built yet.",
+          "noCodeToday": true
+        },
+        "removed_at": {
+          "by": [],
+          "why": "granted by migration 0013 for removing a spelling; no code updates it today. Left as granted (card R7 leaves the receipt tables' grants alone); the removal is not built yet.",
+          "noCodeToday": true
+        }
+      }
+    },
+    "suppliers": {
+      "grant": "columns",
+      "migration": "0013, 0014",
+      "why": "A supplier receipts are matched to.",
+      "columns": {
+        "display_name": {
+          "by": [
+            "src/receipts/review.ts#updateSupplier"
+          ],
+          "why": "rpcUpdateReceiptSupplier"
+        },
+        "hst_number": {
+          "by": [
+            "src/receipts/review.ts#updateSupplier"
+          ],
+          "why": "rpcUpdateReceiptSupplier"
+        },
+        "notes": {
+          "by": [
+            "src/receipts/review.ts#updateSupplier"
+          ],
+          "why": "rpcUpdateReceiptSupplier"
+        },
+        "active": {
+          "by": [
+            "src/receipts/review.ts#updateSupplier"
+          ],
+          "why": "rpcUpdateReceiptSupplier"
+        },
+        "display_key": {
+          "by": [
+            "src/receipts/review.ts#updateSupplier"
+          ],
+          "why": "rpcUpdateReceiptSupplier (follows display_name)"
+        }
+      }
+    },
+    "till_sessions": {
+      "grant": "columns",
+      "migration": "0022",
+      "why": "A till's day. Who, which till, which day, its attendance, the opening and the store never change; the close writes the rest and a till correction rewrites the figures.",
+      "columns": {
+        "status": {
+          "by": [
+            "src/modules/till-sessions.ts#close"
+          ],
+          "why": "the close (rpcCloseShift, rpcCloseTillFor): open -> closed"
+        },
+        "end_time": {
+          "by": [
+            "src/modules/till-sessions.ts#close"
+          ],
+          "why": "the close: when the till was closed"
+        },
+        "opening_float": {
+          "by": [
+            "src/modules/till-corrections.ts#correct",
+            "src/modules/till-sessions.ts#edit"
+          ],
+          "why": "rpcCorrectTillSession (a till correction); TillSessions.edit (ported, no RPC calls it yet)"
+        },
+        "closing_cash_counted": {
+          "by": [
+            "src/modules/till-corrections.ts#correct",
+            "src/modules/till-sessions.ts#close",
+            "src/modules/till-sessions.ts#edit"
+          ],
+          "why": "the close; rpcCorrectTillSession; TillSessions.edit"
+        },
+        "cash_left_in_till": {
+          "by": [
+            "src/modules/till-corrections.ts#correct",
+            "src/modules/till-sessions.ts#close"
+          ],
+          "why": "the close; rpcCorrectTillSession"
+        },
+        "cash_removed_at_close": {
+          "by": [
+            "src/modules/till-corrections.ts#correct",
+            "src/modules/till-sessions.ts#close",
+            "src/modules/till-sessions.ts#edit"
+          ],
+          "why": "the close; rpcCorrectTillSession; TillSessions.edit's recompute"
+        },
+        "expected_cash": {
+          "by": [
+            "src/modules/till-corrections.ts#correct",
+            "src/modules/till-sessions.ts#close",
+            "src/modules/till-sessions.ts#edit"
+          ],
+          "why": "the close; rpcCorrectTillSession; TillSessions.edit's recompute"
+        },
+        "closing_variance": {
+          "by": [
+            "src/modules/till-corrections.ts#correct",
+            "src/modules/till-sessions.ts#close",
+            "src/modules/till-sessions.ts#edit"
+          ],
+          "why": "the close; rpcCorrectTillSession; TillSessions.edit's recompute"
+        },
+        "variance_status": {
+          "by": [
+            "src/modules/till-corrections.ts#correct",
+            "src/modules/till-sessions.ts#close",
+            "src/modules/till-sessions.ts#edit"
+          ],
+          "why": "the close; rpcCorrectTillSession; TillSessions.edit's recompute"
+        },
+        "notes": {
+          "by": [
+            "src/modules/till-corrections.ts#correct",
+            "src/modules/till-sessions.ts#close",
+            "src/modules/till-sessions.ts#edit"
+          ],
+          "why": "the close (a note given at close); rpcCorrectTillSession; TillSessions.edit"
+        },
+        "lotto_reserve_counted": {
+          "by": [
+            "src/modules/till-corrections.ts#correct",
+            "src/modules/till-sessions.ts#close"
+          ],
+          "why": "the close (cstore, ADR-0008); rpcCorrectTillSession"
+        },
+        "lotto_topup_from_till": {
+          "by": [
+            "src/modules/till-corrections.ts#correct",
+            "src/modules/till-sessions.ts#close"
+          ],
+          "why": "the close (cstore); rpcCorrectTillSession"
+        },
+        "lotto_reserve_note": {
+          "by": [
+            "src/modules/till-corrections.ts#correct",
+            "src/modules/till-sessions.ts#close"
+          ],
+          "why": "the close (cstore); rpcCorrectTillSession"
+        }
+      }
+    },
+    "till_staff_links": {
+      "grant": "columns",
+      "migration": "0011",
+      "why": "Which till person is which staff member.",
+      "columns": {
+        "last_seen_at": {
+          "by": [
+            "src/modules/till-link.ts#get"
+          ],
+          "why": "rpcGetTillLink (bookkeeping on read)"
+        },
+        "ended_by": {
+          "by": [
+            "src/modules/till-link.ts#unlinkStaff"
+          ],
+          "why": "rpcUnlinkTillStaff"
+        },
+        "ended_at": {
+          "by": [
+            "src/modules/till-link.ts#unlinkStaff"
+          ],
+          "why": "rpcUnlinkTillStaff"
+        },
+        "ended_reason": {
+          "by": [
+            "src/modules/till-link.ts#unlinkStaff"
+          ],
+          "why": "rpcUnlinkTillStaff"
+        }
+      }
+    },
+    "till_stores": {
+      "grant": "columns",
+      "migration": "0011",
+      "why": "Which store on the till is this store.",
+      "columns": {
+        "ended_by": {
+          "by": [
+            "src/modules/till-link.ts#setStore"
+          ],
+          "why": "rpcSetTillStore (the previous match ends)"
+        },
+        "ended_at": {
+          "by": [
+            "src/modules/till-link.ts#setStore"
+          ],
+          "why": "rpcSetTillStore"
+        }
+      }
+    },
+    "validation_results": {
+      "grant": "columns",
+      "migration": "0022",
+      "why": "One reconciliation of a shift window: written once.",
+      "columns": {}
+    }
+  },
+  "builders": [
+    {
+      "site": "src/modules/attendance.ts#schedule",
+      "table": "attendance",
+      "columns": [
+        "modified_at",
+        "modified_by",
+        "scheduled_end",
+        "scheduled_start",
+        "status"
+      ]
+    },
+    {
+      "site": "src/modules/commission-rules.ts#update",
+      "table": "commission_rules",
+      "columns": [
+        "active",
+        "effective_to",
+        "fixed_amount",
+        "name",
+        "notes",
+        "percentage",
+        "threshold"
+      ]
+    },
+    {
+      "site": "src/modules/till-sessions.ts#close",
+      "table": "till_sessions",
+      "columns": [
+        "cash_left_in_till",
+        "cash_removed_at_close",
+        "closing_cash_counted",
+        "closing_variance",
+        "end_time",
+        "expected_cash",
+        "lotto_reserve_counted",
+        "lotto_reserve_note",
+        "lotto_topup_from_till",
+        "notes",
+        "status",
+        "variance_status"
+      ]
+    }
+  ],
+  "ownerOnly": [
+    {
+      "file": "src/backup/restore.ts",
+      "role": "ops_owner (or a superuser)",
+      "why": "restores a nightly copy into an empty database: sets identity sequences, which the app role cannot; its upsert replaces the rows the migrations seed (stores, businesses).",
+      "test": "test/backup-restore.test.ts (every restore there connects with ownerUrl)"
+    },
+    {
+      "file": "src/db/migrate.ts",
+      "role": "ops_owner",
+      "why": "applies ops/migrations; has no UPDATE of an ops table.",
+      "test": "test/db-migrate.test.ts"
+    },
+    {
+      "file": "src/staging/seed.ts",
+      "role": "ops_owner",
+      "why": "loads the fictional staging data (OPS_DB_OWNER_URL); has no UPDATE of an ops table.",
+      "test": "test/seed-staging.test.ts"
+    }
+  ]
+}

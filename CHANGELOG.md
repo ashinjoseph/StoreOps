@@ -2283,3 +2283,35 @@ lockout assertions in `ops/test/manager-corrections.test.ts`,
 `ops/test/staging-signin.test.ts` and `ops/test/seed-staging.test.ts`. Written
 first and seen failing on the previous code, and against thirteen deliberate
 mutations.
+
+### The database itself refuses to rewrite a money record (card R7; the review of Dec 5, item A13)
+
+In the Operations app only; nothing a person sees changes.
+
+- **The app's database role may update only the columns the app's code
+  updates** (migration `0022_money_columns_locked.sql`,
+  [ADR-0039](docs/adr/0039-the-app-role-may-update-only-the-columns-it-updates.md)).
+  A payment's amount, person, date and method, a payment item, a handover's
+  amount, giver, receiver and day, a handover item, who, which till and which
+  day of a till session or a sales row, a bonus's amount, person, rule and
+  run, a commission run, a reconciliation, a shift's person and day, and a
+  person's id are refused by Postgres (*permission denied*), whatever the code
+  does. Voiding, a till correction's figures, a bonus's status and everything
+  the Staff screen edits (role, active, rate and PIN included) stay allowed:
+  the ADR says what that leaves a leaked app login able to do.
+- **The list of what the app may update** is checked in,
+  `ops/src/db/app-updates.json`: each table and column, the code that updates
+  it and why. A test holds the database's grants and every `UPDATE` in
+  `ops/src` and `ops/tools` against it, and names the file, line and column to
+  grant when a new one is added.
+- A second close of the same till no longer rewrites the sales row's id,
+  person, till and day (they are its session's): it writes the figures only.
+
+New: `ops/test/app-update-grants.test.ts` (the catalog against the list, the
+code against the list, 39 refused changes as `ops_app`, the audit log, the
+migration twice and onto a database at 0021 holding rows),
+`ops/test/app-role-writes.test.ts` (37 accepting calls of 32 write RPCs
+through the real router as `ops_app`, every RPC of both contracts accounted
+for), `ops/test/helpers/update-scan.ts`; extended: `ops/test/sales.test.ts`.
+Written first and seen failing before the migration (43 failures) and on the
+old `Sales.write`, and against eight deliberate mutations.

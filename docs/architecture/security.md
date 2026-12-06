@@ -225,6 +225,38 @@ per-name lockout ([ADR-0034](../adr/0034-sign-in-limits-and-known-devices.md)):
 What an outsider can still do, with numbers, is in the ADR: a 4-digit PIN is
 not made hard to guess by this, only slower from one address.
 
+### The Operations app's database roles
+
+Three Postgres roles ([the local database plan](../plans/2026-11-ops-local-database.md),
+`ops/contracts/roles.sql`). The Worker holds only `ops_app`'s login, and
+`GET /health` refuses to call itself healthy when the link signs in as
+anything else.
+
+| Role | Used by | May |
+|---|---|---|
+| `ops_owner` | the migrations (`npm run db:migrate`, the staging workflow), the restore of a nightly copy, the staging seed | everything in schema `ops`: it owns it |
+| `ops_app` | the Worker; the import, the old purchase list's import, `pin:set` | read every table; add rows; **update only the columns the app's code updates** ([ADR-0039](../adr/0039-the-app-role-may-update-only-the-columns-it-updates.md), listed with their reasons in `ops/src/db/app-updates.json`); delete only sessions, failed sign-ins, device tokens and sign-in counts; never change or remove an audit row |
+| `ops_read` | the nightly export, the reconcile tool, a person looking | read only |
+
+What `ops_app` may update on the money tables, since migration 0022:
+
+| Table | May update | Refused |
+|---|---|---|
+| payments | the three void columns | amount, person, date, method |
+| payment items, handover items, commission runs, reconciliations, store roles | nothing | everything |
+| cash handovers | status and the two void columns | amount, giver, receiver, day |
+| till sessions | status, end time, and the figures a correction rewrites | who, which till, which day, the opening |
+| sales | the figures | who, which till, which day |
+| bonuses | status, notes | amount, person, rule, run |
+| attendance | times, hours, rate snapshot, status, notes | whose day, which day |
+| staff | everything the Staff screen edits, role, rate and PIN included | `staff_id`, when added |
+
+So a bug or a leaked app login cannot rewrite a recorded amount or move a
+record to another person or day without a trace; it can still do what the
+app itself may (void, correct a till, change a role or a rate), and those
+leave no audit row when done outside the app. The ADR lists, table by table,
+what a leaked app login can still do.
+
 Receipt originals are kept in an R2 bucket that is never public. The code has
 no way to erase or replace one, but a Worker binding cannot be denied that
 right, so the hosted bucket carries a retention lock

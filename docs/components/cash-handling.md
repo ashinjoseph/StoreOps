@@ -120,3 +120,6 @@ first).
   to themselves (before, the giver's balance dropped to $0 and nobody was
   shown holding it). The handover sheet gained a **Handed to** list. Old rows
   with giver = receiver are read as before and can be voided.
+- **Card R7 (Dec 2026, review A13):** the database refuses the Operations app's
+  role a change to a handover's amount, giver, receiver or day, or to a
+  handover item; voiding stays allowed ([ADR-0039](../adr/0039-the-app-role-may-update-only-the-columns-it-updates.md)).

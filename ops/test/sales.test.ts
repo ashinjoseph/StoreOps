@@ -103,6 +103,30 @@ describe("write: the card shape comes from what was sent, and the other shape is
     const update = a.find((x) => x.action === "sales.update");
     expect(JSON.parse(update.before)).toEqual({ cashSales: 10, creditCardSales: null, debitCardSales: null });
   });
+  it("a second write updates the figures only: the row's id, person, till and day are its session's and the app role may not change them (card R7)", async () => {
+    await session("VAP-5", "vape", "2026-09-01");
+    await write({ sessionId: "VAP-5", staffId: "S_1", company: "vape", date: "2026-09-01", cashSales: 10, creditCardSales: 1, debitCardSales: 2, hstCollected: 1, bottleDeposit: 0.5, roundOff: 0.02 });
+    // As ops_app (db), whose UPDATE on ops.sales is the figures only since migration 0022.
+    await write({ sessionId: "VAP-5", staffId: "S_1", company: "vape", date: "2026-09-01", cashSales: 12, creditCardSales: 3, debitCardSales: 4, cashbackPaid: 1, hstCollected: 2, bottleDeposit: 1, roundOff: -0.01, miscCashSales: 5, miscNotes: "float top-up" });
+    expect(await raw("VAP-5")).toMatchObject({
+      sales_id: "VAP-5",
+      session_id: "VAP-5",
+      staff_id: "S_1",
+      company: "vape",
+      date: "2026-09-01",
+      cash_sales: 12,
+      credit_card_sales: 3,
+      debit_card_sales: 4,
+      cashback_paid: 1,
+      hst_collected: 2,
+      bottle_deposit: 1,
+      round_off: -0.01,
+      misc_cash_sales: 5,
+      misc_notes: "float top-up",
+      card_total_sales: null,
+    });
+    await expect(db.query("update ops.sales set staff_id = 'S_2' where sales_id = 'VAP-5'")).rejects.toMatchObject({ code: "42501" });
+  });
   it("refuses a missing session, staff, company or date, and an unreadable date", async () => {
     await expect(write({ staffId: "S_1", company: "vape", date: "2026-09-01" })).rejects.toThrow("sessionId required");
     await expect(write({ sessionId: "X", company: "vape", date: "2026-09-01" })).rejects.toThrow("staffId required");

@@ -156,6 +156,10 @@ undo) is on the [backlog](../guides/docs-process.md#known-gaps).
 
 ## History
 
+- **Dec 2026 (card R7, review A13):** the database itself refuses the Operations
+  app's role a change to a payment's amount, person, date or method, to a payment
+  item, or to a bonus's amount, person, rule or run; undoing a payment (the void
+  columns) and a bonus's status stay allowed ([ADR-0039](../adr/0039-the-app-role-may-update-only-the-columns-it-updates.md)).
 - **Dec 6, 2026 (card R5, the owner):** a manager may correct their own day,
   and sees their own pay on it (nobody else's); commissions are hidden from a
   manager, their own stays on My Pay.
