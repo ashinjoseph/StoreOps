@@ -32,6 +32,7 @@ waits for it, and a run is never stopped half way.
 | 6 | Health gate | Asks the new address's `/health` for up to a minute | it never answers "healthy" |
 | 7 | Seed | Only when you set the variable `OPS_STAGING_SEED` to `fictional`: loads the fictional store into the **empty** staging database ("Try it with the fictional store" below). Otherwise says *not asked for* | a setting it needs is missing or too weak, the variable has another value, or the database holds something that is not the fictional store |
 | 8 | Sign-in check | When the seed loaded the store (or found it there): signs in once, as the fictional admin, at the new address, and signs out | the PIN is refused (the two `PIN_PEPPER` values differ) |
+| 9 | Timings | When the sign-in check ran: signs in once more, makes two reads and signs out, and prints one line of how long each took (the runner's stopwatch and the Worker's own figures). No token, PIN or name | never: a slow call is printed, not failed |
 
 The address is printed in the run's summary (the first page of the run). It is
 `https://storeops-ops-staging.<your workers.dev subdomain>.workers.dev`.
@@ -47,6 +48,41 @@ The settings the workflow reads (names only; the values are in GitHub):
 | `OPS_STAGING_PIN_PEPPER` | secret | only for the fictional store: the Worker's `PIN_PEPPER` again ("Try it with the fictional store", item 1) |
 | `OPS_STAGING_SEED_PIN` | secret | only for the fictional store: the PIN you choose (item 2) |
 | `OPS_STAGING_SEED` | variable | only for the fictional store: `fictional` switches the load on (item 3) |
+
+## Where the Worker runs (card R8)
+
+`ops/wrangler.toml` gives the Worker a placement hint, `region = "aws:us-west-2"`
+(the top level, which is production, and `[env.staging.placement]`). The
+database is in Oregon; the people are in Toronto. Without the hint Cloudflare
+runs the Worker nearest the person, and each database query of a call (the
+sign-in check, the settings, then the call's own work, one after another) crosses
+the continent and back: about 20 to 30 ms each from far away, 1 to 3 ms from
+nearby, by Cloudflare's own figures. With it the Worker runs in the location with
+the lowest latency to that region. Cloudflare recommends this form over
+`mode = "smart"` for a Worker that talks to one database in a known region.
+
+- What changes for the owner: taps that wait on the server answer sooner.
+  What does not: the first open of the page (sent from the location nearest the
+  person, as before) and the sign-in's own hashing (it is work, not waiting).
+- **If the database is ever moved to another region, change the region in both
+  places** (a test fails if the two differ or the line is missing).
+- Every `/rpc` answer carries a `Server-Timing` header (`total`, `conn`, `db`
+  and `q`: milliseconds in all, to open the connection and waiting on
+  statements, and the number of statements; numbers only). A **timings** step,
+  `node --experimental-strip-types ops/tools/staging.ts timings`, runs after the
+  sign-in check and prints one line from the runner: the sign-in and two reads
+  (My Shift, the staff list), each with the runner's stopwatch and the Worker's
+  figures. It never prints a token, a PIN or a name, and a slow call is printed,
+  never a failure (the step always passes). It is the workflow's last step,
+  "Timings", after "Sign-in check": read its one line in the run's log to see
+  what a call costs after each deploy.
+- The app page is sent with `Cache-Control: no-cache` and its ETag, so a repeat
+  open is answered 304 and a new deploy is fetched whole; a response with no ETag
+  and the no-login pages stay `no-store`. The page is about 600 KB, 140 KB sent
+  compressed (brotli, by Cloudflare).
+- Checked offline: `npx wrangler deploy --dry-run --env staging` and without
+  `--env` both pass with wrangler 4.168, and a wrong type for the region is
+  refused by wrangler's own check.
 
 ## What it never does
 

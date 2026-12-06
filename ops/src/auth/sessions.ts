@@ -9,7 +9,7 @@
 // a deactivated person's session stops working at once and a new role applies at once.
 import type { Db } from "../db/client";
 import { newToken } from "../lib/ids";
-import type { Config } from "../lib/config";
+import { Config } from "../lib/config";
 import { NOT_LOGGED_IN, ROLES, type Role, type Session } from "./types";
 
 const HOUR_MS = 3600 * 1000;
@@ -70,6 +70,32 @@ export async function validateSession(db: Db, token: string, config: Config, now
       where s.token_hash = $1`,
     [hash],
   );
+  return judge(db, hash, row, config, now);
+}
+
+/**
+ * The same as `validateSession`, in ONE statement: the session row and the one setting it needs (session_hours,
+ * read as the settings are: blank is the default) come back together, so a call's fixed part makes one trip to
+ * the database where it made two (card R8). Read every time, never kept between requests: a change of role or of
+ * the setting takes effect on the next call. The renewal, when due, is one more statement of its own.
+ */
+export async function validateSessionOnce(db: Db, token: string, now: Date): Promise<Session> {
+  if (typeof token !== "string" || token === "") throw new Error(NOT_LOGGED_IN);
+  const hash = await hashToken(token);
+  const row = await db.maybeOne<SessionRow & { session_hours: string | null }>(
+    `select s.expires_at, st.staff_id, st.name, st.active, st.role, st.companies_authorized,
+            (select c.value from ops.config c where c.key = 'session_hours') as session_hours
+       from ops.sessions s
+       join ops.staff st on st.staff_id = s.staff_id
+      where s.token_hash = $1`,
+    [hash],
+  );
+  const config = Config.fromRows([{ key: "session_hours", value: row?.session_hours ?? null }]);
+  return judge(db, hash, row, config, now);
+}
+
+/** What a session row means at `now`: the person, or NOT_LOGGED_IN; renews the sign-in when it is due. */
+async function judge(db: Db, hash: Uint8Array, row: SessionRow | null, config: Config, now: Date): Promise<Session> {
   if (!row) throw new Error(NOT_LOGGED_IN);
 
   let expiresAt = row.expires_at.getTime();

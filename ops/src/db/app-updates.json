@@ -940,13 +940,13 @@
       "columns": {
         "expires_at": {
           "by": [
-            "src/auth/sessions.ts#validateSession"
+            "src/auth/sessions.ts#judge"
           ],
           "why": "every signed-in call (the session slides forward)"
         },
         "last_seen_at": {
           "by": [
-            "src/auth/sessions.ts#validateSession"
+            "src/auth/sessions.ts#judge"
           ],
           "why": "every signed-in call"
         }

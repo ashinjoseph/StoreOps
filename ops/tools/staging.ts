@@ -8,6 +8,8 @@
  *   node --experimental-strip-types ops/tools/staging.ts health      the deployed /health answers 200 and healthy
  *   node --experimental-strip-types ops/tools/staging.ts signin      the fictional admin signs in, once, with the seed PIN
  *                                                                     (card P2-10b; only when the seed ran or found its own load)
+ *   node --experimental-strip-types ops/tools/staging.ts timings     one line: what a sign-in and two reads cost, as the runner
+ *                                                                     sees them and as the Worker says (card R8; never fails a run)
  *
  * Exit code: 0 passed, 1 failed (the reason printed in words), 2 usage.
  *
@@ -278,6 +280,8 @@ export const STAGING_HOST = /^storeops-ops-staging\.[a-z0-9-]+\.workers\.dev$/;
 export interface RpcAnswer {
   status: number;
   text(): Promise<string>;
+  /** A response header's value (card R8: Server-Timing), or null. Optional so that a stand-in without headers still fits. */
+  header?(name: string): string | null;
 }
 
 export interface SignInDeps {
@@ -360,6 +364,62 @@ export async function signInCheck(deps: SignInDeps): Promise<Outcome> {
   return { ok: false, lines };
 }
 
+// ---- the timings line (card R8) ----------------------------------------------------------------------------
+
+/** What the Worker's Server-Timing header says, as numbers: null when it is missing or not in the shape the router sends. */
+export function parseServerTiming(value: string | null | undefined): { total: number; conn: number; db: number; q: number } | null {
+  if (typeof value !== "string") return null;
+  const m = /^total;dur=(\d+(?:\.\d+)?), conn;dur=(\d+(?:\.\d+)?), db;dur=(\d+(?:\.\d+)?), q;desc="(\d+)"$/.exec(value.trim());
+  if (m === null) return null;
+  return { total: Number(m[1]), conn: Number(m[2]), db: Number(m[3]), q: Number(m[4]) };
+}
+
+const whole = (n: number): string => String(Math.round(n));
+
+/** One call's cost: the runner's own stopwatch (the internet included) and what the Worker says it spent. */
+function costText(label: string, wall: number | null, header: string | null | undefined): string {
+  const t = parseServerTiming(header);
+  const inside = t === null ? "no Server-Timing" : `Worker ${whole(t.total)} ms: connect ${whole(t.conn)}, database ${whole(t.db)} in ${t.q} ${t.q === 1 ? "query" : "queries"}`;
+  return `${label} ${wall === null ? "no answer" : `${whole(wall)} ms`} (${inside})`;
+}
+
+export interface TimingsDeps extends SignInDeps {
+  /** A stopwatch in milliseconds; the real one is performance.now. */
+  clock: () => number;
+}
+
+/**
+ * One line, for the workflow's log, of what a call costs from here: the sign-in and two reads made with its
+ * session (the My Shift read, the heaviest of the phone's first calls, and a light one, the staff list), each with
+ * the Worker's own Server-Timing figures. Numbers and the fixed names of the three calls only: never the token, the
+ * PIN or a person's name. A slow call is printed, never a failure: this step cannot fail a run (it always passes,
+ * and says so when the sign-in is refused: the sign-in check, which runs before it, is what fails on that).
+ */
+export async function timingsLine(deps: TimingsDeps): Promise<Outcome> {
+  const send = async (name: string, args: unknown[]): Promise<{ wall: number | null; answer: RpcAnswer | null }> => {
+    const from = deps.clock();
+    try {
+      const answer = await deps.post(`${deps.address}/rpc/${name}`, JSON.stringify({ args }));
+      return { wall: deps.clock() - from, answer };
+    } catch {
+      return { wall: null, answer: null };
+    }
+  };
+  const login = await send("rpcLogin", [deps.name, deps.pin]);
+  const body = login.answer === null ? {} : await readRpc(login.answer);
+  const token = body.result && body.result.success === true && typeof body.result.token === "string" ? body.result.token : "";
+  if (token === "") {
+    return { ok: true, lines: ["timings: not measured (the sign-in did not give a session; the sign-in check says why)"] };
+  }
+  const parts = [costText("sign-in", login.wall, login.answer?.header?.("server-timing"))];
+  for (const [label, name] of [["My Shift read", "rpcGetMyShiftState"], ["staff list read", "rpcGetStaffDirectory"]] as const) {
+    const r = await send(name, [token]);
+    parts.push(costText(label, r.wall, r.answer?.header?.("server-timing")));
+  }
+  await send("rpcLogout", [token]); // leave no session behind; its own cost is not part of the line
+  return { ok: true, lines: [`timings (the runner's stopwatch, then the Worker's own figures): ${parts.join("; ")}`] };
+}
+
 /** The fictional admin's name, from the fixture itself (scripts/docs/fixtures.js): the first person whose role is admin. */
 export function fictionalAdminName(): string {
   const req = createRequire(import.meta.url);
@@ -378,6 +438,7 @@ export interface MainDeps {
   fetch?: HealthDeps["fetch"];
   sleep?: HealthDeps["sleep"];
   post?: SignInDeps["post"];
+  clock?: () => number;
 }
 
 const OPS_DIR = fileURLToPath(new URL("../", import.meta.url));
@@ -390,7 +451,7 @@ const realRunner: Runner = (args) => {
 
 const realPost: SignInDeps["post"] = async (url, body) => {
   const res = await fetch(url, { method: "POST", redirect: "manual", headers: { "content-type": "application/json" }, body, signal: AbortSignal.timeout(30_000) });
-  return { status: res.status, text: () => res.text() };
+  return { status: res.status, text: () => res.text(), header: (name) => res.headers.get(name) };
 };
 
 const realFetch: HealthDeps["fetch"] = async (url) => {
@@ -465,7 +526,32 @@ export async function main(argv: readonly string[], deps: MainDeps): Promise<num
     if (present(summary)) appendFileSync(summary, `\nSign-in check: ${outcome.ok ? "the fictional admin signed in (the peppers match)" : "FAILED (see the step's log)"}\n`);
     return report(outcome);
   }
-  deps.print("usage: staging.ts preflight | buckets | health | signin");
+  if (cmd === "timings") {
+    // Same conditions as the sign-in check: the seed loaded (or found) the fictional store, and only the staging
+    // Worker's own address is ever called. Always exits 0: a slow or missing figure is printed, never a failure.
+    const resultPath = deps.env["OPS_SEED_RESULT_PATH"];
+    let seeded = "";
+    try {
+      seeded = present(resultPath) ? readFileSync(resultPath, "utf8").trim() : "";
+    } catch {
+      seeded = "";
+    }
+    const pin = deps.env["OPS_STAGING_SEED_PIN"];
+    const file = deps.env["WRANGLER_OUTPUT_FILE_PATH"];
+    let text = "";
+    try {
+      text = present(file) ? readFileSync(file, "utf8") : "";
+    } catch {
+      text = "";
+    }
+    const address = deployedAddress(text);
+    if ((seeded !== "seeded" && seeded !== "already") || !present(pin) || address === null || !STAGING_HOST.test(new URL(address).hostname)) {
+      deps.print("timings: not measured (it needs the fictional store, its PIN and the staging address of this run)");
+      return 0;
+    }
+    return report(await timingsLine({ address, name: fictionalAdminName(), pin, post: deps.post ?? realPost, clock: deps.clock ?? (() => performance.now()) }));
+  }
+  deps.print("usage: staging.ts preflight | buckets | health | signin | timings");
   return 2;
 }
 

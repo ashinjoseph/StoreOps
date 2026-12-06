@@ -11,6 +11,16 @@
 //   {"ok": false, "error": {"message": "..."}}
 // A failure handler always receives an Error whose message is the server's
 // message, or NETWORK_ERROR when there is no readable answer.
+//
+// Three things the person sees, done here and not in the page (card R8), so that the page inside Apps Script,
+// which never loads this file, is exactly what it was:
+//   1. A call that has waited more than 150 ms shows a thin line at the top (#opsProgress, styled by the page);
+//      it counts every call in flight and goes when none is left, whatever way each one ended.
+//   2. The SAME write (same name, same arguments) is never sent twice while the first is on its way: the second
+//      asks join the first and get its answer. A double tap cannot book a till or a payment twice.
+//   3. An answer that belongs to a person who is no longer signed in (they signed out, or someone else signed in)
+//      is dropped without a word. The page says who is signed in by changing window.STOREOPS_SESSION; a call
+//      remembers the value it was sent under.
 (function () {
   if (window.google && window.google.script && window.google.script.run) return;
 
@@ -40,7 +50,62 @@
     try { failure(err, user); } catch (e) { console.error(e); }
   }
 
+  // ── What the person sees while a call waits ───────────────
+  const SLOW_MS = 150;
+  const GIVE_UP_MS = 90000; // a call that never answers does not keep the line on for ever
+  const flights = new Set();
+  let bar = null;
+
+  function showBar(on) {
+    if (typeof document === 'undefined' || !document.body) return;
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'opsProgress';
+      bar.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(bar);
+    }
+    bar.classList.toggle('show', on);
+  }
+  // On once any call has waited past 150 ms, and then on until NO call is left (the calls are counted: one
+  // answering does not switch the line off under another that is still waiting).
+  let lit = false;
+  function refreshBar() {
+    let slow = false;
+    flights.forEach(f => { if (f.slow) slow = true; });
+    lit = flights.size > 0 && (slow || lit);
+    showBar(lit);
+  }
+  function startFlight() {
+    const f = { slow: false, timer: null, giveUp: null };
+    f.timer = setTimeout(() => { f.timer = null; f.slow = true; refreshBar(); }, SLOW_MS);
+    f.giveUp = setTimeout(() => endFlight(f), GIVE_UP_MS);
+    flights.add(f);
+    return f;
+  }
+  function endFlight(f) {
+    clearTimeout(f.timer);
+    clearTimeout(f.giveUp);
+    if (flights.delete(f)) refreshBar();
+  }
+  // The page calls this when the person who is signed in changes (and when someone signs out): nothing that is
+  // still on its way is waited for any more.
+  window.opsCallsReset_ = function () {
+    flights.forEach(f => { clearTimeout(f.timer); clearTimeout(f.giveUp); });
+    flights.clear();
+    refreshBar();
+  };
+
+  const isRead = method => method.indexOf('rpcGet') === 0;
+  const sessionNow = () => window.STOREOPS_SESSION || 0;
+  const writesOnTheWay = new Map(); // "name:arguments" -> the listeners of the request that is on its way
+
   function send(method, args, success, failure, user) {
+    const mine = { success, failure, user, session: sessionNow() };
+    const key = isRead(method) ? null : method + ':' + JSON.stringify(args);
+    if (key !== null && writesOnTheWay.has(key)) { writesOnTheWay.get(key).push(mine); return; }
+    const listeners = [mine];
+    if (key !== null) writesOnTheWay.set(key, listeners);
+    const flight = startFlight();
     let answer;
     fetch('/rpc/' + encodeURIComponent(method), {
       method: 'POST',
@@ -50,7 +115,15 @@
       .then(res => res.text().then(text => parse(res, text)))
       .catch(() => ({ ok: false, message: NETWORK_ERROR }))
       .then(a => { answer = a; })
-      .then(() => settle(answer, success, failure, user));
+      .then(() => {
+        endFlight(flight);
+        if (key !== null) writesOnTheWay.delete(key);
+        listeners.forEach(l => {
+          // Someone else (or no one) is signed in now: this answer is not for them.
+          if (l.session !== sessionNow()) return;
+          settle(answer, l.success, l.failure, l.user);
+        });
+      });
   }
 
   // Each step returns a fresh, immutable chain, so handlers never leak

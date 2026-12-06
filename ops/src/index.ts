@@ -147,7 +147,11 @@ function secure(res: Response, path: string, policy: { csp?: string } = {}): Res
   for (const [name, value] of SECURITY_HEADERS) headers.set(name, value);
   if (policy.csp !== undefined) headers.set("content-security-policy", policy.csp);
   const isPage = path === "/" || path.endsWith(".html") || (headers.get("content-type") ?? "").toLowerCase().includes("text/html");
-  if (isPage) headers.set("cache-control", "no-store");
+  // The app page itself (a static asset, which carries an ETag that changes with every deploy): "no-cache" means
+  // the browser keeps a copy but asks before using it, so a repeat open is a 304 of a few hundred bytes instead of
+  // 140 KB, and a new deploy can never be shown stale (card R8). Everything else that is a page, with no ETag of
+  // its own to ask about (the public pages carry data, and take their own policy), stays "no-store".
+  if (isPage) headers.set("cache-control", headers.has("etag") && policy.csp === undefined ? "no-cache" : "no-store");
   else if (path === "/transport.js" && !headers.has("cache-control")) headers.set("cache-control", "public, max-age=300");
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
@@ -184,8 +188,21 @@ async function route(request: Request, env: Env): Promise<Response> {
   return env.ASSETS.fetch(request);
 }
 
+/**
+ * Every answer says how long it took (card R8): `Server-Timing: total;dur=<ms>` here, and the /rpc router adds its
+ * own, fuller one (total, conn, db, q) which this leaves alone. Numbers only: no path, no name, nothing of a person.
+ */
+function timed(res: Response, t0: number, path: string): Response {
+  // Not on the doors that promise one fixed answer to every refusal (/files, /mcp: their tests compare the headers
+  // byte for byte, and a duration is never the same twice).
+  if (path.startsWith("/files/") || path === "/mcp") return res;
+  if (!res.headers.has("server-timing")) res.headers.set("server-timing", `total;dur=${(Math.round((performance.now() - t0) * 10) / 10).toFixed(1)}`);
+  return res;
+}
+
 export default {
   async fetch(request: Request, env: Env, _ctx?: unknown): Promise<Response> {
+    const t0 = performance.now();
     const path = new URL(request.url).pathname;
     if (publicView(request) !== null) {
       const { response, csp } = await handlePublic(request, env, {
@@ -193,10 +210,11 @@ export default {
         now: () => new Date(),
         log: (entry) => console.error(entry),
       });
+      // (no Server-Timing here: the no-login pages' header set is pinned by test/public-pages.test.ts, card R8)
       return secure(response, path, { csp });
     }
     // An original is served with its own sandboxing policy (receipts/routes.ts), never the page's.
-    return secure(await route(request, env), path, path.startsWith(VIEW_PREFIX) ? { csp: VIEW_CSP } : {});
+    return timed(secure(await route(request, env), path, path.startsWith(VIEW_PREFIX) ? { csp: VIEW_CSP } : {}), t0, path);
   },
   /**
    * The scheduled jobs (wrangler.toml [triggers]). Each is independent of the other.

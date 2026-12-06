@@ -2355,3 +2355,49 @@ New: `ops/test/commission-recalc.test.ts`, `tests/suites/ui-commission-recalc.js
 new words: the commission-line assertions in `tests/suites/ui-till-corrections.js`
 and `tests/suites/ui-missed-shifts.js`. Written first and seen failing, and
 against twelve deliberate mutations.
+
+### Taps that answer at once: the app next to its database, a tap that is seen, and sign-out that does not wait (card R8; the owner, Dec 6)
+
+The owner tried the hosted app on an iPhone: the functions were right, but taps
+were "glitchy" (*nothing happened, then it worked*), and signing out and a toast
+were named. In the Operations app only; inside Apps Script the page and its
+`call()` are exactly what they were.
+
+- **The Worker runs next to its database.** `ops/wrangler.toml` gives the
+  top level (production) and `[env.staging.placement]` the hint
+  `region = "aws:us-west-2"` (the database is in Oregon, the people in Toronto);
+  the guides say to change it with the database. Both wrangler dry runs pass
+  with the pinned 4.168.
+- **A call makes three trips to the database before its own work, not six.** The
+  session and the one setting it needs are one statement, and it needs no
+  begin/commit of its own (its renewal is one statement that commits by itself and
+  still stays when the call is then refused). Nothing is kept between requests.
+  `ops/test/rpc-round-trips.test.ts` counts the trips of the real client for the
+  fixed part and the calls a phone makes most, and fails if they grow.
+- **Every `/rpc` answer says what it cost** in `Server-Timing` (`total`, `conn`,
+  `db`, `q`: numbers only); `/health` and the app page carry `total`. A
+  `timings` command (`ops/tools/staging.ts`) prints one line after the deploy's
+  sign-in check (sign-in and two reads, the runner's stopwatch and the Worker's
+  figures; never a token, a PIN or a name; a slow call is printed, not a failure).
+  The workflow needs the step added.
+- **A tap is seen at once.** Everything the finger can press dims on touch
+  (opacity and brightness only, so nothing moves; one passive touch listener so iOS
+  paints it on plain elements); a call that has waited 150 ms shows one thin line
+  at the top, counted over overlapping calls and off after an answer, an error or a
+  sign-out; the same write sent twice while the first is on its way is one request.
+- **Sign-out is immediate**, the server is told afterwards and a failure is not
+  shown. An answer to a call sent under a person who has left (signed out, or
+  someone else signed in) is dropped, so the "Session expired — please sign in
+  again" toast over the sign-in page of someone who had just signed out is gone
+  (reproduced first, in a browser with every call delayed: sign out, then press ↻
+  before the server has answered). A toast goes at the first touch.
+- **The app page is revalidated, not downloaded, on a repeat open**:
+  `Cache-Control: no-cache` with its ETag (a 304), where it was `no-store`; the
+  public pages and anything with no ETag stay `no-store`.
+- [ADR-0040](docs/adr/0040-a-tap-is-answered-by-the-page-before-the-server.md).
+
+New: `ops/test/rpc-round-trips.test.ts`, `ops/test/server-timing.test.ts`,
+`ops/test/staging-timings.test.ts`, `ops/test/page-cache.test.ts`,
+`tests/suites/ui-taps.js`; extended: `ops/test/staging-config.test.ts`. Written
+first and seen failing on the previous code, and against ten deliberate
+mutations.

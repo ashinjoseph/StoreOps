@@ -82,6 +82,30 @@ describe("wrangler.toml: the staging environment", () => {
     expect(staging.triggers.crons).toEqual(top.triggers.crons);
   });
 
+  // Card R8: a call makes several queries one after another, so the Worker runs next to the database (Oregon),
+  // not next to the person (Toronto). The region must be the database's: a test reads both environments through
+  // wrangler's own reader and the file for the written lines, so neither can be dropped by accident.
+  it("runs next to the database: placement region aws:us-west-2 in BOTH the top level (production) and staging", () => {
+    expect(top.placement).toEqual({ region: "aws:us-west-2" });
+    expect(staging.placement).toEqual({ region: "aws:us-west-2" });
+    const toml = readFileSync(new URL("wrangler.toml", OPS), "utf8");
+    expect(toml).toMatch(/^\[placement\]\nregion = "aws:us-west-2"$/m);
+    expect(toml).toMatch(/^\[env\.staging\.placement\]\nregion = "aws:us-west-2"$/m);
+    expect(toml.split("region = ").length - 1).toBe(2);
+    // the guides name the same region, so a move of the database changes all of them together
+    const guide = (f: string) => readFileSync(new URL(`../../docs/guides/${f}`, import.meta.url), "utf8");
+    expect(guide("hosted-setup-checklist.md")).toContain("aws:us-west-2");
+    expect(guide("hosted-deploy.md")).toContain("aws:us-west-2");
+  });
+
+  it("the placement change left the Hyperdrive ids and the crons exactly as they were", () => {
+    expect(top.hyperdrive).toEqual([{ binding: "HYPERDRIVE", id: PLACEHOLDER }]);
+    expect(staging.hyperdrive).toEqual([{ binding: "HYPERDRIVE", id: STAGING_HYPERDRIVE_ID }]);
+    const crons = ["0 13 * * 1", "0 14 * * 1", "0 7 * * *", "0 8 * * *"];
+    expect(top.triggers.crons).toEqual(crons);
+    expect(staging.triggers.crons).toEqual(crons);
+  });
+
   it("the top level (production) Hyperdrive id is still the placeholder, so a deploy without --env cannot reach a database", () => {
     expect(top.hyperdrive).toEqual([{ binding: "HYPERDRIVE", id: PLACEHOLDER }]);
     const toml = readFileSync(new URL("wrangler.toml", OPS), "utf8");
@@ -271,12 +295,13 @@ describe("the workflow: the seed and the sign-in check (card P2-10b)", () => {
     return all[stageIndex(all, prefix)] as Step;
   };
 
-  it("exactly two steps were added, right after the health gate, and the sign-in check is the last step", () => {
+  it("the seed and the sign-in check come right after the health gate, and the timings line (card R8) is the last step", () => {
     const all = steps();
-    expect(all).toHaveLength(12);
-    expect(all.slice(-3).map((s) => (s.name ?? "").split(" (")[0])).toEqual(["Health gate", "Seed", "Sign-in check"]);
+    expect(all).toHaveLength(13);
+    expect(all.slice(-4).map((s) => (s.name ?? "").split(" (")[0])).toEqual(["Health gate", "Seed", "Sign-in check", "Timings"]);
     expect(at("seed").name).toBe("Seed (the fictional store, when asked for)");
-    expect(stageIndex(all, "sign-in check")).toBe(all.length - 1);
+    expect(stageIndex(all, "sign-in check")).toBe(all.length - 2);
+    expect(stageIndex(all, "timings")).toBe(all.length - 1);
     expect(stageIndex(all, "seed")).toBe(stageIndex(all, "health") + 1);
     expect(stageIndex(all, "seed")).toBeGreaterThan(stageIndex(all, "migrate"));
     expect(stageIndex(all, "seed")).toBeGreaterThan(stageIndex(all, "deploy"));
@@ -310,15 +335,24 @@ describe("the workflow: the seed and the sign-in check (card P2-10b)", () => {
     });
   });
 
-  it("the new secrets and the switch reach only these two steps; OPS_SEED_TARGET is set by the seed step alone", () => {
+  it("the timings step is the tested tool with the sign-in check's env and nothing more: no pepper, no database", () => {
+    const s = at("timings");
+    expect(s.run?.trim()).toBe("node --experimental-strip-types ops/tools/staging.ts timings");
+    expect(s.env).toEqual(at("sign-in check").env);
+    // The tool itself always exits 0; the step is not told to hide a failure, so a broken step still shows.
+    expect(JSON.stringify(s)).not.toContain("continue-on-error");
+  });
+
+  it("the new secrets and the switch reach only these steps; OPS_SEED_TARGET is set by the seed step alone", () => {
     const seedName = at("seed").name;
     const signInName = at("sign-in check").name;
+    const timingsName = at("timings").name;
     for (const s of steps()) {
       const env = JSON.stringify(s.env ?? {});
       if (s.name !== seedName) {
         for (const word of ["OPS_STAGING_PIN_PEPPER", '"OPS_STAGING_SEED"', "vars.OPS_STAGING_SEED", "OPS_SEED_TARGET"]) expect(env, `${s.name}: ${word}`).not.toContain(word);
       }
-      if (s.name !== seedName && s.name !== signInName) expect(env, s.name).not.toContain("OPS_STAGING_SEED_PIN");
+      if (s.name !== seedName && s.name !== signInName && s.name !== timingsName) expect(env, s.name).not.toContain("OPS_STAGING_SEED_PIN");
     }
     const w = workflow();
     expect(JSON.stringify(w.env ?? {})).not.toMatch(/OPS_STAGING|OPS_SEED/);

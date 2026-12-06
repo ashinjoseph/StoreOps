@@ -1,8 +1,9 @@
 // Every RPC handler the new app has so far, and how the router resolves a
 // session. A card that ports a module adds its handlers here and nowhere else.
 // The router answers NOT_PORTED for a contract entry with no handler yet.
-import { validateSession } from "../auth/sessions";
+import { validateSession, validateSessionOnce } from "../auth/sessions";
 import type { Session } from "../auth/types";
+import type { Db } from "../db/client";
 import type { Tx } from "../db/tx";
 import { loadConfig } from "../lib/config";
 import { rpcRunBackupNow } from "./handlers/backup";
@@ -175,6 +176,14 @@ export const handlers: RpcHandlers = {
 export async function resolveSession(db: Tx, token: unknown, now: Date): Promise<Session> {
   return validateSession(db, token as string, await loadConfig(db), now);
 }
+
+/**
+ * The same answer in fewer trips (card R8): the router uses this one when it is there. It reads the session and
+ * the one setting it needs in a single statement and needs no begin/commit around it, because its only write (the
+ * renewal) is one statement that commits by itself: what the old transaction was there to keep, a renewal that
+ * stays when the call is then refused, it keeps without two more trips. Nothing is kept between requests.
+ */
+resolveSession.withoutTransaction = (db: Db, token: unknown, now: Date): Promise<Session> => validateSessionOnce(db, token as string, now);
 
 /**
  * RPCs whose old function wrapped every error as "<rpcName>: <message>" (a try/catch around the

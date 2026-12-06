@@ -18,6 +18,17 @@ directory = "./public"
 binding = "ASSETS"
 run_worker_first = true
 
+# Where the Worker runs (card R8). By default a Worker runs in the Cloudflare location nearest the person, and every
+# database query of a call then crosses the continent and back (the database is in AWS us-west-2, Oregon; the people
+# are in Toronto; a call makes several queries one after another). This hint runs it in the Cloudflare location with
+# the lowest latency to that cloud region instead (Cloudflare's own advice for a Worker that talks to one database in
+# a known region). Static assets are still served from the location nearest the person.
+# THE REGION MUST BE THE DATABASE'S: if the database is ever moved, change it here AND in [env.staging.placement]
+# below. (wrangler 4.168 reads `placement` into an environment from the top level, shown by unstable_readConfig;
+# it is written out for staging as well, like the crons, so it is visible where it runs. A test pins both.)
+[placement]
+region = "aws:us-west-2"
+
 # The database connection. The id here (the top level, which is production) is a
 # placeholder ON PURPOSE: `wrangler deploy` without `--env staging` cannot reach a
 # database, so production cannot be deployed by accident (a test pins it). The
@@ -92,6 +103,10 @@ crons = ["0 13 * * 1", "0 14 * * 1", "0 7 * * *", "0 8 * * *"]
 # storeops-ops-staging after the first deploy. TILL_API_KEY, WhatsApp and Clover: not set for the rehearsal.
 [env.staging]
 name = "storeops-ops-staging"
+
+# Same region as the top level and as the staging database (docs/guides/hosted-setup-checklist.md).
+[env.staging.placement]
+region = "aws:us-west-2"
 
 [env.staging.triggers]
 crons = ["0 13 * * 1", "0 14 * * 1", "0 7 * * *", "0 8 * * *"]

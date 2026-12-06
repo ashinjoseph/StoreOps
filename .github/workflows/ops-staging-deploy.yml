@@ -137,3 +137,13 @@ jobs:
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.ndjson
           OPS_SEED_RESULT_PATH: ${{ runner.temp }}/seed-result.txt
           OPS_STAGING_SEED_PIN: ${{ secrets.OPS_STAGING_SEED_PIN }}
+
+      # What a call costs, on record at every deploy (card R8): one line with the runner's stopwatch and the
+      # Worker's own figures for a sign-in and two reads, as the fictional admin. A slow call never fails the run.
+      # Prints no token, no PIN and no name.
+      - name: Timings (one line; never fails the run)
+        run: node --experimental-strip-types ops/tools/staging.ts timings
+        env:
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.ndjson
+          OPS_SEED_RESULT_PATH: ${{ runner.temp }}/seed-result.txt
+          OPS_STAGING_SEED_PIN: ${{ secrets.OPS_STAGING_SEED_PIN }}

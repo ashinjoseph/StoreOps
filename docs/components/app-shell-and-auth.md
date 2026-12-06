@@ -32,7 +32,12 @@
   Suppliers, Product Master, Cash Handling and History, and an admin sees
   everything.
 - **Refresh** (↻) reloads the current screen; **⏻** signs out and clears the
-  device.
+  device. In the Operations app the sign-in page shows **at once** and the
+  server is told afterwards (card R8).
+- **A tap is seen at once** (Operations app only, card R8): everything the
+  finger can press dims the moment it lands; a call that has waited more than
+  150 ms shows one thin line at the top of the page; the same write is never
+  sent twice while the first is on its way.
 
 ## How it works
 
@@ -62,6 +67,28 @@ flowchart TD
 
 Any RPC that throws `NOT_LOGGED_IN` sends the user back to the login screen.
 Other errors, `FORBIDDEN` included, show in place of the screen or as a toast.
+
+**What the person sees while a call waits** (Operations app, card R8,
+[ADR-0040](../adr/0040-a-tap-is-answered-by-the-page-before-the-server.md)) is
+done in `ops/public/transport.js`, which Apps Script never loads, so `call()` is
+byte for byte what it was there:
+
+- **The line.** Every call in flight is counted; the first to wait past 150 ms
+  switches on `#opsProgress` (a 3-pixel line under the status bar, styled by
+  the page under `html.ops-app`), and it goes when the last one ends, whether
+  by an answer, an error, a sign-out or after 90 s with no answer.
+- **One write, once.** A write (anything that is not `rpcGet…`) with the same
+  name and arguments as one already on its way joins it and gets its answer;
+  once it has finished the same write can be made again.
+- **Not for the next person.** The page changes `window.STOREOPS_SESSION` in
+  `enterApp` and `leaveApp`; a call remembers the value it was sent under, and
+  an answer that arrives under another value is dropped without a word (so
+  no "Session expired" toast over the sign-in page of someone who just signed
+  out, and nothing of one person drawn for the next). The same person signing
+  back in over a sheet is not a change.
+- **Sign-out** (`$('logoutBtn')`) hides any toast, shows the sign-in page, and
+  only then calls `rpcLogout` with the old token; a failure of that call is not
+  shown, and a second tap finds nobody signed in.
 
 **The server side** of every request is the same three lines: validate the
 token, require a role, call the module with `actorId = session.staffId`. See
@@ -111,6 +138,16 @@ table.
   different person is signed in as themselves and told what was discarded).
   Apps Script's `call` is unchanged: its transport has no NETWORK_ERROR and its
   codes were not proven the same.
+- **A tap is answered before the server is** (Operations app, card R8). Every
+  tappable thing has a pressed state (`:active`: opacity and brightness only,
+  so nothing moves) under `html.ops-app`; a new kind of tappable thing joins the
+  list in that block (a test reads the page's own `cursor: pointer` classes). iOS
+  WebKit paints `:active` on a plain element only while a touch listener exists
+  above it: the page adds one passive `touchstart` listener for the Operations app.
+  A toast goes at the first touch (`pointerdown`), except on its Undo button.
+  Nothing of this runs inside Apps Script: the CSS is under `html.ops-app`, the
+  transport is not loaded, and the page's `call`, sign-out, `leaveApp`,
+  `enterApp` and `toast` are held byte for byte by hash.
 - **Days and money on the shared page** (Operations app): a day is shown as
   that day (`dayDate_`, never a time zone); "today" is Toronto's day
   (`todayMidnight`, `todayISO`); `money` prints thousands separators. Inside
@@ -122,7 +159,9 @@ table.
 |---|---|
 | Server | `src/Auth.gs`: `login_`, `validate_`, `require_`, `logout_` · `src/Staff.gs`: `verifyLoginCode_` |
 | RPC | `src/WebApp.gs`: `doGet`, `rpcGetActiveStaffForLogin`, `rpcLogin`, `rpcLogout`, `rpcGetMe`, `rpcGetBootstrap`, `_session` |
-| UI | `src/Index.html`: `call`, `cachedCall`, `showLogin`, `enterApp`, `prefetchTabs`, `setupRoleVisibility`, `switchTab`, `handleRpcError`, `toast` |
+| UI | `src/Index.html`: `call`, `cachedCall`, `showLogin`, `enterApp`, `prefetchTabs`, `setupRoleVisibility`, `switchTab`, `handleRpcError`, `toast` · `opsSessionChanged_`, `hideToast_` and the `html.ops-app` pressed-look block (card R8) |
+| Operations transport | `ops/public/transport.js`: the line, the one-write guard, the drop of an answer for someone who has left (card R8) |
+| Timings | `ops/src/rpc/router.ts` (`Meter`, the `Server-Timing` header), `ops/src/index.ts` (`timed`), `ops/tools/staging.ts` (`timings`) |
 
 ## Tests
 
@@ -136,12 +175,28 @@ table.
 | `ops/test/signin-lockout-day.test.ts` | card R5: the default lock is a day, through the real router: the words in hours then minutes, one minute before the day is up, at it, one minute after; housekeeping does not end it early; a known phone is never stopped; a stored 60 still wins; a stored 2880 lasts 2880; the Staff screen's "locked out" follows the default |
 | `ops/test/auth-login.test.ts` | the port against the real `Auth.gs`, with card R1's differences stated once |
 | `ui-errors` | a failed call is plain words; an expired session mid-close keeps the sheet's figures, and the same person signing in has the call sent again |
+| `ui-taps` | card R8: the pressed look on every kind of tappable thing and only under `html.ops-app`; the line after 150 ms, counted, off after an answer, an error or a sign-out; two taps 50 ms apart on the till open, the till close, a handover and a payment send one request; sign-out at once, its failure not shown, a second tap sends nothing; an answer for someone who has left is dropped (the owner's "Session expired" toast over the sign-in page, reproduced first); a toast goes at the first touch; Apps Script's `call`, sign-out, `leaveApp`, `enterApp` and `toast` are the old code byte for byte |
+| `ops/test/transport.test.ts` | the transport: what it posts and how an answer reaches a handler |
+| `ops/test/rpc-round-trips.test.ts` | card R8: round trips to the database counted by a wrapper on the real client, for the fixed part of a call (3, it was 6) and the calls a phone makes most |
+| `ops/test/server-timing.test.ts` | card R8: `Server-Timing` on every `/rpc` answer, in one shape, numbers only |
+| `ops/test/staging-timings.test.ts` | card R8: the deploy's one timings line; never a token, a PIN or a name; a slow call is not a failure |
+| `ops/test/page-cache.test.ts` | card R8: the app page is `no-cache` with its ETag (a 304 on a repeat open); anything without an ETag, and the public pages, stay `no-store` |
+| `ops/test/staging-config.test.ts` | the staging Worker's bindings and buckets, and (card R8) the placement region in both environments |
 | `ui-dates` | a day shown on the right day and "today" Toronto's, in four process time zones |
 | `ui-money-format` | thousands separators in the Operations app; Apps Script's text unchanged |
 
 ## History
 
-- **Dec 6, 2026 (card R5, the owner):** in the Operations app the name's
+- **Dec 6, 2026 (card R8, the owner: taps are "glitchy"):** the Worker runs next
+  to its database (`placement` `aws:us-west-2`); a call's fixed part is 3 round
+  trips, not 6; every `/rpc` answer carries `Server-Timing` and the deploy prints
+  one timings line; in the Operations app a tap is seen at once (pressed look,
+  the line after 150 ms), the same write is sent once, sign-out is immediate and
+  an answer for someone who has left is dropped (the "Session expired" toast over
+  the sign-in page of someone who had just signed out is gone); the app page is
+  revalidated, not downloaded, on a repeat open
+  ([ADR-0040](../adr/0040-a-tap-is-answered-by-the-page-before-the-server.md)).
+- **Dec 6, 2026 (card R5, the owner): in the Operations app the name's
   wrong-PIN lock lasts a day by default (`login_lockout_mins` 1440, was 60),
   said in hours; housekeeping keeps a name's rows for a lock longer than a day;
   the Settings screen warns while the stored value is under 1440

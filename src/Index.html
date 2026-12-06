@@ -1217,6 +1217,30 @@
   }
   .toast-action:active { background: rgba(255,255,255,0.34); }
 
+  /* ── Operations app only (card R8): a tap is seen at once ───────────────────────────────
+     Everything the finger can press dims the moment it lands: opacity and brightness only, so nothing moves
+     (no layout shift) and nothing waits for the server. The default -webkit-tap-highlight-color stays
+     transparent; this replaces it. On iOS WebKit a plain element shows :active only while some touch listener
+     exists above it, which the page adds once for the Operations app (see opsTouchListener below). */
+  html.ops-app :is(button, [role="button"], summary, label.btn-primary, label.payroll-btn, .tab, .more-item, .schedule-cell, .sc-col, .day-head, .cash-inhand-strip, .cash-mini, [style*="cursor:pointer"], [style*="cursor: pointer"]) {
+    touch-action: manipulation;
+  }
+  html.ops-app :is(button, [role="button"], summary, label.btn-primary, label.payroll-btn, .tab, .more-item, .schedule-cell, .sc-col, .day-head, .cash-inhand-strip, .cash-mini, [style*="cursor:pointer"], [style*="cursor: pointer"]):not(:disabled):active {
+    opacity: 0.6; filter: brightness(0.88); transition: none;
+  }
+  /* A call that has waited more than 150 ms: one thin line at the top (made and switched by transport.js). */
+  html.ops-app #opsProgress {
+    position: fixed; left: 0; right: 0; top: env(safe-area-inset-top, 0px); height: 3px; z-index: 3000;
+    pointer-events: none; opacity: 0; transition: opacity 0.12s linear;
+    background: linear-gradient(90deg, rgba(79,140,255,0) 0%, #4f8cff 50%, rgba(79,140,255,0) 100%) no-repeat;
+    background-size: 40% 100%;
+  }
+  html.ops-app #opsProgress.show { opacity: 1; animation: opsProgressRun 1.1s linear infinite; }
+  @keyframes opsProgressRun { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    html.ops-app #opsProgress.show { animation: none; background-size: 100% 100%; background-image: linear-gradient(90deg, #4f8cff, #4f8cff); }
+  }
+
   /* Product Master tab */
   .products-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; align-items: center; }
   .products-controls .pm-search { flex: 1 1 220px; min-width: 0; }
@@ -1744,6 +1768,20 @@
       clearTimeout(toastHideTimer);
     });
   });
+  // Operations app only (card R8): the toast goes at the first touch, not when the finger lifts, and goes at once
+  // when someone signs out (a toast of the last session must not sit over the sign-in page).
+  function hideToast_() {
+    clearTimeout(toastHideTimer);
+    const t = $('toast');
+    if (t) t.classList.remove('show');
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    const t = document.getElementById('toast');
+    if (t && isOpsApp_()) t.addEventListener('pointerdown', ev => {
+      if (ev.target && ev.target.closest && ev.target.closest('.toast-action')) return;   // the Undo button keeps its own tap
+      hideToast_();
+    });
+  });
 
   // ============================================================
   //  Modal helpers
@@ -1858,6 +1896,7 @@
   //  APP boot
   // ============================================================
   function enterApp() {
+    if (isOpsApp_()) opsSessionChanged_();
     $('loginScreen').classList.remove('active');
     $('appScreen').classList.add('active');
     $('userPill').textContent = state.me.name + ' · ' + state.me.role;
@@ -1921,6 +1960,7 @@
     state.me = null;
     rpcCache.clear();   // don't leak one user's cached data into the next login
     rpcInflight.clear();
+    if (isOpsApp_()) opsSessionChanged_();
     state.lastGenerated = null;
     localStorage.removeItem('storeops_token');
     localStorage.removeItem('storeops_me');
@@ -1931,6 +1971,14 @@
 
   $('logoutBtn').onclick = async () => {
     haptic();
+    if (isOpsApp_()) {   // Operations app: the sign-in page at once; the server is told afterwards and a failure is not shown (card R8)
+      if (!state.token) return;
+      const leaving = state.token;
+      hideToast_();
+      leaveApp();
+      call('rpcLogout', leaving).catch(() => {});
+      return;
+    }
     try { await call('rpcLogout', state.token); } catch (e) {}
     leaveApp();
   };
@@ -1970,6 +2018,16 @@
   function isOpsApp_() { return typeof window !== 'undefined' && window.STOREOPS_APP === 'ops'; }
   // Styles that only the Operations app needs (its money has thousands separators, so its figures are longer) hang off this.
   if (isOpsApp_()) document.documentElement.classList.add('ops-app');
+  // Operations app only (card R8). transport.js drops the answer of any call sent under an earlier value of
+  // window.STOREOPS_SESSION and forgets the calls still on their way: the value changes whenever the person who is
+  // signed in changes (someone signs out, someone signs in).
+  function opsSessionChanged_() {
+    window.STOREOPS_SESSION = (window.STOREOPS_SESSION || 0) + 1;
+    if (typeof window.opsCallsReset_ === 'function') window.opsCallsReset_();
+  }
+  // opsTouchListener: iOS WebKit paints :active on a plain element (a div row, a schedule cell) only while some touch
+  // listener exists above it. One passive listener on the document does it, and costs nothing.
+  if (isOpsApp_()) document.addEventListener('touchstart', function () {}, { passive: true });
   // `opsRoles`, where an entry has it, replaces `roles` in the Operations app: there commissions
   // are hidden from a manager (card R5); inside Apps Script the drawer is as before.
   function moreItemsFor_(items, role, opsApp) {

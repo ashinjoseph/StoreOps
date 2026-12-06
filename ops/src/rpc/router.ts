@@ -10,6 +10,7 @@
 //   2. contract lookup                              -> 404 / 404 NOT_MIGRATED / 501 NOT_PORTED
 //   3. one connection for the rest; it is always closed
 //   4. session (when the contract says so) in a transaction of its own, then the role check
+//      (or, when the resolver offers `withoutTransaction`, in one statement with no begin/commit: card R8)
 //   5. the handler in one transaction, with the token taken off the front of the arguments
 //   6. returned -> commit -> 200; threw -> roll back -> error answer
 //
@@ -36,7 +37,13 @@ export interface RpcRouterDeps {
   /** One connection per call; the router closes it. */
   openDb: () => Promise<Db & { close(): Promise<void> }>;
   /** Throws Error(NOT_LOGGED_IN) for a missing, unknown or expired token. Runs in its own transaction, committed before the handler's begins. */
-  resolveSession: (db: Tx, token: unknown, now: Date) => Promise<Session>;
+  resolveSession: ((db: Tx, token: unknown, now: Date) => Promise<Session>) & {
+    /**
+     * Card R8: the same answer for a resolver whose only write is one statement that commits by itself (the
+     * renewal), so it needs no transaction of its own: two trips fewer per call. Used when present.
+     */
+    withoutTransaction?: (db: Db, token: unknown, now: Date) => Promise<Session>;
+  };
   /** The Worker's bindings, passed through to handlers. */
   env: Readonly<Record<string, unknown>>;
   /** RPC names whose readable errors go out as "<name>: <message>", as their old functions wrapped them. */
@@ -124,6 +131,41 @@ function describe(err: unknown): { errorClass: string; message: string } {
 
 class Unserialisable extends Error {}
 
+/**
+ * What one call cost (card R8): numbers only, sent back as a `Server-Timing` header so a deploy, a browser's
+ * network panel and the owner's phone can all see where the time went. Nothing here names a call, a person or a
+ * value. `total` is the whole call, `conn` the time to open the connection, `db` the time spent waiting on
+ * statements, `q` how many statements (begin and commit included: each is a trip).
+ */
+class Meter {
+  readonly t0 = performance.now();
+  connMs = 0;
+  dbMs = 0;
+  queries = 0;
+  /** `conn` wrapped so every statement is counted and timed; `close` is passed through. */
+  watch(conn: Db & { close(): Promise<void> }): Db & { close(): Promise<void> } {
+    const timed = <A extends unknown[], R>(run: (...a: A) => Promise<R>) => async (...a: A): Promise<R> => {
+      const from = performance.now();
+      this.queries++;
+      try {
+        return await run(...a);
+      } finally {
+        this.dbMs += performance.now() - from;
+      }
+    };
+    return {
+      query: timed((t: string, p?: readonly unknown[]) => conn.query(t, p)) as Db["query"],
+      one: timed((t: string, p?: readonly unknown[]) => conn.one(t, p)) as Db["one"],
+      maybeOne: timed((t: string, p?: readonly unknown[]) => conn.maybeOne(t, p)) as Db["maybeOne"],
+      close: () => conn.close(),
+    };
+  }
+  header(): string {
+    const ms = (n: number) => (Math.round(n * 10) / 10).toFixed(1);
+    return `total;dur=${ms(performance.now() - this.t0)}, conn;dur=${ms(this.connMs)}, db;dur=${ms(this.dbMs)}, q;desc="${this.queries}"`;
+  }
+}
+
 export function createRpcRouter(deps: RpcRouterDeps): (request: Request) => Promise<Response> {
   const clock = deps.now ?? (() => new Date());
   const log = deps.log ?? ((entry: object) => console.error(entry));
@@ -140,6 +182,13 @@ export function createRpcRouter(deps: RpcRouterDeps): (request: Request) => Prom
   }
 
   return async function handle(request: Request): Promise<Response> {
+    const meter = new Meter();
+    const res = await answer(request, meter);
+    res.headers.set("server-timing", meter.header());
+    return res;
+  };
+
+  async function answer(request: Request, meter: Meter): Promise<Response> {
     // 1. Method, path, body.
     if (request.method !== "POST") return failure(405, "METHOD_NOT_ALLOWED", undefined, { allow: "POST" });
     const { pathname } = new URL(request.url);
@@ -160,7 +209,9 @@ export function createRpcRouter(deps: RpcRouterDeps): (request: Request) => Prom
     // 3. One connection, one transaction.
     let conn: Db & { close(): Promise<void> };
     try {
-      conn = await deps.openDb();
+      const opening = performance.now();
+      conn = meter.watch(await deps.openDb());
+      meter.connMs = performance.now() - opening;
     } catch (err) {
       return fault(name, err);
     }
@@ -169,7 +220,9 @@ export function createRpcRouter(deps: RpcRouterDeps): (request: Request) => Prom
       // 4. Session, committed on its own, then the contract's role rule: no handler code has run yet.
       let session: Session | null = null;
       if (entry.needs_session) {
-        session = await withTransaction(conn, (tx) => deps.resolveSession(tx, args[0], now));
+        session = deps.resolveSession.withoutTransaction
+          ? await deps.resolveSession.withoutTransaction(conn, args[0], now)
+          : await withTransaction(conn, (tx) => deps.resolveSession(tx, args[0], now));
         if (typeof session !== "object" || session === null) throw new TypeError("resolveSession returned no session");
         if (entry.roles !== null && !entry.roles.includes(session.role)) {
           throw new Error(`FORBIDDEN: requires ${entry.roles.join(" or ")}, got ${session.role}`);
@@ -205,5 +258,5 @@ export function createRpcRouter(deps: RpcRouterDeps): (request: Request) => Prom
     } finally {
       await conn.close().catch(() => undefined);
     }
-  };
+  }
 }

@@ -52,6 +52,7 @@ requests and the code. Their dates are when the decision took effect.
 | [0037](0037-a-day-can-reopen-and-a-manager-can-correct-it.md) | A worked day reopens when a till opens again (a gap over 30 minutes is not worked), and a manager can correct an employee's day | Accepted | 2026-12 |
 | [0038](0038-a-recalculated-week-replaces-proposals-and-adjusts-what-was-paid.md) | A recalculated commission week replaces its proposals and proposes the difference on what was paid; nothing is edited, deleted or taken back | Accepted | 2026-12 |
 | [0039](0039-the-app-role-may-update-only-the-columns-it-updates.md) | The app's database role may update only the columns the app's code updates; amounts, people and days of money records are refused by the database | Accepted | 2026-12 |
+| [0040](0040-a-tap-is-answered-by-the-page-before-the-server.md) | A tap is answered by the page before the server, and the Worker runs next to its database | Accepted | 2026-12 |
 
 ## When to write one
 
