@@ -73,7 +73,9 @@ the lowest latency to that region. Cloudflare recommends this form over
   sign-in check and prints one line from the runner: the sign-in and two reads
   (My Shift, the staff list), each with the runner's stopwatch and the Worker's
   figures. It never prints a token, a PIN or a name, and a slow call is printed,
-  never a failure (the step always passes). It is the workflow's last step,
+  never a failure (the step always passes). The line ends with where Cloudflare
+  ran the Worker (`remote-…`: moved next to the database by the placement hint;
+  `local-…`: not moved). It is the workflow's last step,
   "Timings", after "Sign-in check": read its one line in the run's log to see
   what a call costs after each deploy.
 - The app page is sent with `Cache-Control: no-cache` and its ETag, so a repeat

@@ -383,6 +383,18 @@ function costText(label: string, wall: number | null, header: string | null | un
   return `${label} ${wall === null ? "no answer" : `${whole(wall)} ms`} (${inside})`;
 }
 
+/**
+ * Where Cloudflare ran the Worker for a call, from the `cf-placement` header it adds when placement is on
+ * (`remote-SEA`: moved to that location; `local-EWR`: not moved, the location nearest the caller). Only that
+ * documented shape is printed; a header in any other shape is not copied into a log.
+ */
+export function placementText(value: string | null | undefined): string {
+  if (value === null || value === undefined) return "where the Worker ran: not stated (no cf-placement header)";
+  const m = /^(remote|local)-[A-Z]{3}$/.exec(value.trim());
+  if (m === null) return "where the Worker ran: not stated (a cf-placement header in a shape not known here)";
+  return `where the Worker ran: ${value.trim()} (${m[1] === "remote" ? "moved by placement" : "NOT moved: the nearest location to the caller"})`;
+}
+
 export interface TimingsDeps extends SignInDeps {
   /** A stopwatch in milliseconds; the real one is performance.now. */
   clock: () => number;
@@ -412,10 +424,13 @@ export async function timingsLine(deps: TimingsDeps): Promise<Outcome> {
     return { ok: true, lines: ["timings: not measured (the sign-in did not give a session; the sign-in check says why)"] };
   }
   const parts = [costText("sign-in", login.wall, login.answer?.header?.("server-timing"))];
+  let ranAt: string | null | undefined = login.answer?.header?.("cf-placement");
   for (const [label, name] of [["My Shift read", "rpcGetMyShiftState"], ["staff list read", "rpcGetStaffDirectory"]] as const) {
     const r = await send(name, [token]);
     parts.push(costText(label, r.wall, r.answer?.header?.("server-timing")));
+    ranAt = r.answer?.header?.("cf-placement") ?? ranAt;
   }
+  parts.push(placementText(ranAt));
   await send("rpcLogout", [token]); // leave no session behind; its own cost is not part of the line
   return { ok: true, lines: [`timings (the runner's stopwatch, then the Worker's own figures): ${parts.join("; ")}`] };
 }

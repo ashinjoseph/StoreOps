@@ -24,14 +24,14 @@ const stopwatch = () => {
 };
 
 type Posted = { url: string; body: string };
-function scripted(header: string | null, opts: { login?: unknown; fail?: string } = {}) {
+function scripted(header: string | null, opts: { login?: unknown; fail?: string; placement?: string | null } = {}) {
   const posted: Posted[] = [];
   const post = async (url: string, body: string): Promise<RpcAnswer> => {
     posted.push({ url, body });
     const name = new URL(url).pathname.replace("/rpc/", "");
     if (opts.fail === name) throw new Error("no answer");
     const result = name === "rpcLogin" ? (opts.login ?? { success: true, token: TOKEN, name: NAME }) : { fine: true };
-    return { status: 200, text: async () => JSON.stringify({ ok: true, result }), header: (n) => (n.toLowerCase() === "server-timing" ? header : null) };
+    return { status: 200, text: async () => JSON.stringify({ ok: true, result }), header: (n) => (n.toLowerCase() === "server-timing" ? header : n.toLowerCase() === "cf-placement" ? (opts.placement ?? null) : null) };
   };
   return { post, posted };
 }
@@ -47,10 +47,27 @@ describe("the timings line", () => {
       "timings (the runner's stopwatch, then the Worker's own figures): " +
         "sign-in 50 ms (Worker 41 ms: connect 3, database 23 in 4 queries); " +
         "My Shift read 50 ms (Worker 41 ms: connect 3, database 23 in 4 queries); " +
-        "staff list read 50 ms (Worker 41 ms: connect 3, database 23 in 4 queries)",
+        "staff list read 50 ms (Worker 41 ms: connect 3, database 23 in 4 queries); " +
+        "where the Worker ran: not stated (no cf-placement header)",
     );
     // sign-in, the two reads, and a sign-out so no session is left behind
     expect(s.posted.map((p) => new URL(p.url).pathname)).toEqual(["/rpc/rpcLogin", "/rpc/rpcGetMyShiftState", "/rpc/rpcGetStaffDirectory", "/rpc/rpcLogout"]);
+  });
+
+  it("says where Cloudflare ran the Worker, from its cf-placement header, and prints nothing else a header could hold", async () => {
+    const line = async (placement: string | null): Promise<string> => {
+      const s = scripted(HEADER, { placement });
+      return (await timingsLine({ address: ADDRESS, name: NAME, pin: PIN, post: s.post, clock: stopwatch() })).lines[0] as string;
+    };
+    expect(await line("remote-SEA")).toMatch(/; where the Worker ran: remote-SEA \(moved by placement\)$/);
+    expect(await line("local-EWR")).toMatch(/; where the Worker ran: local-EWR \(NOT moved: the nearest location to the caller\)$/);
+    expect(await line(null)).toMatch(/; where the Worker ran: not stated \(no cf-placement header\)$/);
+    // Only the documented shape is printed: anything else a header might carry is not copied into a log.
+    for (const odd of ["remote-SEA; token=abc", "<b>x</b>", "x".repeat(200), ""]) {
+      const text = await line(odd);
+      expect(text).toMatch(/; where the Worker ran: not stated \(a cf-placement header in a shape not known here\)$/);
+      if (odd !== "") expect(text).not.toContain(odd);
+    }
   });
 
   it("never prints the token, the PIN or the name", async () => {
