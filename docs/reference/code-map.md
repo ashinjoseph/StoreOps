@@ -24,28 +24,28 @@ Apps Script loads every file into one global scope.
 
 | Module | Lines | Purpose | Tabs (`SHEETS.*`) | Calls | Loaded by suites |
 |---|---:|---|---|---|---|
-| [`Attendance`](#attendance) | 550 | per-day workday records (payroll source of truth) | `attendance` | Payments, Staff, TillSessions | **none** |
-| [`AuditLog`](#auditlog) | 93 | append-only event log | `audit_log` | — | import-perf |
+| [`Attendance`](#attendance) | 550 | per-day workday records (payroll source of truth) | `attendance` | Payments, Staff, TillSessions | ui-pay-sheet |
+| [`AuditLog`](#auditlog) | 93 | append-only event log | `audit_log` | — | import-perf, ui-pay-sheet |
 | [`Auth`](#auth) | 237 | login, session tokens, role guards | `config` | Staff | **none** |
-| [`Bonuses`](#bonuses) | 382 | bonuses, commissions, adjustments | `bonuses` | Payments, Staff | commission-fixed |
+| [`Bonuses`](#bonuses) | 382 | bonuses, commissions, adjustments | `bonuses` | Payments, Staff | commission-fixed, ui-pay-sheet |
 | [`CashHandling`](#cashhandling) | 554 | cash in a cashier's hands, until it isn't | `cash_handover_items`, `cash_handovers`, `config` | Staff, TillSessions | cash-handling |
 | [`Clover`](#clover) | 128 | Clover REST API client (card totals for a day) | `config` | — | **none** |
 | [`CommissionRules`](#commissionrules) | 316 | CRUD for commission_rules tab | `commission_rules` | Staff | commission-fixed |
 | [`Commissions`](#commissions) | 398 | weekly commission engine + Monday trigger | `commission_runs`, `config` | Bonuses, CommissionRules, Notifier, Sales, Staff | commission-fixed |
 | [`Notifier`](#notifier) | 335 | WhatsApp Cloud API sends + internal event log | `config` | — | notifier |
 | [`OrderCatalog`](#ordercatalog) | 148 | master list of orderable items | `order_catalog` | — | **none** |
-| [`Payments`](#payments) | 616 | payment recording, two distinct flows | `payment_items`, `payments` | Attendance, Bonuses, Notifier, Staff | **none** |
+| [`Payments`](#payments) | 616 | payment recording, two distinct flows | `payment_items`, `payments` | Attendance, Bonuses, Notifier, Staff | ui-pay-sheet |
 | [`ProductMaster`](#productmaster) | 1087 | thin CORE catalog of products | `_pm_beer_staging`, `_pm_cig_staging`, `_pm_other_staging`, `_pm_vape_staging`, `product_master` | ProductTypes, Setup | import-perf, shopping-gate |
 | [`ProductTypes`](#producttypes) | 239 | per-product-type registry | — | ProductMaster, Setup | import-perf, shopping-gate |
 | [`PublicReport`](#publicreport) | 244 | the 7-day report served outside the app | — | CashHandling, Reconcile, Sales, TillSessions | public-report, reconcile |
 | [`Reconcile`](#reconcile) | 764 | per-shift cashier vs Clover reconciliation | `config`, `validation_results` | CashHandling, Clover, Notifier, Sales, Staff, TillSessions | link, reconcile |
 | [`Sales`](#sales) | 694 | sales rows (one per till_session) | `config`, `sales` | Setup, Staff, TillSessions | parity, perf, sales-cards, sales-insights |
-| [`Setup`](#setup) | 1598 | first-time schema creation + menu + placeholders | `_pm_beer_staging`, `_pm_cig_staging`, `_pm_import_staging`, `_pm_other_staging`, `_pm_vape_staging`, `attendance`, `audit_log`, `bonuses`, `cash_handover_items`, `cash_handovers`, `clover_batches`, `commission_rules`, `commission_runs`, `config`, `order_catalog`, `payment_items`, `payments`, `pos_extracted`, `product_beer_detail`, `product_cigarettes_detail`, `product_master`, `product_vape_detail`, `sales`, `shopping_list`, `staff`, `suppliers`, `till_sessions`, `validation_results` | CashHandling, Commissions, Notifier, ProductMaster, ProductTypes | **none** |
+| [`Setup`](#setup) | 1598 | first-time schema creation + menu + placeholders | `_pm_beer_staging`, `_pm_cig_staging`, `_pm_import_staging`, `_pm_other_staging`, `_pm_vape_staging`, `attendance`, `audit_log`, `bonuses`, `cash_handover_items`, `cash_handovers`, `clover_batches`, `commission_rules`, `commission_runs`, `config`, `order_catalog`, `payment_items`, `payments`, `pos_extracted`, `product_beer_detail`, `product_cigarettes_detail`, `product_master`, `product_vape_detail`, `sales`, `shopping_list`, `staff`, `suppliers`, `till_sessions`, `validation_results` | CashHandling, Commissions, Notifier, ProductMaster, ProductTypes | ui-pay-sheet |
 | [`ShoppingList`](#shoppinglist) | 368 | shared "to order" list + generation | `shopping_list` | Notifier, ProductMaster, Staff | shopping-gate |
-| [`Staff`](#staff) | 172 | staff roster operations | `staff` | — | **none** |
+| [`Staff`](#staff) | 172 | staff roster operations | `staff` | — | ui-pay-sheet |
 | [`Suppliers`](#suppliers) | 65 | supplier reference (read-only in app) | `suppliers` | — | **none** |
 | [`TillSessions`](#tillsessions) | 793 | per-company cash reconciliation | `config`, `till_sessions` | Attendance, Notifier, Sales, Staff | cash-handling, link, lotto-payout, reconcile |
-| [`Util`](#util) | 190 | date/ID/money/parsing helpers (no sheet access) | — | — | cash-handling, commission-fixed, import-perf, link, lotto-payout, notifier, parity, perf, public-inline, public-report, reconcile, routing, rpc-guards, sales-cards, sales-insights, shopping-gate, wiring |
+| [`Util`](#util) | 190 | date/ID/money/parsing helpers (no sheet access) | — | — | cash-handling, commission-fixed, import-perf, link, lotto-payout, notifier, parity, perf, public-inline, public-report, reconcile, routing, rpc-guards, sales-cards, sales-insights, shopping-gate, ui-pay-sheet, wiring |
 | [`WebApp`](#webapp) | 1534 | HTTP entry point + RPC layer | `commission_rules` | Attendance, Auth, Bonuses, CashHandling, CommissionRules, Commissions, Notifier, OrderCatalog, Payments, ProductMaster, ProductTypes, PublicReport, Reconcile, Sales, ShoppingList, Staff, Suppliers, TillSessions | public-inline, routing, rpc-guards, template-guard, wiring |
 
 ## RPC endpoints
@@ -126,8 +126,8 @@ Roles: `admin`, `manager`, `payroll_admin`, `employee`.
 
 | File | Lines | Served by | Client functions |
 |---|---:|---|---:|
-| `src/Index.html` | 11730 | `doGet` (no `?v`) | 413 |
-| `src/Public.html` | 340 | `doGet` `?v=recon` | 9 |
+| `src/Index.html` | 11705 | `doGet` (no `?v`) | 417 |
+| `src/Public.html` | 352 | `doGet` `?v=recon` | 10 |
 | `src/PublicSales.html` | 357 | `doGet` `?v=sales` | 9 |
 
 ## Vocabulary

@@ -2,6 +2,21 @@
 // against expected and cards against Clover; one validation_results row per merchant group; the
 // WhatsApp close report; and the history the dashboard and the public report read.
 //
+// Card S1 (review item B1, ADR-0041), deliberate differences from the old app:
+//   - EACH CASHIER: a till group's cash is judged per till session (per cashier), each by the close's own
+//     rule (till-sessions.ts getVarianceStatus: ok / minor / investigate, variance_ok_threshold and
+//     variance_minor_threshold), and the group's status is the WORST of them, never the status of a sum
+//     that can cancel (a $12.40 shortage and a $15.00 overage are not "+$2.60"). The net is still stored
+//     in cash_variance and shown, as the net of N cashiers. The record carries `cashiers`; the row in
+//     validation_results stays one row per group per run (its columns are frozen: the per-cashier figures
+//     are the sessions' own closing_variance, read back through session_ids, see getRecent).
+//   - MINOR: a variance the close calls minor is `minor` here too (the stored status, the answer, the
+//     message's verdict "(minor)", the no-login page); migration 0024 lets the table hold it.
+//   - CARDS NOT VERIFIED are described as they were entered: credit and debit for a split day, a single
+//     total otherwise (the old text said "single total" for every till).
+//   - THE MESSAGE keeps every template's parameter count (ADR-0007); with two or more cashiers the cash
+//     parameter carries one entry per cashier, shortened by rule to CASH_PARAM_MAX characters.
+//
 // Exported, under the old names without the underscore: reconcileDay, getRecent,
 // hasOpenSessionsToday (the old public three), and the pure builders the old tests reach through
 // reconcileDay: signed, hhmm, mark, describeSend, blank, numOrNull, opKeyFor, shapeFor, staffParam,
@@ -23,7 +38,7 @@
 // Same as the old code, deliberately (each is in the card's report): the sales and session figures
 // read a blank as 0 when they are SUMMED (ADR-0004 allows sums); the history reads a blank
 // cashier_card, cash_sales, cash_counted and cash_variance as 0 (`Number(x) || 0`); a Clover payment
-// with no amount counts as $0; the minor variance band is "investigate" here (one threshold).
+// with no amount counts as $0.
 //
 // Deliberate differences: the run takes a transaction-scoped advisory lock on the business date
 // before it reads what is already reconciled, so two runs at once write the day once; a mode other
@@ -81,6 +96,34 @@ export const CLOVER_BUDGET_MS = 25_000;
 
 export type Mode = "auto" | "manual";
 
+/** The close's verdict on one till's cash (till-sessions.ts getVarianceStatus), used here unchanged. */
+export type CashStatus = "OK" | "minor" | "investigate";
+
+/** One cashier's till session in a group: their own cash, judged by the close's own rule. */
+export interface CashierLine {
+  sessionId: string;
+  staffId: string;
+  /** Their name, or their id when the staff list does not have them. */
+  name: string;
+  company: string;
+  cashCounted: number;
+  cashVariance: number;
+  status: CashStatus;
+}
+
+const RANK: Record<CashStatus, number> = { OK: 0, minor: 1, investigate: 2 };
+
+/** The worst of some cash verdicts; "OK" for none. */
+export function worstCash(statuses: readonly CashStatus[]): CashStatus {
+  return statuses.reduce<CashStatus>((w, s) => (RANK[s] > RANK[w] ? s : w), "OK");
+}
+
+/** A record's cash verdict: the worst cashier's, or (a record with no cashier list) its own net's. */
+export function cashStatusOf(config: Config, m: Pick<MessageRecord, "cashiers" | "cashVariance">): CashStatus {
+  const list = m.cashiers || [];
+  return list.length ? worstCash(list.map((c) => c.status)) : tillSessions.getVarianceStatus(config, roundMoney(Number(m.cashVariance) || 0));
+}
+
 export interface LottoLine {
   balance: number | null;
   expected: number;
@@ -110,6 +153,8 @@ export interface ReconRecord {
   cashSales: number;
   cashCounted: number;
   cashVariance: number;
+  /** Each cashier's session, in the order they opened (card S1). The till's net is cashVariance. */
+  cashiers: CashierLine[];
   openingFloat: number;
   cashBanked: number;
   floatLeft: number;
@@ -122,7 +167,7 @@ export interface ReconRecord {
   lotto: LottoLine | null;
   cloverOk: boolean;
   cloverError: string;
-  status: "OK" | "investigate" | "clover_unavailable";
+  status: "OK" | "minor" | "investigate" | "clover_unavailable";
 }
 
 /** A send's outcome per group: what was attempted, then the Notifier's answer. */
@@ -234,6 +279,7 @@ interface Group {
   lottoTopup: number;
   tookCash: Record<string, number>;
   staff: Record<string, true>;
+  sessions: tillSessions.TillSessionRecord[];
   startMs: number;
   endMs: number;
 }
@@ -361,6 +407,7 @@ export async function buildRecords(db: Db, deps: ReconcileDeps, day: Date, close
         lottoTopup: 0,
         tookCash: {},
         staff: {},
+        sessions: [],
         startMs: Infinity,
         endMs: 0,
       };
@@ -368,6 +415,7 @@ export async function buildRecords(db: Db, deps: ReconcileDeps, day: Date, close
     }
     g.companies[s.company] = true;
     g.sessionIds.push(s.sessionId);
+    g.sessions.push(s);
     g.staff[s.staffId] = true;
     // Who walked out with what, today (the standing balance is CashHandling's question).
     if ((s.cashRemovedAtClose || 0) > 0.005) {
@@ -447,11 +495,19 @@ export async function buildRecords(db: Db, deps: ReconcileDeps, day: Date, close
     const cloverCard = totals.ok ? totals.total : null;
     const cardDiff = totals.ok ? roundMoney(cashierCard - totals.total) : null;
 
-    // The roll-up covers the CASH too.
-    const cashThreshold = config.number("variance_ok_threshold", 1);
-    const cashOff = Math.abs(roundMoney(g.cashVariance)) > cashThreshold;
+    // The roll-up covers the CASH too: each cashier's own, by the close's rule; the worst of them (card S1).
+    const cashiers: CashierLine[] = g.sessions.map((s) => ({
+      sessionId: s.sessionId,
+      staffId: s.staffId,
+      name: staffNames[s.staffId] || s.staffId,
+      company: s.company,
+      cashCounted: roundMoney(s.closingCashCounted || 0),
+      cashVariance: roundMoney(s.closingVariance || 0),
+      status: tillSessions.getVarianceStatus(config, roundMoney(s.closingVariance || 0)),
+    }));
+    const cash = worstCash(cashiers.map((c) => c.status));
     const cardsOff = cardsVerified && Math.abs(cardDiff as number) > threshold;
-    const status: ReconRecord["status"] = cloverNA ? (cashOff ? "investigate" : "OK") : !totals.ok ? "clover_unavailable" : cashOff || cardsOff ? "investigate" : "OK";
+    const status: ReconRecord["status"] = cloverNA ? cash : !totals.ok ? "clover_unavailable" : cardsOff ? "investigate" : cash;
 
     const companies = Object.keys(g.companies);
     merchants.push({
@@ -475,6 +531,7 @@ export async function buildRecords(db: Db, deps: ReconcileDeps, day: Date, close
       cashSales: roundMoney(g.cashSales),
       cashCounted: roundMoney(g.cashCounted),
       cashVariance: roundMoney(g.cashVariance),
+      cashiers,
       openingFloat: roundMoney(g.openingFloat),
       cashBanked: roundMoney(g.cashBanked),
       floatLeft: roundMoney(g.floatLeft),
@@ -639,15 +696,21 @@ export function lottoParam(m: Pick<MessageRecord, "lotto" | "lottoTopup">): stri
   return s;
 }
 
-/** The bottom line, naming what is wrong. */
-export function statusParam(config: Config, m: Pick<MessageRecord, "cardsVerified" | "cloverNA" | "cashVariance" | "cardDiff">): string {
+/** The bottom line, naming what is wrong. A minor cash variance says so: "(minor)" (card S1). */
+export function statusParam(config: Config, m: Pick<MessageRecord, "cardsVerified" | "cloverNA" | "cashVariance" | "cardDiff" | "cashiers">): string {
   if (!m.cardsVerified && !m.cloverNA) return "⚠️ Clover unavailable - cards not verified";
-  const cashThreshold = config.number("variance_ok_threshold", 1);
   const cardThreshold = config.number("card_variance_threshold", 1);
   const problems: string[] = [];
   const cashVar = Number(m.cashVariance) || 0;
-  if (Math.abs(cashVar) > cashThreshold) {
-    problems.push("cash " + (cashVar < 0 ? "short " : "over ") + formatMoney(Math.abs(cashVar)));
+  const cash = cashStatusOf(config, m);
+  const minor = cash === "minor" ? " (minor)" : "";
+  const cashiers = m.cashiers || [];
+  if (cashiers.length > 1) {
+    // Several cashiers: how many of them are off (each one's figure is in the cash parameter).
+    const off = cashiers.filter((c) => c.status !== "OK").length;
+    if (off > 0) problems.push("cash off for " + off + " of " + cashiers.length + " cashiers" + minor);
+  } else if (cash !== "OK") {
+    problems.push("cash " + (cashVar < 0 ? "short " : "over ") + formatMoney(Math.abs(cashVar)) + minor);
   }
   const cardVar = m.cardsVerified ? Number(m.cardDiff) || 0 : 0;
   if (m.cardsVerified && Math.abs(cardVar) > cardThreshold) {
@@ -655,6 +718,62 @@ export function statusParam(config: Config, m: Pick<MessageRecord, "cardsVerifie
   }
   if (problems.length) return "⚠️ " + problems.join(" · ");
   return m.cardsVerified ? "✅ All matched" : "✅ Cash matched";
+}
+
+/**
+ * The longest the cash parameter ({{6}}) may be with several cashiers. Meta refuses a template message
+ * whose body, its fixed text and every parameter filled in, is over 1,024 characters; the close templates'
+ * own text and the other parameters of a busy day take a little over 500 (docs/guides/whatsapp-templates.md),
+ * so the cash line keeps to 200 and the body stays under the limit with room to spare.
+ */
+export const CASH_PARAM_MAX = 200;
+
+/** "OK", "minor" or "investigate": one cashier's verdict as the message says it. */
+const verdict = (s: CashStatus): string => s;
+
+/**
+ * The cash parameter: recorded / counted (var) for one cashier, as before. With two or more it is the
+ * till's NET, said to be the net of N cashiers, then each cashier's own variance and verdict, so a
+ * shortage never hides inside the sum (card S1). Kept within CASH_PARAM_MAX by rule, never by cutting
+ * a figure: full names; then first names; then the cashiers who are OK are counted, not listed; then
+ * the worst are listed and the rest counted ("+2 more").
+ */
+export function cashParam(config: Config, m: Pick<MessageRecord, "cashCounted" | "cashVariance" | "cashiers">): string {
+  const cashCounted = m.cashCounted as number;
+  const cashVariance = m.cashVariance as number;
+  const recorded = roundMoney(cashCounted - cashVariance);
+  const cashiers = m.cashiers || [];
+  if (cashiers.length < 2) return formatMoney(recorded) + " / " + formatMoney(cashCounted) + " (var " + signed(cashVariance) + ") " + mark(config, cashVariance);
+  const worst = worstCash(cashiers.map((c) => c.status));
+  const head = formatMoney(recorded) + " / " + formatMoney(cashCounted) + " (net var " + signed(cashVariance) + " of " + cashiers.length + " cashiers) " + (worst === "OK" ? "✅" : "⚠️");
+  const entry = (c: CashierLine, first: boolean): string => (first ? (c.name.split(" ")[0] as string) : c.name) + " " + signed(c.cashVariance) + " " + verdict(c.status);
+  const fits = (parts: string[]): string | null => {
+    const text = [head, ...parts].join(" · ");
+    return text.length <= CASH_PARAM_MAX ? text : null;
+  };
+  const full = fits(cashiers.map((c) => entry(c, false)));
+  if (full) return full;
+  const short = fits(cashiers.map((c) => entry(c, true)));
+  if (short) return short;
+  // The cashiers who are off, worst first, then the largest variance; the rest counted.
+  const off = cashiers
+    .filter((c) => c.status !== "OK")
+    .sort((a, b) => RANK[b.status] - RANK[a.status] || Math.abs(b.cashVariance) - Math.abs(a.cashVariance));
+  const okCount = cashiers.length - off.length;
+  for (let n = off.length; n >= 0; n--) {
+    const rest = off.length - n;
+    const tail: string[] = [];
+    if (rest > 0) tail.push("+" + rest + " more off");
+    if (okCount > 0) tail.push(okCount + " OK");
+    const text = fits([...off.slice(0, n).map((c) => entry(c, true)), ...tail]);
+    if (text) return text;
+  }
+  return head;
+}
+
+/** What a till entered for cards, when nothing measured them: credit and debit for a split day, else one total (card S1). */
+export function enteredCards(m: Pick<MessageRecord, "cardSplit" | "cashierCredit" | "cashierDebit">): string {
+  return m.cardSplit === true ? "credit " + formatMoney(m.cashierCredit) + " · debit " + formatMoney(m.cashierDebit) : "single total";
 }
 
 export type Shape = "cards_unverified" | "cards_checked" | "legacy";
@@ -679,7 +798,7 @@ export function reconParams(config: Config, dateObj: Date, m: MessageRecord, sha
   const recorded = roundMoney(cashCounted - cashVariance);
   const reported = roundMoney(cashSales + cashierCard);
 
-  const cashLine = formatMoney(recorded) + " / " + formatMoney(cashCounted) + " (var " + signed(cashVariance) + ") " + mark(config, cashVariance);
+  const cashLine = cashParam(config, m);
 
   // No card verification (cstore on ePOS): eleven parameters.
   if (shape === "cards_unverified") {
@@ -694,7 +813,7 @@ export function reconParams(config: Config, dateObj: Date, m: MessageRecord, sha
       destination(m), // {{7}}
       inHandParam(m), // {{8}}
       lottoParam(m), // {{9}}
-      formatMoney(cashierCard) + " — single total, not independently verified", // {{10}}
+      formatMoney(cashierCard) + " — " + enteredCards(m) + ", not independently verified", // {{10}}
       statusParam(config, m), // {{11}}
     ];
   }
@@ -792,7 +911,14 @@ export function formatMessage(config: Config, dateObj: Date, merchants: readonly
     lines.push("");
     lines.push("\u{1F4B5} *Cash - recorded / counted*");
     const recorded = roundMoney(cashCounted - (m.cashVariance as number));
-    lines.push(formatMoney(recorded) + " / " + formatMoney(cashCounted) + "   var " + signed(m.cashVariance));
+    const cashiers = m.cashiers || [];
+    if (cashiers.length > 1) {
+      // Card S1: the net of the cashiers, then each one's own.
+      lines.push(formatMoney(recorded) + " / " + formatMoney(cashCounted) + "   net var " + signed(m.cashVariance) + " of " + cashiers.length + " cashiers");
+      for (const c of cashiers) lines.push("\u{21B3} " + c.name + "   var " + signed(c.cashVariance) + "   " + verdict(c.status));
+    } else {
+      lines.push(formatMoney(recorded) + " / " + formatMoney(cashCounted) + "   var " + signed(m.cashVariance));
+    }
     lines.push("\u{21B3} " + destination(m));
     lines.push("");
     lines.push("\u{1F91D} *Cash in hand*");
@@ -815,7 +941,7 @@ export function formatMessage(config: Config, dateObj: Date, merchants: readonly
       lines.push("*" + statusParam(config, m) + "*");
     } else if (m.cloverNA) {
       // No Clover by design. Report the figure; claim no check.
-      lines.push("\u{1F4B3} *Cards*  " + formatMoney(cashierCard) + "   (single total, not verified)");
+      lines.push("\u{1F4B3} *Cards*  " + formatMoney(cashierCard) + "   (" + enteredCards(m) + ", not verified)");
       lines.push("");
       lines.push("*" + statusParam(config, m) + "*");
     } else {
@@ -870,7 +996,15 @@ export interface RecentRow {
   mode: string;
   validatedAt: string | null;
   validatedBy: string;
+  /**
+   * Card S1: each cashier's session the row covers (its session_ids), as the sessions stand now, each with
+   * the close's verdict. Present only when getRecent is given the settings (the RPC and the public page).
+   */
+  cashiers?: CashierLine[];
 }
+
+/** A history row with the session ids it covers (for the public page's "latest only"; never sent to the page). */
+export type RecentRowWithSessions = RecentRow & { sessionIds: string[] };
 
 interface VrRow {
   business_date: string | null;
@@ -892,7 +1026,20 @@ interface VrRow {
   validated_at: Date | null;
   validated_by: string | null;
   cash_sales: number | null;
+  session_ids?: string | null;
+  cashiers?: { sessionId: string; staffId: string; name: string | null; company: string; cashCounted: number | string | null; cashVariance: number | string | null }[] | null;
 }
+
+/**
+ * Card S1: each row's cashiers, in the same statement (one round trip, as before): the sessions named in
+ * session_ids, in the order they opened, with the person's name and their own counted cash and variance.
+ */
+const CASHIERS_COLUMN = `coalesce((
+    select json_agg(json_build_object('sessionId', s.session_id, 'staffId', s.staff_id, 'name', st.name, 'company', s.company,
+                                      'cashCounted', s.closing_cash_counted, 'cashVariance', s.closing_variance)
+                    order by s.start_time nulls last, s.session_id)
+      from ops.till_sessions s left join ops.staff st on st.staff_id = s.staff_id
+     where s.session_id = any(string_to_array(replace(coalesce(v.session_ids, ''), ' ', ''), ','))), '[]'::json) as cashiers`;
 
 const RECENT_COLUMNS =
   "business_date, window_start, window_end, merchant, companies, cashier_credit, clover_credit, cashier_debit, clover_debit, cashier_card, clover_card, card_variance, cash_counted, cash_variance, status, mode, validated_at, validated_by, cash_sales";
@@ -906,15 +1053,48 @@ const text = (v: string | null): string => (v || "").toString();
  * `slice(0, limit)` cuts: a decimal is truncated, a negative drops rows from the oldest end.
  * Blank card figures read back as null, never 0. (Reconcile.getRecent)
  */
-export async function getRecent(db: Db, limit?: number | null): Promise<RecentRow[]> {
+export async function getRecent(db: Db, limit?: number | null): Promise<RecentRow[]>;
+/** With the settings: each row also carries its `cashiers` (card S1); `sessions` adds the ids it covers. */
+export async function getRecent(db: Db, limit: number | null | undefined, opts: { config: Config; sessions?: false }): Promise<RecentRow[]>;
+export async function getRecent(db: Db, limit: number | null | undefined, opts: { config: Config; sessions: true }): Promise<RecentRowWithSessions[]>;
+export async function getRecent(db: Db, limit?: number | null, opts?: { config: Config; sessions?: boolean }): Promise<RecentRow[]> {
   const n = limit || 60;
   // A positive finite limit is the query's own; anything else (a negative, Infinity) needs every row.
   const bounded = Number.isFinite(n) && n > 0;
+  const columns = opts ? `${RECENT_COLUMNS.split(", ").map((c) => "v." + c).join(", ")}, v.session_ids, ${CASHIERS_COLUMN}` : RECENT_COLUMNS;
+  const from = opts ? "ops.validation_results v" : "ops.validation_results";
+  const order = opts ? "order by v.validated_at desc nulls last, v.seq" : RECENT_ORDER;
   const rows = bounded
-    ? await db.query<VrRow>(`select ${RECENT_COLUMNS} from ops.validation_results ${RECENT_ORDER} limit $1`, [Math.trunc(n)])
-    : await db.query<VrRow>(`select ${RECENT_COLUMNS} from ops.validation_results ${RECENT_ORDER}`);
-  const all = rows.map(
-    (r): RecentRow => ({
+    ? await db.query<VrRow>(`select ${columns} from ${from} ${order} limit $1`, [Math.trunc(n)])
+    : await db.query<VrRow>(`select ${columns} from ${from} ${order}`);
+  const all = rows.map((r): RecentRow => {
+    const row = recentRow(r);
+    if (!opts) return row;
+    row.cashiers = (r.cashiers || []).map((c) => {
+      const variance = roundMoney(Number(c.cashVariance) || 0);
+      return {
+        sessionId: c.sessionId,
+        staffId: c.staffId,
+        name: c.name || c.staffId,
+        company: c.company,
+        cashCounted: roundMoney(Number(c.cashCounted) || 0),
+        cashVariance: variance,
+        status: tillSessions.getVarianceStatus(opts.config, variance),
+      };
+    });
+    if (opts.sessions) {
+      (row as RecentRowWithSessions).sessionIds = (r.session_ids || "")
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean);
+    }
+    return row;
+  });
+  return bounded ? all : all.slice(0, n);
+}
+
+function recentRow(r: VrRow): RecentRow {
+  return ({
       businessDate: text(r.business_date),
       windowStart: iso(r.window_start),
       windowEnd: iso(r.window_end),
@@ -934,7 +1114,5 @@ export async function getRecent(db: Db, limit?: number | null): Promise<RecentRo
       mode: text(r.mode),
       validatedAt: iso(r.validated_at),
       validatedBy: text(r.validated_by),
-    }),
-  );
-  return bounded ? all : all.slice(0, n);
+    });
 }

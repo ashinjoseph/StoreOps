@@ -29,8 +29,8 @@ export const rpcReconcileDay: RpcHandler = async (ctx, force) => {
   return JSON.parse(JSON.stringify(r || {})) as unknown;
 };
 
-/** Recent reconciliations, newest first: `Number(limit) || 60` of them. */
+/** Recent reconciliations, newest first: `Number(limit) || 60` of them, each with its cashiers (card S1). */
 export const rpcGetReconciliation: RpcHandler = async (ctx, limit) => {
   who(ctx);
-  return reconcile.getRecent(ctx.db, Number(limit) || 60);
+  return reconcile.getRecent(ctx.db, Number(limit) || 60, { config: await ctx.config() });
 };

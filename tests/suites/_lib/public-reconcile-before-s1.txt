@@ -1,0 +1,40 @@
+function reconcileHtml(s) {
+  if (!s) return '<div class="card"><div class="note">Data unavailable</div></div>';
+  if (s.unavailable) return unavailable(s);
+  if (!s.rows.length) return '<div class="card"><div class="empty">' + esc(s.note || 'Nothing yet.') + '</div></div>';
+
+  function cell(k, claimed, measured, v) {
+    // A null measured figure means nothing independently checked this — not
+    // that it measured zero. Show the claim on its own rather than inventing a
+    // variance the size of the whole figure.
+    if (measured == null || v == null) {
+      return '<div class="rec-cell">' +
+        '<div class="rec-k">' + k + '</div>' +
+        '<div class="rec-v">' + money(claimed) + '</div>' +
+        '<div class="rec-var">not verified</div>' +
+      '</div>';
+    }
+    return '<div class="rec-cell">' +
+      '<div class="rec-k">' + k + '</div>' +
+      '<div class="rec-v">' + money(claimed) + ' / ' + money(measured) + '</div>' +
+      '<div class="rec-var ' + (Math.abs(v) <= 1 ? 'ok' : 'bad') + '">' + signed(v) + '</div>' +
+    '</div>';
+  }
+
+  var h = '<div class="card">';
+  s.rows.forEach(function (r) {
+    var cls = r.status === 'OK' ? 'ok' : (r.status === 'investigate' ? 'bad' : 'warn');
+    h += '<div class="rec">' +
+      '<div class="rec-top">' +
+        '<div><span class="rec-date">' + esc(r.dateStr) + '</span> ' +
+          '<span class="meta">' + esc(r.companies) + '</span></div>' +
+        '<span class="pill ' + cls + '">' + esc(r.status) + '</span>' +
+      '</div>' +
+      '<div class="rec-grid">' +
+        cell('Cash', r.cashClaimed, r.cashMeasured, r.cashVar) +
+        cell('Cards', r.cardClaimed, r.cardMeasured, r.cardVar) +
+      '</div>' +
+    '</div>';
+  });
+  return h + '</div>';
+}

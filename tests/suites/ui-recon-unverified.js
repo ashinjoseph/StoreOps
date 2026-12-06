@@ -17,7 +17,9 @@ const H = require('./_lib/harness');
 const t = H.suite('Reconcile panel — unmeasured cards read as words, not as a difference');
 
 const NEEDED = ['esc', 'money', 'todayMidnight', 'isoDate', 'fmtWin_', 'pairVar_', 'signedMoney_', 'reconGroupDetail_', 'reconRow_',
-                'renderReconPanel', 'isOpsApp_', 'reconPastOffered_', 'reconRecordRow_', 'reconPastGroup_'];
+                'renderReconPanel', 'isOpsApp_', 'reconPastOffered_', 'reconRecordRow_', 'reconPastGroup_',
+                // card S1: the helpers the panel calls for each cashier and for the cards' words
+                'reconCashiers_', 'reconCashierNote_', 'reconEnteredCards_'];
 
 for (const [label, js] of H.uiScripts()) {
 t.section('Against ' + label);

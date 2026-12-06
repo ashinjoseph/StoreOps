@@ -87,6 +87,15 @@ first).
   only what left a person's own drawers). To find them: the ledger
   (*All handovers*) shows such a row with the same name on both sides. Voiding
   it (cash manager or admin) puts the cash back on the giver's balance.
+- **One lock order with the till correction** (Operations app, card S1, review
+  B9). A handover locks the giver's staff row first, then its new items
+  reference the till sessions they settle. A till correction for the same
+  cashier used to lock the session first and the staff row second: at the same
+  moment the two waited on each other (Postgres 40P01) and one answered
+  SERVER_ERROR. Every money call now locks the person's staff row before any
+  till, sales, day, handover, payment or bonus row: the order is written once
+  in `ops/src/db/tx.ts` (LOCK ORDER) and in the
+  [overview](../architecture/overview.md#one-lock-order-for-money).
 - **Not checked, by decision so far** (reported, not changed, by card R2): a
   handover may be received by an inactive person; and nothing stops the
   person who voids a handover from being one of its parties (the cash manager
@@ -110,10 +119,14 @@ first).
 | `public-report` | the 7-day report's cash section: who holds what, this week's handovers |
 | `ops/test/cash-handling.test.ts` | the Operations app's module and RPCs; card R2: a handover to oneself refused after the old refusals, whoever records it, nothing written |
 | `ops/test/review-r2.test.ts` | card R2 through the real router: a cashier, the cash manager (defaulting to themselves) and an admin on someone's behalf refused; any other person allowed; an old giver = receiver row read as before, and voidable |
+| `ops/test/lock-order.test.ts` | card S1, through the real router: a till correction and a handover for the same cashier at the same instant, 50 times, both always ok (no 40P01, no SERVER_ERROR) and every dollar accounted for; the same for the correction with a shift payment, a correction of another of their days and a handover void |
 | `ui-review-r2` | the handover sheet's **Handed to** list: never the giver, the cash manager chosen unless they are the giver, Record off until someone is chosen, the call names the receiver |
 
 ## History
 
+- **Card S1 (Dec 2026, review B9):** a handover and a till correction for the same
+  cashier at the same moment no longer deadlock: one lock order for every money
+  call.
 - **Batch 8:** cash handling, "the other half of the drawer". Takings are
   tracked past the close for the first time.
 - **Card R2 (Dec 2026, review A2):** in the Operations app nobody hands cash

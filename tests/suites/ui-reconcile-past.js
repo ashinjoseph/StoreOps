@@ -33,7 +33,9 @@ const ORIGINAL_DETAIL = fs.readFileSync(path.join(__dirname, '_lib', 'recon-grou
 
 const NEEDED = ['esc', 'money', 'signedMoney_', 'todayMidnight', 'isoDate', 'fmtWin_', 'pairVar_', 'reconGroupDetail_', 'reconRow_',
   'renderReconPanel', 'renderWhatsAppCheck_', 'isOpsApp_', 'reconPastOffered_', 'reconDays_', 'reconDayNote_', 'torontoWall_', 'torontoToday_',
-  'reconYesterday_', 'reconPastFormHTML_', 'reconRecordRow_', 'reconPastGroup_', 'reconPastResultHTML_', 'openReconPast_'];
+  'reconYesterday_', 'reconPastFormHTML_', 'reconRecordRow_', 'reconPastGroup_', 'reconPastResultHTML_', 'openReconPast_',
+  // card S1: the helpers the panel calls for each cashier and for the cards' words
+  'reconCashiers_', 'reconCashierNote_', 'reconEnteredCards_'];
 
 const pending = [];
 H.uiScripts().forEach(([label, js]) => {

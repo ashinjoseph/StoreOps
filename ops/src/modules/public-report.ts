@@ -29,6 +29,11 @@
 //   - `days` is not clamped here (the page clamps it); 0, junk and null are the default; a negative
 //     recon window has no first day and throws, as the old code did (`window[0].key`).
 //
+// Card S1 (review B1, ADR-0041), a deliberate difference: the reconcile section shows a day's LATEST result
+// for each till only (an earlier result a later run covered is left out; the database keeps it), and ADDS to
+// each row `cashierCount`, `cashierVars` (two or more cashiers: each one's own variance, no names) and
+// `rerunAt`; a minor variance's status reads "minor". Declared once in ops/parity/reconcile-cashiers.ts.
+//
 // One deliberate difference: a section that throws reports `{ unavailable: 'not available' }`, not
 // the error's message (the old code published `e.message`: on this side that could name a table or
 // quote a value on a no-login page). The error goes to `deps.log`, if given.
@@ -201,24 +206,73 @@ export async function cashSection(db: Db, _days: number, window: readonly Window
 // ── Daily reconcile ────────────────────────────────────────
 
 /**
+ * Card S1 (review B1, ADR-0041): a day's LATEST result for each till only. A result is replaced when a later
+ * one of the same day covers every till session it covered (a manual run of the day replaces the automatic
+ * runs of each close; a run again replaces both). `rows` are newest first; what is kept is in that order,
+ * each with the time of the run that replaced others ("HH:mm", or "yyyy-MM-dd HH:mm" when it was run on a
+ * later day), or null. The earlier results stay in the database and on the Reconcile screen.
+ */
+export function latestOnly<T extends { businessDate: string; validatedAt: string | null; sessionIds: string[] }>(rows: readonly T[]): { row: T; rerunAt: string | null }[] {
+  const covered = new Map<string, Set<string>>();
+  const kept: { row: T; replaced: number }[] = [];
+  for (const r of rows) {
+    const day = covered.get(r.businessDate) ?? new Set<string>();
+    covered.set(r.businessDate, day);
+    if (r.sessionIds.length > 0 && r.sessionIds.every((id) => day.has(id))) {
+      // Replaced by a newer result kept above: count it there (the newest row covering one of its sessions).
+      const by = kept.find((k) => k.row.businessDate === r.businessDate && r.sessionIds.some((id) => k.row.sessionIds.includes(id)));
+      if (by) by.replaced++;
+      continue;
+    }
+    for (const id of r.sessionIds) day.add(id);
+    kept.push({ row: r, replaced: 0 });
+  }
+  return kept.map((k) => ({ row: k.row, rerunAt: k.replaced > 0 ? ranAt(k.row) : null }));
+}
+
+/** When a run was made, in Toronto: "HH:mm" on its own business day, else "yyyy-MM-dd HH:mm". */
+function ranAt(r: { businessDate: string; validatedAt: string | null }): string | null {
+  if (!r.validatedAt) return null;
+  const at = new Date(r.validatedAt);
+  const stamp = formatDateTime(at); // "yyyy-MM-dd HH:mm:ss" in Toronto
+  const day = stamp.slice(0, 10);
+  const time = stamp.slice(11, 16);
+  return day === r.businessDate ? time : day + " " + time;
+}
+
+/**
  * One row per reconciliation in the window, newest first: claimed, measured, measured minus claimed.
  * A card figure nothing measured is null, never 0. (reconcileSection_)
+ *
+ * Card S1, ADDED (Operations app only): only a day's latest result for each till (latestOnly), with
+ * `rerunAt` when it replaced earlier ones; `cashierCount` and, with two or more, `cashierVars` (each
+ * cashier's own variance, in the order they opened; no names on this page); the status as stored, so a
+ * minor variance reads "minor".
  */
-export async function reconcileSection(db: Db, _days: number, window: readonly WindowDay[]) {
+export async function reconcileSection(db: Db, _days: number, window: readonly WindowDay[], config?: Config) {
   const from = first(window);
-  const rows = ((await reconcile.getRecent(db, 200)) || [])
-    .filter((r) => r.businessDate && r.businessDate >= from)
-    .map((r) => ({
-      dateStr: r.businessDate,
-      companies: r.companies,
-      cashClaimed: roundMoney(r.cashCounted - r.cashVariance),
-      cashMeasured: roundMoney(r.cashCounted),
-      cashVar: roundMoney(r.cashVariance),
-      cardClaimed: roundMoney(r.cashierCard),
-      cardMeasured: r.cloverCard == null ? null : roundMoney(r.cloverCard),
-      cardVar: r.cloverCard == null ? null : roundMoney(r.cloverCard - r.cashierCard),
-      status: r.status,
-    }))
+  const recent = config ? await reconcile.getRecent(db, 200, { config, sessions: true }) : ((await reconcile.getRecent(db, 200)) || []).map((r) => ({ ...r, sessionIds: [] as string[] }));
+  const rows = latestOnly(recent.filter((r) => r.businessDate && r.businessDate >= from))
+    .map(({ row: r, rerunAt }) => {
+      const out: Record<string, unknown> = {
+        dateStr: r.businessDate,
+        companies: r.companies,
+        cashClaimed: roundMoney(r.cashCounted - r.cashVariance),
+        cashMeasured: roundMoney(r.cashCounted),
+        cashVar: roundMoney(r.cashVariance),
+        cardClaimed: roundMoney(r.cashierCard),
+        cardMeasured: r.cloverCard == null ? null : roundMoney(r.cloverCard),
+        cardVar: r.cloverCard == null ? null : roundMoney(r.cloverCard - r.cashierCard),
+        status: r.status,
+      };
+      if (config) {
+        const cashiers = r.cashiers || [];
+        out["cashierCount"] = cashiers.length;
+        if (cashiers.length > 1) out["cashierVars"] = cashiers.map((c) => c.cashVariance);
+        out["rerunAt"] = rerunAt;
+      }
+      return out as { dateStr: string; status: string } & Record<string, unknown>;
+    })
     .sort((a, b) => (a.dateStr < b.dateStr ? 1 : -1));
 
   if (!rows.length) return { rows: [], note: "Nothing reconciled in this window yet." };
@@ -240,7 +294,7 @@ export async function build(db: Db, daysIn: unknown, deps: PublicDeps) {
     generatedAt: formatDateTime(deps.now),
     reserve: await section(() => reserveSection(db, days, window, deps), "reserve", deps.log),
     cash: await section(() => cashSection(db, days, window, deps), "cash", deps.log),
-    reconcile: await section(() => reconcileSection(db, days, window), "reconcile", deps.log),
+    reconcile: await section(() => reconcileSection(db, days, window, deps.config), "reconcile", deps.log),
   };
 }
 

@@ -36,9 +36,11 @@
 //   - an amount that is not a number (NaN: '', 'abc' or a missing amount reaches here as NaN from the
 //     RPC's Number()) passes the "positive number" check and rounds to 0: a $0.00 payment with no
 //     items is recorded, audited and announced. So is an amount under half a cent (0.004);
-//   - the schedule-mismatch guard never fires: the record the old code checked
-//     (getUnpaidForStaff's) carries no scheduled or actual times, so scheduledHours, actualHours and
-//     hoursBasis were always 0, 0 and '' (Payments.gs:202). The guard is ported as it is;
+//   - no shift is ever a schedule mismatch: the record the old code checked (getUnpaidForStaff's)
+//     carries no scheduled or actual times, so scheduledHours, actualHours and hoursBasis were always
+//     0, 0 and '' (Payments.gs:202) and the old guard on paying never fired (tests/suites/
+//     pay-mismatch.js shows it on the old code). The answers keep the four fields as the old ones do; the
+//     guard itself is removed here (card S1, review B9), which changes nothing anyone is paid;
 //   - a deduction (a negative bonus) cannot be paid: its remainder is below 0.005 ("Bonus already
 //     fully paid");
 //   - payShifts and payBonus are always dated now: the RPCs never passed a paidOn.
@@ -427,11 +429,11 @@ function summarise(staffId: string, unpaid: readonly UnpaidShift[], ownBonuses: 
     if (remaining > 0.005) {
       // The old code asked Attendance.scheduledHours / actualHours of this record, which carries no
       // scheduled or actual times, and read its (absent) hours_basis: always 0, 0 and '', so no shift
-      // is ever a mismatch (kept; a finding). The comparison is ported as it was.
+      // is ever a mismatch. The fields stay in the answer as the old app sends them (card S1).
       const scheduledHours = 0;
       const actualHours = 0;
       const hoursBasis = "";
-      const mismatch = scheduledHours > 0 && actualHours > 0 && Math.abs(scheduledHours - actualHours) >= 0.01 && !hoursBasis;
+      const mismatch = false;
       const midnight = parseDate(a.date);
       unpaidShifts.push({
         attendanceId: a.attendanceId,
@@ -596,21 +598,11 @@ export async function payShifts(db: Tx, input: PayShiftsInput, deps: PaymentDeps
   if (!person) throw new Error("Staff not found: " + String(input.staffId));
   const staffId = input.staffId as string;
 
-  const override = input.overrideMismatch === true;
-  let owed = await getOwedSummary(db, staffId);
-
-  // The schedule-mismatch guard (never true: see the header). Kept as the old code had it.
-  const mism = owed.unpaidShifts.filter((s) => s.mismatch);
-  if (mism.length) {
-    if (!override) {
-      const dates = mism.map((s) => s.dateStr + " (sched " + s.scheduledHours.toFixed(2) + "h ≠ actual " + s.actualHours.toFixed(2) + "h)").join("; ");
-      throw new Error("SCHEDULE_MISMATCH: " + person.name + " has unreconciled shifts — " + dates + ". Reconcile recorded hours on the Schedule tab, or override to pay per actual.");
-    }
-    for (const s of mism) await attendance.adjustHours(db, s.attendanceId, "actual", actorId, now);
-    owed = await getOwedSummary(db, staffId);
-  }
-
-  const amount = override && mism.length ? owed.shiftsOwed : roundMoney(input.amount);
+  // Card S1 (review B9): the old schedule-mismatch guard is gone. It could never fire (see the header: no
+  // shift ever carries a mismatch), so removing it changes nothing anyone is paid; `overrideMismatch` is
+  // still accepted and, as before with no mismatch, changes nothing.
+  const owed = await getOwedSummary(db, staffId);
+  const amount = roundMoney(input.amount);
 
   // Days with no rate set are never paid and never $0: they are not in owed.unpaidShifts (ADR-0031).
   const noRate = owed.noRateDays ?? [];

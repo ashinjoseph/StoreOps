@@ -180,9 +180,10 @@ export interface OutboundComparison {
   diffs: { path: string; old: string; new: string }[];
 }
 
-export function diffOutbound(o: Outbound, n: Outbound, secret: Secrets): OutboundComparison {
-  const old = o.requests.map((r) => viewOf(r, secret));
-  const now = n.requests.map((r) => viewOf(r, secret));
+export function diffOutbound(o: Outbound, n: Outbound, secret: Secrets, rule: (views: RequestView[]) => RequestView[] = (v) => v): OutboundComparison {
+  // `rule`: a declared difference applied to both sides' views before they are compared (RECONCILE_CASHIERS_RULE).
+  const old = rule(o.requests.map((r) => viewOf(r, secret)));
+  const now = rule(n.requests.map((r) => viewOf(r, secret)));
   const diffs: { path: string; old: string; new: string }[] = [];
   diffValues(old, now, "outbound", diffs);
   for (const [side, out] of [["old", o], ["new", n]] as const) {

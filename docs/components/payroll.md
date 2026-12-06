@@ -24,19 +24,27 @@ payments in one of two ways:
 - **Pay a bonus:** pay one specific bonus, commission or fee, in full or in
   part.
 
-If any unpaid day has **scheduled hours that differ from actual hours**, paying
-shifts stops and shows the days. The admin either fixes the hours on the
-[schedule](schedule-and-attendance.md) or overrides with a reason. A payment
-can be **undone**; its items are removed and the days become unpaid again.
+**Paying does not check the schedule.** A day is paid at the hours recorded for
+it (`hours_worked`); where the scheduled and the worked hours differ, the admin
+chooses which counts on the [schedule](schedule-and-attendance.md) before
+paying. (This page used to say paying stops and shows such days. It never did,
+in either app: the owed summary the check read carries no schedule, so no day
+was ever a mismatch; `tests/suites/ui-pay-sheet.js` shows it on the old code.
+The Operations app has removed the dead check and its panel, card S1; the
+answers still carry `scheduledHours: 0`, `actualHours: 0`, `mismatch: false` as
+the old ones do, so the pay sheet has nothing to mark either.) A payment can be
+**undone**; its items are removed and the days become unpaid again.
+
+After a payment the toast counts the days it touched: *✓ Paid $200.00 · 2
+shifts (1 in part)* in the Operations app (Apps Script still says *1 shifts
+settled (1 partial)*).
 
 ## How it works
 
 ```mermaid
 flowchart TD
     pay["payShifts(staff, $amount)"] --> owed["Owed summary<br/>unpaid days, oldest first<br/>value = hours × rate_at_attendance"]
-    owed --> mm{"any schedule<br/>mismatch?"}
-    mm -- "yes, no override" --> stop["refuse and list the days"]
-    mm -- "no, or overridden" --> over{"amount ><br/>total owed?"}
+    owed --> over{"amount ><br/>total owed?"}
     over -- yes --> refuse["refuse: 'owed is $X'"]
     over -- no --> walk["walk oldest first<br/>take = min(remaining, day's balance)"]
     walk --> write["payments row<br/>+ one payment_items row per day"]
@@ -139,15 +147,15 @@ its amount, and its status moves `pending → paid`.
 |---|---|
 | Server | `src/Payments.gs`: `getOwedSummary_`, `payShifts_`, `payBonus`, `undo` · `src/Bonuses.gs` |
 | RPC | `src/WebApp.gs`: `rpcGetPayrollOverview`, `rpcGetOwedSummary`, `rpcPayShifts`, `rpcPayBonus`, `rpcUndoPayment`, `rpcGetMyOwedSummary`, `rpcGetPaymentHistory` |
-| UI | `src/Index.html`: `renderPayrollTab`, `renderPayShiftsForm`, `renderPayMismatch_`, `openPayBonusList`, `renderMyPayTab`, `renderHistoryTab`; no rate set: `noRateSet_`, `payRateText_`, `noRateDaysOf_`, `payrollNoRateHTML_` |
+| UI | `src/Index.html`: `renderPayrollTab`, `renderPayShiftsForm`, `paidShiftsText_`, `openPayBonusList`, `renderMyPayTab`, `renderHistoryTab`; no rate set: `noRateSet_`, `payRateText_`, `noRateDaysOf_`, `payrollNoRateHTML_` |
 | Operations app | `ops/src/modules/payments.ts` (`workedFor`, `getOwedSummary`, `payShifts`), `ops/src/rpc/handlers/payments.ts`, `ops/src/modules/staff.ts` `hourlyRatesOf` |
 
 ## Tests
 
 The Apps Script side has no dedicated suite yet. The allocation walk is the one
 `cash-handling` tests for handovers, and `rpc-guards` covers who can call
-the payroll RPCs. A payroll suite (oldest-first, overpayment, mismatch guard,
-undo) is on the [backlog](../guides/docs-process.md#known-gaps).
+the payroll RPCs. A payroll suite (oldest-first, overpayment, undo) is on the
+[backlog](../guides/docs-process.md#known-gaps).
 
 | Suite | Holds |
 |---|---|
@@ -156,10 +164,16 @@ undo) is on the [backlog](../guides/docs-process.md#known-gaps).
 | `ops/test/review-r2.test.ts` | card R2 through the real router: `viewerCanSeePay` per role; History gives an admin and a payroll admin everyone's and a manager and an employee their own, whatever they pass; the payroll calls refuse a manager and an employee; a schedule answer carries another person's rate only to an admin or payroll admin |
 | `ops/test/manager-own-day.test.ts` | card R5: a manager's own day shows their rate, paid and owed figures (and the paid-day refusal its amount), another person's none; the commission runs and rules refused to a manager; their own commission on My Pay |
 | `tests/suites/ui-review-r2.js` | History tells a manager (Operations app) and an employee the list is their own payments; not an admin, a payroll admin, or a manager inside Apps Script |
+| `tests/suites/ui-pay-sheet.js` | card S1: on the old code (`src/Payments.gs`) a day scheduled 8h and worked 6.5h with no basis chosen is no mismatch and pays (the guard never fires); the pay sheet has no mismatch panel; the pay toast counts the days (*2 shifts (1 in part)*, *1 shift*); inside Apps Script the pay sheet, its toast and the Rules screen are byte-identical to a frozen copy |
 | `tests/suites/ui-no-rate.js` | My Pay, Payroll, the pay form and the Schedule cell sheet inside Apps Script byte-identical to a frozen copy for every role and answer; in the Operations app null reads *no rate set* and 0 reads $0.00; the lists, the fix sentence and *not counted*; hostile text escaped |
 
 ## History
 
+- **Dec 2026 (card S1, review B9):** this page no longer says paying stops on a
+  schedule mismatch: the check never fired, in either app. The Operations app
+  removed the dead server check and the page's panel (`renderPayMismatch_`); what
+  `rpcPayShifts` accepts and pays is unchanged. The pay toast counts the days
+  rightly (*2 shifts (1 in part)*).
 - **Dec 2026 (card R7, review A13):** the database itself refuses the Operations
   app's role a change to a payment's amount, person, date or method, to a payment
   item, or to a bonus's amount, person, rule or run; undoing a payment (the void

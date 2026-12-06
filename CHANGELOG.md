@@ -2474,3 +2474,55 @@ assertions in `ops/test/import-tool.test.ts`, `seed-staging.test.ts` and
 message now also names `staff_change_log` (adding a person by hand writes a
 row there too). Written first and seen failing, and against eleven deliberate
 mutations.
+
+### Reconcile tells each cashier's result, by the close's own thresholds; two money calls no longer deadlock; the pay screen stops promising a check it does not make (card S1; the review of Dec 5, items B1 and B9)
+
+Operations app only; Apps Script renders and behaves as before.
+
+- **Each cashier on their own** (B1, [ADR-0041](docs/adr/0041-reconcile-reports-each-cashier-and-uses-the-closes-thresholds.md)).
+  Two people on cstore in a day, one $12.40 short and one $15.00 over, read
+  "+$2.60". Now each cashier's cash gets the close's own verdict
+  (`getVarianceStatus`, the one function), the till's status is the worst of
+  them, and the net is said to be *the net of 2 cashiers* with each cashier
+  under it: on the Reconcile screen (today, the history, a past day's sheet),
+  in the answer (`cashiers`), and in the message.
+- **Minor is minor.** A −$2.00 was *minor* at the close and *investigate* in
+  reconcile; reconcile now stores and shows *minor* (migration 0024 widens
+  `validation_results.status`; no column added), and the message says
+  "⚠️ cash short $2.00 (minor)".
+- **The message keeps its parameter count** (ADR-0007): with two or more
+  cashiers the cash parameter is "$1100.00 / $1102.60 (net var +$2.60 of 2
+  cashiers) ⚠️ · Cleo Marsh -$12.40 minor · Dara Vance +$15.00 minor" (200
+  characters at most, shortened by rule, never mid-figure) and the result
+  "⚠️ cash off for 2 of 2 cashiers (minor)". Before, the same day sent
+  "$1100.00 / $1102.60 (var +$2.60) ⚠️" and "⚠️ cash over $2.60".
+- **The no-login 7-day page** shows a day's latest result for each till once,
+  with "run again at 20:10"; a till of two cashiers gives each one's figure (no
+  names). The earlier results stay in the database and on the Reconcile screen.
+- **Vape with Clover off** reads "credit $60.00 · debit $40.00, not verified"
+  (as entered), not "single total".
+- **One lock order for money** (B9). A till correction and a cash handover for
+  the same cashier at the same moment deadlocked (40P01; one answered
+  SERVER_ERROR). The correction now locks the cashier's staff row first, like
+  the handover, payments and the day correction; the order is written once in
+  `ops/src/db/tx.ts` and in `docs/architecture/overview.md`.
+- **The pay screen's promise** (B9). The docs said paying stops on a day whose
+  scheduled and worked hours differ; it never did, in either app (the old
+  server's own code shows no day is ever a mismatch). The dead server check and
+  the page's panel (`renderPayMismatch_`) are gone; what `rpcPayShifts` accepts
+  and pays is unchanged; no payroll answer carries a day's real scheduled hours,
+  so nothing is marked in their place.
+- **Three small ones:** the pay toast counts days ("2 shifts (1 in part)", "1
+  shift"); a one-person commission rule names the person, not "S_002"; a day's
+  correction saved with no edit keeps its times and hours (it moved by 0.01h).
+
+New: `ops/test/reconcile-cashiers.test.ts`, `ops/test/lock-order.test.ts`,
+`ops/test/day-correction-unchanged.test.ts`, `tests/suites/ui-reconcile-cashiers.js`,
+`tests/suites/ui-pay-sheet.js` (with the frozen `tests/suites/_lib/recon-screen-before-s1.txt`,
+`pay-sheet-before-s1.txt`, `public-reconcile-before-s1.txt`), `ops/parity/reconcile-cashiers.ts`
+(the one declared rule, `RECONCILE_CASHIERS_RULE`), migration `0024_validation_results_minor.sql`.
+Changed, for the new behaviour: `ops/test/reconcile.test.ts` (the minor band,
+"(minor)"), `reconcile-past.test.ts` (the golden's $6 short is minor; the audit
+row's cashiers), `public-report.test.ts` (two added row fields); the lifted
+helper lists of `ui-recon-unverified.js`, `ui-reconcile-past.js`, `ui-no-rate.js`.
+Written first and seen failing against the code before the card.

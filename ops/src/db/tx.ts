@@ -129,6 +129,33 @@ export async function aside<T>(db: Db, fn: (db: Db) => Promise<T>): Promise<T> {
   return run ? run(fn) : fn(db);
 }
 
+/**
+ * LOCK ORDER (card S1, review B9; docs/architecture/overview.md says the same). Every money call takes the
+ * locks it needs in this one order, inside the router's one transaction, and never goes back up a level:
+ *
+ *   1. a whole-unit advisory lock: a commission week, a day's reconcile, the staff list;
+ *   2. the person's staff row (lockRow "staff"); two or more people: in staff_id order;
+ *   3. an advisory lock of one till's open, or of the till link;
+ *   4. the till session row, then its sales row;
+ *   5. the attendance row (the day);
+ *   6. a handover, payment or bonus row.
+ *
+ * A row a call only references counts as that row's level (a new handover item references its session: 4);
+ * a row the call creates is not waited on by anyone and does not count. Who follows it:
+ *   - till correction (till-corrections.ts correct): 2 staff, 4 session, 4 sales. Until card S1 it locked the
+ *     session first and deadlocked (40P01) with a handover for the same cashier at the same moment;
+ *   - cash handover (cash-handling.ts record): 2 staff, 4 its items reference the sessions, 6 the new handover;
+ *   - handover void (cash-handling.ts voidHandover): 6 the handover only;
+ *   - the close and "close for" (till-sessions.ts close): 4 session, 5 attendance;
+ *   - payments (payments.ts payShifts, payBonus, undo): 2 staff, 6 the payment or bonus (a shift item names
+ *     its day by id, with no foreign key: nothing at level 5 is locked);
+ *   - missed shift (missed-shifts.ts): 2 staff, 3 the till's open, 5 attendance (the session it creates is new);
+ *   - day correction and "give to" (attendance-corrections.ts): 2 staff (two: lower id first), 5 attendance;
+ *   - commission recalculation (commission-recalc.ts): 1 the week, 2 every staff row in order, 6 the bonuses;
+ *   - a past day's reconcile (reconcile-past.ts): 1 the day, 4 the day's sessions (for share).
+ * ops/test/lock-order.test.ts runs the pairs that meet on one cashier at the same instant, 50 times each.
+ */
+
 /** Tables other cards lock a row of, and each one's primary key. Fixed: callers never supply SQL text. */
 const LOCKABLE = {
   staff: { sql: "select 1 as found from ops.staff where staff_id = $1 for update" },

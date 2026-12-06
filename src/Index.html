@@ -5445,6 +5445,17 @@
         'Set ' + esc(p.staffName) + '\'s rate on the Staff screen, with \'also apply to unpaid days from\' ' + esc(noRate[0].dateStr) + '.</div>';
   }
 
+  // What a shift payment covered, counted rightly (Operations app, card S1): "2 shifts (1 in part)",
+  // "1 shift", "1 shift (in part)". Every shift it touched counts once, settled or in part.
+  function paidShiftsText_(summary) {
+    const full = Number(summary && summary.fullyPaidCount) || 0;
+    const part = Number(summary && summary.partialCount) || 0;
+    const n = full + part;
+    const shifts = n + (n === 1 ? ' shift' : ' shifts');
+    if (!part) return shifts;
+    return shifts + (n === part ? ' (in part)' : ' (' + part + ' in part)');
+  }
+
   // ── Pay shifts modal ────────────────────────────────────
   async function openPayShiftsForm(staffId, staffRow) {
     openSheet({
@@ -5477,11 +5488,6 @@
       return;
     }
 
-    // Payroll guard: block payment while any unpaid shift has scheduled hours
-    // ≠ actual (open→close) that hasn't been reconciled. The manager must fix
-    // the schedule or override to pay per actual.
-    const mismatched = unpaidShifts.filter(s => s.mismatch);
-    if (mismatched.length) { renderPayMismatch_(owed, staff, mismatched); return; }
     const shiftLines = unpaidShifts.map(s =>
       '<div class="payroll-body-row" style="font-size:12px">' +
         '<span class="payroll-body-row-label">' + esc(s.dateStr) + ' · ' + (s.hoursWorked || 0).toFixed(2) + 'h × ' + money(s.rate) + '</span>' +
@@ -5559,8 +5565,9 @@
         closeSheet();
         const summary = result.summary || {};
         const skipped = isOpsApp_() && result.skippedNoRate ? result.skippedNoRate.length : 0;
-        toast('✓ Paid ' + money(amount) + ' · ' + summary.fullyPaidCount + ' shifts settled' +
-              (summary.partialCount ? ' (1 partial)' : '') + (skipped ? ' · ' + dayCount_(skipped) + ' with no rate not paid' : ''), 'success');
+        toast('✓ Paid ' + money(amount) + ' · ' + (isOpsApp_() ? paidShiftsText_(summary)
+              : summary.fullyPaidCount + ' shifts settled' + (summary.partialCount ? ' (1 partial)' : '')) +
+              (skipped ? ' · ' + dayCount_(skipped) + ' with no rate not paid' : ''), 'success');
         loadPayrollTab();
       } catch (e) {
         toast(e.message, 'error');
@@ -5571,81 +5578,8 @@
   }
 
   // ── Pay bonus list modal ────────────────────────────────
-  // Validation panel shown when a staff member has unreconciled scheduled-vs-
-  // actual hour mismatches. Manager either fixes the schedule or overrides to
-  // pay per actual (server pins those shifts to actual hours, then pays).
-  function renderPayMismatch_(owed, staff, mismatched) {
-    const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
-    // Total if paid per actual: mismatched shifts → actual hours × rate (less
-    // anything already paid); clean shifts → their normal remaining.
-    const actualTotal = r2((owed.unpaidShifts || []).reduce((sum, s) => {
-      const line = s.mismatch
-        ? Math.max(0, r2(s.actualHours * s.rate) - (s.paid || 0))
-        : s.remaining;
-      return sum + line;
-    }, 0));
-
-    const rows = mismatched.map(s =>
-      '<div class="payroll-body-row" style="font-size:12px">' +
-        '<span class="payroll-body-row-label">' + esc(s.dateStr) + '</span>' +
-        '<span class="payroll-body-row-value">sched ' + Number(s.scheduledHours).toFixed(2) +
-          'h · actual ' + Number(s.actualHours).toFixed(2) + 'h</span>' +
-      '</div>'
-    ).join('');
-
-    const bodyHTML =
-      '<div class="pay-warn">' +
-        '<div class="pay-warn-title">⚠ Schedule not reconciled</div>' +
-        '<div class="pay-warn-text">' + mismatched.length + ' shift' + (mismatched.length === 1 ? '' : 's') +
-          ' have scheduled hours ≠ actual (open→close). Payment is blocked. Correct the schedule ' +
-          '(set recorded hours per shift), or override to pay per actual.</div>' +
-        rows +
-      '</div>' +
-      '<div class="sheet-field"><label>Method</label>' +
-        '<select id="payMethod"><option value="cash">Cash</option><option value="bank">Bank</option>' +
-        '<option value="etransfer">e-Transfer</option><option value="other">Other</option></select></div>' +
-      '<div class="sheet-field"><label>Notes (optional)</label>' +
-        '<input type="text" id="payNotes" placeholder="e.g. April 1-7 payroll"></div>';
-
-    const actionsHTML =
-      '<button class="sheet-cancel" onclick="closeSheet()">Cancel</button>' +
-      '<button class="sheet-submit" id="fixSchedBtn" style="background:#1a4ca1">Fix in Schedule</button>' +
-      '<button class="sheet-submit" id="overrideBtn" style="background:#15803d">Override · pay actual ' + money(actualTotal) + '</button>';
-
-    openSheet({ title: 'Pay ' + staff.staffName, subtitle: 'Needs schedule review', bodyHTML, actionsHTML });
-
-    $('fixSchedBtn').onclick = () => {
-      haptic();
-      closeSheet();
-      const first = mismatched[0];
-      if (first && first.date) state.weekStart = mondayOf((isOpsApp_() && dayDate_(first.dateStr)) || new Date(first.date));
-      switchTab('schedule');
-      toast('Reconcile the flagged shift, then pay again', 'warning');
-    };
-
-    $('overrideBtn').onclick = async () => {
-      if (!confirm('Override: set the ' + mismatched.length + ' mismatched shift(s) to ACTUAL hours and pay ' +
-        money(actualTotal) + ' to ' + staff.staffName + '?')) return;
-      haptic();
-      const btn = $('overrideBtn'); btn.disabled = true; btn.textContent = 'Paying…';
-      try {
-        const result = await call('rpcPayShifts', state.token, {
-          staffId: staff.staffId,
-          amount: actualTotal,
-          method: $('payMethod').value,
-          notes: $('payNotes').value.trim(),
-          overrideMismatch: true,
-        });
-        closeSheet();
-        toast('✓ Paid per actual · ' + money(result.totalAmount || actualTotal), 'success');
-        loadPayrollTab();
-      } catch (e) {
-        toast(e.message, 'error');
-        btn.disabled = false; btn.textContent = 'Override · pay actual ' + money(actualTotal);
-      }
-    };
-  }
-
+  // (Card S1: the schedule-mismatch panel that stood here is gone. Neither server ever marks a shift
+  // as a mismatch, so it could not be reached in either app; see docs/components/payroll.md.)
   async function openPayBonusList(staffId, staffRow) {
     openSheet({
       title: 'Pay bonus', subtitle: '',
@@ -6065,10 +5999,20 @@
     }
     try {
       const rules = await cachedCall('rpcGetCommissionRules', [state.token], TTL_REF, { force });
+      // Operations app (card S1): a rule for one person names them. The rule form already reads this list.
+      if (isOpsApp_()) {
+        try { state.rulesStaff = await cachedCall('rpcGetStaffDirectory', [state.token], TTL_REF); } catch (e) { state.rulesStaff = null; }
+      }
       renderRulesTab(rules);
     } catch (e) {
       handleRpcError(e, view);
     }
+  }
+
+  // Who a one-person rule pays, by name where the staff list knows them; the id only when it does not.
+  function ruleTargetName_(staffId, staffList) {
+    const p = (staffList || []).find(s => s.staffId === staffId);
+    return p && p.name ? esc(p.name) : 'staff ' + esc(staffId);
   }
 
   function renderRulesTab(rules) {
@@ -6101,7 +6045,7 @@
       visible.forEach(r => {
         const target = r.appliesTo === 'all_staff'
           ? 'all staff'
-          : 'staff ' + esc(r.staffId);
+          : (isOpsApp_() ? ruleTargetName_(r.staffId, state.rulesStaff) : 'staff ' + esc(r.staffId));
         const badgeClass = r.company === 'vape' ? 'mypay-badge commission' : 'mypay-badge';
         html += '<div class="payroll-card">' +
           '<div class="payroll-card-head">' +
@@ -10406,7 +10350,8 @@
             '<div>' + esc(r.businessDate) + '<br><small style="color:#9aa0ac">' + esc(fmtWin_(r.windowStart, r.windowEnd)) + '</small>' +
               (firstOfDay ? reconDayNote_(days[r.businessDate], r.businessDate) + (offered ? '<div><button class="recon-btn recon-btn-quiet" data-rerun="' + esc(r.businessDate) + '">Run again</button></div>' : '') : '') + '</div>' +
             '<div data-label="Store">' + esc(r.companies) + '</div>' +
-            '<div class="r" data-label="Cash">' + pairVar_(r.cashCounted - r.cashVariance, r.cashCounted) + '</div>' +
+            '<div class="r" data-label="Cash">' + pairVar_(r.cashCounted - r.cashVariance, r.cashCounted) +
+              (ops && (r.cashiers || []).length > 1 ? reconCashierNote_(r.cashiers) : '') + '</div>' +
             // No Clover figure means the cards were not checked — show the
             // claim alone, as the detail view and the public report do.
             '<div class="r" data-label="Cards">' + (r.cloverCard == null
@@ -10530,6 +10475,7 @@
       companies: (m.companies || []).join(' + '), status: m.status, windowStart: m.windowStart, windowEnd: m.windowEnd,
       cashierCard: m.cashierCard, cloverCard: m.cloverCard, cashierCredit: m.cashierCredit, cashierDebit: m.cashierDebit,
       cloverCredit: m.cloverCredit, cloverDebit: m.cloverDebit, cashSales: m.cashSales, cashCounted: m.cashCounted, cashVariance: m.cashVariance,
+      cashiers: m.cashiers || [],
     };
   }
 
@@ -10540,14 +10486,16 @@
     if (r.cloverCard != null) return reconGroupDetail_(r);
     const cls = r.status === 'OK' ? 'ok' : (r.status === 'investigate' ? 'bad' : 'warn');
     const recorded = Math.round((r.cashCounted - r.cashVariance) * 100) / 100;
+    const cashiers = isOpsApp_() ? (r.cashiers || []) : [];
     return '<div class="recon-group">' +
       '<div class="recon-group-head"><span>' + esc(r.companies) +
         ' <small style="color:#9aa0ac;font-weight:600">' + esc(fmtWin_(r.windowStart, r.windowEnd)) + '</small></span>' +
         '<span class="recon-badge ' + cls + '">' + esc(r.status) + '</span></div>' +
-      '<div class="recon-line"><span>Cash (recorded / counted)</span><span>' + money(recorded) + ' / ' + money(r.cashCounted) +
+      '<div class="recon-line"><span>' + (cashiers.length > 1 ? 'Cash, net of ' + cashiers.length + ' cashiers' : 'Cash (recorded / counted)') + '</span><span>' + money(recorded) + ' / ' + money(r.cashCounted) +
         ' <small>(var ' + signedMoney_(r.cashVariance) + ')</small></span></div>' +
+      (cashiers.length > 1 ? reconCashiers_(cashiers) : '') +
       '<div class="recon-line"><span>Cards</span><span>' + money(r.cashierCard) + ' <small>' +
-        (r.status === 'clover_unavailable' ? 'Clover unavailable, not verified' : 'single total, not verified') + '</small></span></div>' +
+        (r.status === 'clover_unavailable' ? 'Clover unavailable, not verified' : reconEnteredCards_(r) + ', not verified') + '</small></span></div>' +
     '</div>';
   }
 
@@ -10639,16 +10587,19 @@
         ' <small class="' + (Math.abs(tdiff) < 0.005 ? 'recon-ok' : 'recon-diff') + '">(' + signedMoney_(tdiff) + ')</small></span></div>';
     }
 
-    // Cash — recorded / counted (var)
-    h += '<div class="recon-line"><span>Cash (recorded / counted)</span><span>' + money(recorded) + ' / ' + money(r.cashCounted) +
+    // Cash — recorded / counted (var). Operations app (card S1): with two or more cashiers the till's
+    // figure is their net, said so, and each cashier's own variance and verdict follows.
+    const cashiers = isOpsApp_() ? (r.cashiers || []) : [];
+    h += '<div class="recon-line"><span>' + (cashiers.length > 1 ? 'Cash, net of ' + cashiers.length + ' cashiers' : 'Cash (recorded / counted)') + '</span><span>' + money(recorded) + ' / ' + money(r.cashCounted) +
       ' <small>(var ' + signedMoney_(r.cashVariance) + ')</small></span></div>';
+    if (cashiers.length > 1) h += reconCashiers_(cashiers);
 
     if (cloverUnavailable) {
       h += '<div class="recon-line"><span>Cards (cashier)</span><span>' + money(r.cashierCard) +
         ' <small>Clover unavailable</small></span></div>';
     } else if (!cardsVerified) {
       h += '<div class="recon-line"><span>Cards</span><span>' + money(r.cashierCard) +
-        ' <small>single total, not verified</small></span></div>';
+        ' <small>' + reconEnteredCards_(r) + ', not verified</small></span></div>';
     } else {
       if (cardSplit) {
         h += reconRow_('Credit', r.cloverCredit, r.cashierCredit) +
@@ -10658,6 +10609,30 @@
     }
     h += '</div>';
     return h;
+  }
+
+  // The history's cash cell: "net of 2 · Maya -$12.40 minor · Jordan +$15.00 minor" (Operations app, card S1).
+  function reconCashierNote_(cashiers) {
+    return '<div class="recon-cashier-note" style="font-size:11px;color:#6a6e79">net of ' + cashiers.length + ' · ' +
+      cashiers.map(c => esc(c.name) + ' ' + signedMoney_(c.cashVariance) + ' ' + esc(c.status)).join(' · ') + '</div>';
+  }
+
+  // Each cashier of a till group, with their own variance and the close's verdict (Operations app, card S1).
+  function reconCashiers_(cashiers) {
+    return cashiers.map(c => {
+      const cls = c.status === 'OK' ? 'ok' : (c.status === 'investigate' ? 'bad' : 'warn');
+      return '<div class="recon-line recon-cashier" style="padding-left:12px;font-size:12px"><span>' + esc(c.name) +
+        (c.company ? ' <small style="color:#9aa0ac">' + esc(c.company) + '</small>' : '') + '</span><span>' +
+        '<small>var ' + signedMoney_(c.cashVariance) + '</small> <span class="recon-badge ' + cls + '">' + esc(c.status) + '</span></span></div>';
+    }).join('');
+  }
+
+  // Cards nothing measured, as the till entered them: credit and debit for a split day, else one total.
+  // Inside Apps Script the words are the old ones ("single total") whatever the shape.
+  function reconEnteredCards_(r) {
+    const split = r.cashierCredit != null || r.cashierDebit != null;
+    if (!isOpsApp_() || !split) return 'single total';
+    return 'credit ' + money(r.cashierCredit) + ' · debit ' + money(r.cashierDebit);
   }
 
   // Display "Clover / cashier"; Δ = cashier − clover (positive = cashier over).

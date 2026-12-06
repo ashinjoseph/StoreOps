@@ -26,6 +26,47 @@ for cards:
 
 **Reconcile today** reruns the check by hand, even if tills are still open.
 
+## Each cashier, by the close's own thresholds
+
+*Operations app* (card S1, review item B1,
+[ADR-0041](../adr/0041-reconcile-reports-each-cashier-and-uses-the-closes-thresholds.md)).
+When two people work one till in a day (Maya opens and closes cstore, then
+Jordan does), the till's result is no longer one sum that can cancel: a $12.40
+shortage and a $15.00 overage used to read "+$2.60".
+
+- **Each cashier is judged on their own.** Each till session's cash variance
+  gets the verdict the close gave it, by the close's own rule
+  (`getVarianceStatus` in `till-sessions.ts`: within `variance_ok_threshold`
+  **OK**, within `variance_minor_threshold` **minor**, beyond it
+  **investigate**). Reconcile calls that same function; it has no threshold of
+  its own.
+- **The till's status is the worst of its cashiers'** (and *investigate* when
+  Clover's card total is off). The till's net is still stored and shown, said
+  to be *the net of 2 cashiers*, with each cashier listed under it (name, till,
+  their own variance, their verdict).
+- **Minor is minor everywhere:** the screen's badge (amber), the stored result
+  (`validation_results.status` can now hold `minor`: migration 0024), the
+  message ("⚠️ cash short $12.40 (minor)"), and the no-login page.
+- **The stored result** is still one row per till group per run, with the net
+  in `cash_variance`. The per-cashier figures are the till sessions' own
+  (`closing_variance`), read back through the row's `session_ids`; nothing is
+  stored twice.
+- **The message** keeps every template's parameter count (11 for cstore, 12 for
+  vape, 13 shared; ADR-0007). With two or more cashiers the cash parameter
+  `{{6}}` becomes "$1100.00 / $1102.60 (net var +$2.60 of 2 cashiers) ⚠️ ·
+  Maya Chen -$12.40 minor · Jordan Reyes +$15.00 minor", at most 200
+  characters: full names, else first names, else the cashiers who are off,
+  worst first, and the rest counted ("+2 more off", "3 OK"); a figure is never
+  cut. The verdict `{{11}}` reads "⚠️ cash off for 2 of 2 cashiers (minor)".
+  The plain text lists each cashier under the net.
+- **Cards nothing measured are described as entered:** a split day (credit and
+  debit, as vape enters them) reads "credit $60.00 · debit $40.00, not
+  verified"; a single total reads "single total, not verified" as before.
+
+Inside Apps Script none of this changes: the old answers carry no cashiers, and
+the screen renders exactly as before (`ui-reconcile-cashiers` compares it with
+a frozen copy).
+
 ## How it works
 
 ```mermaid
@@ -41,7 +82,7 @@ flowchart TD
     na --> cash["cash variance<br/>vs variance thresholds"]
     diff --> cash
     warn --> cash
-    cash --> status["status: OK · minor · investigate"]
+    cash --> status["status: the worst cashier's<br/>OK · minor · investigate"]
     status --> row["write validation_results<br/>blank = not measured"]
     row --> msg["Notifier.sendOp<br/>shift_close_cstore · shift_close_vape"]
 ```
@@ -94,8 +135,8 @@ request is ignored.
 9. The sessions' status is not touched (a run of today does not touch it
    either; a `validated` session stays validated).
 10. One audit row, `reconcile.past_day`, for the day: the reason, each till
-    group's sessions, cash verdict (OK, short, over) and card verdict (matched,
-    off, not verified).
+    group's sessions, cash verdict (OK, short, over), each cashier's variance
+    and verdict (card S1), and card verdict (matched, off, not verified).
 11. The answer is what a manual run answers, plus `rerun: true`, `sent: false`
     and `previous` (how many result rows the day already had).
 12. Two re-runs of the same day at once take turns: they take the same
@@ -138,6 +179,12 @@ with an open till.
   and the public report show every cstore day as a total loss.
 - **The roll-up covers cash too.** A drawer $40 short is never "All matched",
   however the cards came out.
+- **Never a sum that cancels** (Operations app). A till's status is the worst of
+  its cashiers' own verdicts, each by the close's `getVarianceStatus`; a minor
+  variance is *minor* in the screen, the stored row, the message and the
+  no-login page, exactly as at the close.
+- **The message's parameter count is the template's** (ADR-0007): the
+  per-cashier lines go inside the cash parameter, never as new parameters.
 - **Clover never blocks a close.** `Clover.gs` never throws; it returns
   `{ ok:false, error }`.
 
@@ -147,7 +194,8 @@ with an open till.
 |---|---|
 | Server | `src/Reconcile.gs`: `reconcileDay`, `getRecent_` · `src/Clover.gs`: `getCardTotals`, `merchantFor` |
 | RPC | `src/WebApp.gs`: `rpcReconcileDay`, `rpcGetReconciliation` |
-| UI | `src/Index.html`: `renderReconPanel`, `reconGroupDetail_`, `pairVar_`; Operations app: `reconDays_`, `reconDayNote_`, `openReconPast_` |
+| UI | `src/Index.html`: `renderReconPanel`, `reconGroupDetail_`, `pairVar_`; Operations app: `reconDays_`, `reconDayNote_`, `openReconPast_`, `reconCashiers_`, `reconCashierNote_`, `reconEnteredCards_` |
+| Each cashier (Operations app) | `ops/src/modules/reconcile.ts`: `buildRecords` (`cashiers`, `worstCash`), `cashParam`, `statusParam`, `enteredCards`, `getRecent` (with the settings) · `till-sessions.ts` `getVarianceStatus` · `ops/migrations/0024_validation_results_minor.sql` |
 | Past day again (Operations app) | `ops/src/modules/reconcile-past.ts` (`reconcilePastDay`) over `reconcile.ts` (`buildRecords`, `writeRows`, `closedSessions`) · `ops/src/rpc/handlers/reconcile-past.ts` · `rpcReconcilePastDay` in `ops/contracts/rpc-ops.json` |
 
 ## Tests
@@ -159,10 +207,19 @@ with an open till.
 | `ui-recon-unverified` | today's panel: for each unmeasured case (one card total, split with Clover off, unreachable, blank as `null`/`undefined`/`''`) the total reads "reported, not verified", no difference, no red, the cashier's figure kept; measured tills (matching, not matching, zero) unchanged |
 | `parity` | the app and the public page agree on every figure and sign |
 | `ops/test/reconcile-past.test.ts` | a past day reconciled again stores what the real run on that day stored (processor on and off, one till and two); after a till correction the new rows carry the corrected verdict and the old rows are untouched; each rule and message; the processor's window (clock-change days too) and its failures recorded as not verified; no message and no notifier call; nothing else moves; the audit row; who may call through the real router; two re-runs at once; a correction in flight; `rpcReconcileDay` unchanged (a golden from before the split) |
+| `ops/test/reconcile-cashiers.test.ts` | through the real router: two cashiers on cstore (−$12.40 and +$15.00) give each one minor, the till minor, the net said to be of 2 cashiers, in the answer, the stored rows, the Reconcile screen's answer, the message (11 parameters, the exact cash and verdict text) and the no-login page (the latest result once, no names); the close and reconcile agree at every threshold edge (0, ±1, 1.01, −2, ±30, 30.01, −40) and when the minor threshold moves; a day re-run twice shows once; vape with Clover off reads credit and debit; the cash parameter's shortening |
+| `ui-reconcile-cashiers` | the today detail, the history and the past-day sheet list each cashier under the net, minor as an amber badge, the card words per shape; Apps Script renders byte-identically to a frozen copy; the no-login page's note |
 | `ui-reconcile-past` | the control only in the Operations app and only for the screen's roles; the Apps Script screen the same HTML as before; a day with several sets shows the newest and says how many it replaced; the form and its answer; the built page carries it |
 
 ## History
 
+- **Dec 2026 (card S1, review B1):** Operations app: reconcile works out and shows
+  each cashier's cash on its own, by the close's own thresholds; a till's status is
+  the worst of its cashiers' (never a sum that cancels); *minor* is stored and shown
+  as minor (migration 0024); the message lists each cashier inside the cash
+  parameter with the same parameter count; Clover-off cards read as entered; the
+  no-login page shows a day's latest result once
+  ([ADR-0041](../adr/0041-reconcile-reports-each-cashier-and-uses-the-closes-thresholds.md)).
 - **Dec 2026 (card R2, review A12):** in the Operations app the message's
   *Sales dashboard* line is sent only while `public_report_url` carries this
   app's current report secret; the imported old address sends no link

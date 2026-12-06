@@ -21,6 +21,11 @@ it, which gives "a flat bonus for a good week" from the same rule type. Rules
 have an effective-from date and an optional end date; ending a rule stops it
 from that week on.
 
+On the **Rules** screen a rule for one person names them (*Pay $50.00 per week
+to Daniel Okafor*) in the Operations app, from the staff list the rule form
+already reads; only someone the list does not have is shown by id (card S1).
+Apps Script still shows *staff S_002*.
+
 The **Commissions** screen lists each weekly run and its **proposed** bonuses.
 An approver (payroll admin or admin) approves or cancels each one. Approved
 bonuses appear as owed on [Payroll](payroll.md) and on the person's My Pay.
@@ -266,7 +271,7 @@ payroll admin recalculates the week ([above](#recalculating-a-week-operations-ap
 |---|---|
 | Server | `src/Commissions.gs`: `runForWeek_`, `runForPreviousWeek`, `installWeeklyTrigger` · `src/CommissionRules.gs`: `create`, `update`, `getActiveOn` · `src/Bonuses.gs`: `existsCommissionFor`, approve and cancel |
 | RPC | `src/WebApp.gs`: `rpcGetCommissionRuns`, `rpcRunCommissionEngine`, `rpcGetProposedBonuses`, `rpcApproveBonus`, `rpcCancelBonus`, `rpcGetCommissionRules`, `rpcCreateCommissionRule`, `rpcUpdateCommissionRule` |
-| UI | `src/Index.html`: `renderCommissionsTab`, `triggerCommissionRun`, `renderRulesTab`, `openRuleForm` |
+| UI | `src/Index.html`: `renderCommissionsTab`, `triggerCommissionRun`, `loadRulesTab`, `renderRulesTab`, `ruleTargetName_`, `openRuleForm` |
 | Trigger | Sheet menu: **Install Weekly Auto-Trigger**; Mondays at `commission_run_hour` |
 | Who sees (Operations app) | `ops/src/auth/roles.ts`: `requirePayViewer`, `viewerCanSeePay`; the handlers in `ops/src/rpc/handlers/commissions.ts` and `commission-rules.ts`; `ops/src/modules/till-corrections.ts` `commissionsFor`; page: `MORE_ITEMS` (`opsRoles`), `moreItemsFor_`, `prefetchTabs` |
 | Pause (Operations app) | `ops/src/cron.ts`: `runWeeklyCommissions` reads `commission_run_paused`; `ops/src/rpc/handlers/commission-pause.ts`: `rpcGetCommissionRunPaused`; `src/Index.html`: `commissionRunPaused_` |
@@ -284,10 +289,13 @@ payroll admin recalculates the week ([above](#recalculating-a-week-operations-ap
 | `ops/test/commission-recalc.test.ts` (recalculating a week) | card R6: the review's case through the router (run, correct, marked, preview, apply, approve, pay, Payroll and My Pay to the cent; again up: the adjustment; down: "paid more", nothing taken back); every line of the table with a percentage and a fixed rule crossing their thresholds both ways; part paid; rounding; a legacy row; a missed shift; a later forced and Monday run propose no duplicate and skip nothing; a week with no run; the fingerprint (sales, a blank for a 0, rules, approvals, people); two applies at once; an apply racing a payment both ways; the four roles through the router and the handler; the week and reason rules; a rule ending mid-week; a person switched off since; a blank sales figure; the marks |
 | `ops/test/correction-commission-flag.test.ts` (the correction's flag) | card R10, through the router: a paid week corrected down by an admin (the name and $13.27 to the cent, as the preview), by a manager (the no-figure line; the whole answer scanned for amounts, names, the rule, the run and its total) and by a manager on their own till; up (the "needs recalculating" line, a manager's second sentence); no change (no line); a week with no run (no statement reads the rules); the round trips; the audit row; the week marked after a manager's correction; the flag failing (the rules table taken away) keeps the correction; a missed shift's preview and entry agree; a shift across a week's end |
 | `tests/suites/ui-commission-recalc.js` (the page) | card R6: what each role is offered, the mark and the recalculated line, the sheet's words and table, the reason, disabled when nothing changes, escaping; inside Apps Script the screen byte-identical to a frozen copy |
+| `tests/suites/ui-pay-sheet.js` (the rule's person) | card S1: in the Operations app a one-person rule reads the person's name, an unknown id stays an id, no staff list still renders, names escaped; inside Apps Script the Rules screen byte-identical to a frozen copy |
 | `commission-fixed` | a fee pays with or without sales; fee and commission both pay; order doesn't matter; once per week; stops when the rule ends; inactive pays nothing; deleted rule stops blocking; legacy rows still block; threshold makes a fee conditional; percentage rules unchanged; zero-paying rules refused |
 
 ## History
 
+- **Dec 2026 (card S1):** a one-person rule names the person on the Rules screen
+  (Operations app), not their id.
 - **Dec 6, 2026 (card R10, the owner):** the till correction and the missed
   shift flag a commission they change, as they are saved (an admin: who was
   paid how much too much; a manager: that one changed and whether one was

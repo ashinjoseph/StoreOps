@@ -294,6 +294,17 @@ function reconcileHtml(s) {
     '</div>';
   }
 
+  // The Operations app (card S1) adds to a row the number of cashiers, each one's own variance and when the
+  // day was run again; the Apps Script payload has none of these, so its rows render as they always have.
+  function cashierNote(r) {
+    const parts = [];
+    if (r.cashierVars && r.cashierVars.length > 1) {
+      parts.push('cash is the net of ' + r.cashierVars.length + ' cashiers: ' + r.cashierVars.map(signed).join(', '));
+    }
+    if (r.rerunAt) parts.push('run again at ' + r.rerunAt);
+    return parts.length ? '<div class="meta" style="padding:0 0 6px">' + esc(parts.join(' · ')) + '</div>' : '';
+  }
+
   var h = '<div class="card">';
   s.rows.forEach(function (r) {
     var cls = r.status === 'OK' ? 'ok' : (r.status === 'investigate' ? 'bad' : 'warn');
@@ -303,6 +314,7 @@ function reconcileHtml(s) {
           '<span class="meta">' + esc(r.companies) + '</span></div>' +
         '<span class="pill ' + cls + '">' + esc(r.status) + '</span>' +
       '</div>' +
+      cashierNote(r) +
       '<div class="rec-grid">' +
         cell('Cash', r.cashClaimed, r.cashMeasured, r.cashVar) +
         cell('Cards', r.cardClaimed, r.cardMeasured, r.cardVar) +

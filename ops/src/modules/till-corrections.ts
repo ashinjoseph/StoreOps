@@ -520,15 +520,20 @@ export async function correct(db: Tx, input: TillCorrectionInput, actorId: strin
   if (!actorId) throw new Error("actorId required");
   const actor: Actor = { staffId: actorId, role: actorRole };
 
-  // 1. The session, locked first, then its sales row, then the cashier (whom handovers lock). Whose till
-  //    it is decides whether a manager may (the cashier's CURRENT role, read under that lock).
+  // 1. Locks in the one order (LOCK ORDER in db/tx.ts; card S1): the cashier's staff row first (a handover,
+  //    a payment and a day correction for the same person lock it first too), then the session, then its
+  //    sales row. The session's cashier cannot change (migration 0022), so it is read once unlocked to know
+  //    whom to lock. The other way round, a handover for the same cashier at the same moment deadlocked
+  //    (it holds the staff row and waits on this session, which its items reference). Whose till it is
+  //    decides whether a manager may (the cashier's CURRENT role, read under the lock).
   const id = input.sessionId;
-  const exists = typeof id === "string" && id !== "" && (await lockRow(db, "till_sessions", id));
+  const peek = typeof id === "string" && id !== "" ? await db.maybeOne<{ staff_id: string }>("select staff_id from ops.till_sessions where session_id = $1", [id]) : null;
+  if (peek) await lockRow(db, "staff", peek.staff_id);
+  const exists = peek !== null && (await lockRow(db, "till_sessions", id as string));
   const before = exists ? await readSession(db, id as string) : null;
   if (!before) throw new Error("Session not found: " + String(id));
   if (!isClosed(before.status)) throw new Error(OPEN_REFUSAL);
   const salesBefore = await readSales(db, before.session_id, true);
-  await lockRow(db, "staff", before.staff_id);
   const refusal = await whoseTillRefusal(db, actor, before.staff_id);
   if (refusal) throw new Error(refusal);
 

@@ -599,12 +599,15 @@ describe("the card comparison (ADR-0005: credit + debit + card_total + the misc 
     expect((await run(net([VAPE_OK]))).merchants[0].status).toBe("investigate"); // off by $1.01
   });
 
-  it("the cash band: within variance_ok_threshold is OK, over it is investigate (one threshold here)", async () => {
+  it("the cash band is the close's: within variance_ok_threshold OK, within variance_minor_threshold minor, beyond it investigate (card S1)", async () => {
     await setConfig({ clover_enabled: "false" });
     await VAP({ counted: 112, expected: 111 });
     expect((await run(net())).merchants[0].status).toBe("OK");
     await owner.query("delete from ops.validation_results");
     await owner.query("update ops.till_sessions set closing_variance = 12.4");
+    expect((await run(net())).merchants[0].status).toBe("minor"); // "investigate" before card S1 (one threshold)
+    await owner.query("delete from ops.validation_results");
+    await owner.query("update ops.till_sessions set closing_variance = 30.01");
     expect((await run(net())).merchants[0].status).toBe("investigate");
   });
 });
@@ -856,7 +859,8 @@ describe("builders", () => {
     expect(reconcile.statusParam(cfg, { cardsVerified: false, cloverNA: false })).toBe("⚠️ Clover unavailable - cards not verified");
     expect(reconcile.statusParam(cfg, { cardsVerified: true, cloverNA: false, cashVariance: -40, cardDiff: 3 })).toBe("⚠️ cash short $40.00 · cards off $3.00");
     expect(reconcile.statusParam(cfg, { cardsVerified: true, cloverNA: false, cashVariance: 0.5, cardDiff: 0 })).toBe("✅ All matched");
-    expect(reconcile.statusParam(cfg, { cardsVerified: false, cloverNA: true, cashVariance: 2 })).toBe("⚠️ cash over $2.00");
+    expect(reconcile.statusParam(cfg, { cardsVerified: false, cloverNA: true, cashVariance: 2 })).toBe("⚠️ cash over $2.00 (minor)"); // card S1: the close's minor band says so
+    expect(reconcile.statusParam(cfg, { cardsVerified: false, cloverNA: true, cashVariance: 31 })).toBe("⚠️ cash over $31.00");
   });
 
   it("describeSend", () => {

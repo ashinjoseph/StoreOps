@@ -90,6 +90,24 @@ StoreOps · automated
 | 10 | `$1240.00 — single total, not independently verified` | Cards, from the ePOS |
 | 11 | `✅ Cash matched` | Overall result |
 
+## Two or more cashiers on one till (Operations app, card S1)
+
+The parameter count does not change; the cash parameter carries the detail. With
+two or more cashiers on the till that day, `{{6}}` reads
+
+`$1100.00 / $1102.60 (net var +$2.60 of 2 cashiers) ⚠️ · Maya Chen -$12.40 minor · Jordan Reyes +$15.00 minor`
+
+and the result parameter (`{{11}}` here, the last one in every template) reads
+`⚠️ cash off for 2 of 2 cashiers (minor)`. Each cashier's verdict is the close's
+own (ok, minor, investigate); the ⚠️ is shown unless every cashier is OK. A
+template body is refused by Meta over 1,024 characters with its parameters filled
+in, so `{{6}}` keeps to 200 characters by rule: full names; else first names;
+else the cashiers who are off, worst first, then `+2 more off` and `3 OK`; a
+figure is never cut. With one cashier `{{6}}` is as before; a minor variance's
+result reads `⚠️ cash short $12.40 (minor)`. With the cards entered as credit and
+debit and nothing to check them, `{{10}}` reads `$100.00 — credit $60.00 · debit
+$40.00, not independently verified`. Apps Script sends exactly what it did.
+
 ## Why `{{5}}` carries no variance
 
 It used to compare what the cashier typed against `(cash counted − float) +

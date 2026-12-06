@@ -22,6 +22,7 @@ import { readContract } from "../src/import/load";
 import { translateTab, type Contract } from "../src/import/sheet-to-db";
 import { MAX_DIFFS, MISSING, Normaliser, diffValues, idsIn, render, type Diff } from "./compare";
 import type { OldWorld } from "./old-world";
+import { reconcileRows } from "./reconcile-cashiers";
 import { signInRows } from "./sign-in";
 
 export const schema: Contract = readContract();
@@ -328,6 +329,7 @@ export async function compareTables(opts: {
       continue;
     }
     await signInRows(table, o, n, opts.appUrl); // SIGN_IN_RULE (sign-in.ts)
+    reconcileRows(table, o, n); // RECONCILE_CASHIERS_RULE (reconcile-cashiers.ts)
     const where = `table ${table}`;
     const found: { path: string; old: string; new: string }[] = [];
     for (const p of o.problems) found.push({ path: "(translation)", old: p, new: "" });

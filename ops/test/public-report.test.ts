@@ -221,6 +221,8 @@ describe("the recon payload (PublicReport.build)", () => {
         "$.cash.movedTotal", "$.cash.byDay[].dateStr", "$.cash.byDay[].movedIn",
         "$.reconcile.rows[].dateStr", "$.reconcile.rows[].companies", "$.reconcile.rows[].cashClaimed", "$.reconcile.rows[].cashMeasured", "$.reconcile.rows[].cashVar",
         "$.reconcile.rows[].cardClaimed", "$.reconcile.rows[].cardMeasured", "$.reconcile.rows[].cardVar", "$.reconcile.rows[].status",
+        // Card S1 (ADR-0041) adds these two to every row (and cashierVars to a row of two or more cashiers; none here).
+        "$.reconcile.rows[].cashierCount", "$.reconcile.rows[].rerunAt",
         "$.reconcile.okCount", "$.reconcile.flagged",
       ].sort(),
     );

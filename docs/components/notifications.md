@@ -144,6 +144,12 @@ Then, in order of likelihood:
 
 ## History
 
+- **Dec 2026 (card S1, review B1):** Operations app: the close message names each
+  cashier of a till worked by two or more, inside the cash parameter (the count
+  is unchanged), and says *(minor)* where the close does; cards nothing measured
+  are described as entered
+  ([ADR-0041](../adr/0041-reconcile-reports-each-cashier-and-uses-the-closes-thresholds.md),
+  [templates](../guides/whatsapp-templates.md)).
 - **Oct 2026:** the close message no longer depends on `clover_enabled`; a
   failed shift-open notice shows a toast and writes an audit row; **💬 Check
   WhatsApp setup** diagnoses the setup from the app or the Sheet.

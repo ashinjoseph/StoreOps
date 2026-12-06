@@ -9,6 +9,7 @@ import { SECOND_OPEN_RULE } from "./second-open";
 import { EXPIRED_SESSIONS_RULE, NEW_ONLY_COLUMNS, VOIDED_PAYMENTS_RULE } from "./writes";
 import { SHEET_ROW_RULE } from "./old-world";
 import { SIGN_IN_RULE, signInTally } from "./sign-in";
+import { RECONCILE_CASHIERS_RULE, reconcileTally } from "./reconcile-cashiers";
 import { pairTimings, reportKeyPairs } from "./worlds";
 import { DELIBERATE_RULES } from "./deliberate";
 
@@ -83,6 +84,9 @@ export function formatSummary(results: readonly CaseResult[]): string {
   }
   lines.push(
     `sign-in, by rule (ops/parity/sign-in.ts SIGN_IN_RULE): ${SIGN_IN_RULE}; used in this run for ${signInTally.answers} answers, ${signInTally.auditRows} audit rows, ${signInTally.failureRows} failure rows`,
+  );
+  lines.push(
+    `reconcile, by rule (ops/parity/reconcile-cashiers.ts RECONCILE_CASHIERS_RULE): ${RECONCILE_CASHIERS_RULE}; used in this run for ${reconcileTally.answers} answers, ${reconcileTally.messages} steps' messages, ${reconcileTally.rows} rows`,
   );
   const second = results.filter((r) => r.secondOpen).map((r) => `  ${r.title}`);
   lines.push(`a deliberate difference, by rule (ops/parity/second-open.ts SECOND_OPEN_RULE), applied in ${second.length} case(s): ${SECOND_OPEN_RULE}`, ...second);

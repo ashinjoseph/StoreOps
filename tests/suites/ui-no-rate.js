@@ -21,7 +21,8 @@ const FROZEN_NAMES = ['renderMyPayTab', 'renderPayrollTab', 'renderPayShiftsForm
 
 const NEEDED = ['esc', 'money', 'fmtDate', 'isOpsApp_', 'moreBack', 'torontoWall_', 'torontoToday_', 'scheduleCellOffers_', 'managerMayFix_',
   'scheduleTarget_', 'noRateSet_', 'payRateText_', 'noRateDaysOf_', 'dayCount_', 'noRateHours_', 'payrollNoRateHTML_',
-  'renderMyPayTab', 'renderPayrollTab', 'renderPayShiftsForm', 'editScheduleCell'];
+  'renderMyPayTab', 'renderPayrollTab', 'renderPayShiftsForm', 'editScheduleCell',
+  'paidShiftsText_']; // card S1: the pay toast's count
 
 const ROLES = ['admin', 'manager', 'payroll_admin', 'employee'];
 const HOSTILE = '<img src=x onerror="alert(1)">';

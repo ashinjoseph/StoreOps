@@ -283,6 +283,31 @@ and checks every table
 ([ADR-0028](../adr/0028-the-app-makes-its-own-nightly-copy.md);
 [backups](../components/backups.md)).
 
+### One lock order for money
+
+In the Operations app each call is one transaction, and two people can act on
+the same person at the same moment (a till correction on one phone, a cash
+handover on another). Every money call takes its row locks in **one order**
+(card S1, review B9), and never goes back up it:
+
+1. a whole-unit advisory lock: a commission week, a day's reconcile, the staff list;
+2. the person's **staff row**; two or more people in `staff_id` order;
+3. an advisory lock of one till's open, or of the till link;
+4. the **till session**, then its **sales** row;
+5. the **day** (`attendance`);
+6. a **handover**, **payment** or **bonus** row.
+
+A row a call only references counts at its level (a new handover item
+references its session: level 4); a row the call creates is waited on by
+nobody. The till correction, the handover, the handover void, the close, the
+payments, the missed shift, the day correction and the commission
+recalculation all follow it; `ops/src/db/tx.ts` (LOCK ORDER) is where it is
+written once in the code, with each call's levels. Before card S1 the till
+correction locked the session before the staff row, and a handover for the
+same cashier at the same instant deadlocked (40P01: one of the two answered
+SERVER_ERROR); `ops/test/lock-order.test.ts` runs that pair, and every other
+pair the correction meets on one cashier, 50 times at the same instant.
+
 ## Cross-cutting rules
 
 These hold across every module. Each has an ADR with the reasoning.

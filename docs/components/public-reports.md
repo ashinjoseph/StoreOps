@@ -17,6 +17,15 @@ The full sales page, top to bottom: [public-sales-full.png](../images/public-sal
 | **Sales** | `<deployment>/exec?v=sales` | Total, per till, cash vs card, the day-by-day chart, and the same four insights as the [dashboard](sales-dashboard.md) | 60 days, `?days=` 1–365 |
 | **7-day report** | `<deployment>/exec?v=recon` | Who holds how much cash, this week's handovers, the lotto pot day by day with the cashiers' notes, and each shift's reconcile result | 7 days, `?days=` 1–31 |
 
+**Reconcile on the 7-day report (Operations app, card S1).** A day shows each
+till's **latest** result only: a result a later run covered (the manual
+*Reconcile today* after each close's automatic run, or a past day run again)
+is left off the page, which says *run again at 20:10* (or *at 2026-09-13
+09:30* when it was run on a later day). The earlier results stay in the
+database and on the Reconcile screen. With two or more cashiers on a till the
+row says *cash is the net of 2 cashiers: -$12.40, +$15.00* (figures only, no
+names), and a minor variance reads **minor**. Apps Script's page is unchanged.
+
 The close message's **View report** button links to `?v=recon`
 ([notifications](notifications.md)). Both pages are plain, fast, and built for a
 phone.
@@ -126,10 +135,16 @@ Reads `sales`, `validation_results`, `till_sessions`, `cash_handovers`,
 | `ops/test/review-r2.test.ts` | card R2 through the Worker's own fetch: closed by default; no `k`, a wrong `k`, a `k` one character short or long, and the old `k` after a new link are the closed page (404, the same headers, no data); both new links open; only an admin makes a link, for the request's own address; 32 random bytes; the settings list, a settings change, the audit log view and the audit rows never hold the secret; `k` compared only by `sameSecret` |
 | `ops/test/reconcile.test.ts` | the message's link: the old address as imported, a wrong key, an old key or no secret send no link and nothing false; the button's link is carried as made |
 | `ui-review-r2` | Settings: the warning, the key set / not set, the button for an admin only, the confirm step, the two links shown once with Copy, escaped |
+| `ops/test/reconcile-cashiers.test.ts` | card S1: the two-cashier day once, minor, the net of 2 with each figure and no names, *run again at 20:10*; a day re-run twice shows once with its day and time; two tills on one day are two rows |
+| `ui-reconcile-cashiers` | the page's note in the Operations app; Apps Script's payload renders byte-identically to a frozen copy |
 | `ops/test/public-report.test.ts`, `ops/test/public-pages.test.ts` | the lotto section's days in the Operations app: a count on its own day, the latest of several on a day, today's count, the page's current-count date; `ops/parity/lotto-day.test.ts` the declared rule |
 
 ## History
 
+- **Dec 2026 (card S1, review B1):** in the Operations app the 7-day report shows
+  a day's latest reconcile result for each till once, says when it was run
+  again, gives each cashier's figure under a till's net, and shows *minor*
+  ([ADR-0041](../adr/0041-reconcile-reports-each-cashier-and-uses-the-closes-thresholds.md)).
 - **Dec 2026 (card R3, review item A5):** in the Operations app a lotto count is
   filed under its own day, not the day before, and a day with several counts
   shows the latest.

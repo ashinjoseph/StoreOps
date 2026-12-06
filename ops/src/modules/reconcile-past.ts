@@ -99,9 +99,9 @@ function checkReason(value: unknown): string {
 
 /** One till group's cash and card verdict, in the words the audit row keeps. */
 function verdicts(config: reconcile.ReconcileDeps["config"], m: reconcile.ReconRecord): { cash: string; cards: string } {
-  const cashThreshold = config.number("variance_ok_threshold", 1);
   const cardThreshold = config.number("card_variance_threshold", 1);
-  const cash = Math.abs(m.cashVariance) > cashThreshold ? (m.cashVariance < 0 ? "short" : "over") : "OK";
+  // Card S1: the cash is OK when every cashier's is (the close's own rule), else the net's direction.
+  const cash = reconcile.cashStatusOf(config, m) === "OK" ? "OK" : m.cashVariance < 0 ? "short" : "over";
   const cards = !m.cardsVerified || m.cardDiff === null ? "not verified" : Math.abs(m.cardDiff) > cardThreshold ? "off" : "matched";
   return { cash, cards };
 }
@@ -171,6 +171,7 @@ export async function reconcilePastDay(db: Tx, deps: reconcile.ReconcileDeps, ac
           cashCounted: m.cashCounted,
           cashVariance: m.cashVariance,
           cash: verdicts(config, m).cash,
+          cashiers: m.cashiers.map((c) => ({ sessionId: c.sessionId, name: c.name, cashVariance: c.cashVariance, status: c.status })),
           cardsVerified: m.cardsVerified,
           cardDiff: m.cardDiff,
           cards: verdicts(config, m).cards,

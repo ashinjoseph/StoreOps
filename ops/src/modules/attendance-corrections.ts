@@ -362,6 +362,13 @@ export function readInstant(value: unknown, label: string): Date {
   return new Date(wall.getTime() - sign * (offH * 60 + offM) * 60_000);
 }
 
+/** Whether `typed` (to the minute, no seconds) is `stored` as the sheet shows it, or exactly `stored`. */
+function sameMinute(typed: Date, stored: Date | null): boolean {
+  if (!(stored instanceof Date)) return false;
+  if (typed.getTime() === stored.getTime()) return true;
+  return typed.getTime() % 60_000 === 0 && Math.floor(stored.getTime() / 60_000) * 60_000 === typed.getTime();
+}
+
 function checkActual(day: string, startValue: unknown, endValue: unknown, now: Date): { start: Date; end: Date; hours: number } {
   if (isBlank(startValue) || isBlank(endValue)) throw new Error("A worked day needs its actual start and end.");
   const start = readInstant(startValue, "The actual start");
@@ -492,6 +499,14 @@ export async function correct(db: Tx, input: CorrectionInput, actorId: string, n
     actualStart = actual.start;
     actualEnd = actual.end;
     hours = actual.hours;
+    // Card S1: the sheet shows times to the minute, so a worked day saved with its times unchanged comes
+    // back without its seconds (09:00:37 as 09:00). Those are the times it already has: they, and its
+    // hours, are kept as they are (a day saved unchanged changes nothing but its notes).
+    if (was === "worked" && before && sameMinute(actual.start, before.actual_start) && sameMinute(actual.end, before.actual_end)) {
+      actualStart = before.actual_start;
+      actualEnd = before.actual_end;
+      hours = before.hours_worked === null ? hours : Number(before.hours_worked);
+    }
     // A snapshot is kept; a blank or a 0 (the old code's "no rate yet") takes the current rate, NULL when that is blank.
     if (!(rate !== null && rate > 0)) rate = person.hourly_rate === null ? null : Number(person.hourly_rate);
   } else if (status === "in_progress") {

@@ -16,6 +16,7 @@ import { dayOnly } from "./day-only";
 import { isSelfHandover, payView, selfHandoverRefused } from "./deliberate";
 import { signInAnswers } from "./sign-in";
 import { lottoDay } from "./lotto-day";
+import { reconcileAnswers, reconcileOutbound } from "./reconcile-cashiers";
 import { hasHandler } from "./gate";
 import { isSecondOpen } from "./second-open";
 import { Outbound, diffOutbound, redact, type RequestView, type Secret } from "./http";
@@ -264,9 +265,11 @@ export async function runCase(c: ParityCase, opts: { handlers?: RpcHandlers } = 
       // SIGN_IN_RULE (sign-in.ts): the sign-in answers card R1 changes on purpose.
       const signIn = signInAnswers(s.rpc, dayOnly(redact(norms.old.outcome(paid.outcome), s.secret)), dayOnly(redact(norms.new.outcome(s.new), s.secret)));
       // LOTTO_DAY_RULE (lotto-day.ts): the public report's lotto days, card R3.
-      const o = lottoDay(signIn.old, s.rpc);
-      const n = lottoDay(signIn.new, s.rpc);
-      const sent = diffOutbound(s.outbound.old, s.outbound.new, s.secret);
+      // RECONCILE_CASHIERS_RULE (reconcile-cashiers.ts): reconcile per cashier, minor, the card words, card S1.
+      const rc = reconcileAnswers(s.rpc, lottoDay(signIn.old, s.rpc), lottoDay(signIn.new, s.rpc));
+      const o = rc.old;
+      const n = rc.new;
+      const sent = diffOutbound(s.outbound.old, s.outbound.new, s.secret, (v) => reconcileOutbound(s.rpc, v));
       // SECOND_OPEN_RULE (second-open.ts): a till the old app refuses to open again the same day.
       if (isSecondOpen(s.rpc, s.old, s.new)) result.secondOpen = true;
       let found = result.secondOpen ? [] : [...diffOutcomes(o, n, exempt), ...sent.diffs];

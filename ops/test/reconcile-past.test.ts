@@ -297,7 +297,7 @@ describe("rpcReconcileDay is unchanged by the split (a golden recorded from the 
       card_variance: 0,
       cash_counted: 105,
       cash_variance: -6,
-      status: "investigate",
+      status: "minor", // card S1: $6 short is the close's minor band (it was "investigate" before; nothing else changed)
       mode: "manual",
       session_ids: "VAP-1",
       cash_sales: 51,
@@ -531,7 +531,7 @@ describe("cards: asked for that day's window; when it cannot answer they are not
     const out = await runPast(n);
     expect(n.clover()).toHaveLength(0);
     const [r] = await results();
-    notVerified(r, "investigate"); // $6 short
+    notVerified(r, "minor"); // $6 short: minor, as the close calls it (card S1)
     expect(out.merchants[0]).toMatchObject({ cloverNA: true, cardsVerified: false, cloverCard: null, cardDiff: null });
   });
   it("unreachable: clover_unavailable", async () => {
@@ -694,8 +694,9 @@ describe("earlier results are kept, new rows are marked, nothing else moves", ()
     const after = JSON.parse(a[0].after);
     expect(after).toMatchObject({ date: DAY, reason: "Till 2 count was fixed", previous: 0, sent: false });
     expect(after.tills).toEqual([
-      { validationId: ids[0], merchant: "(not configured)", companies: ["cstore"], sessionIds: ["CST-1"], cashCounted: 850, cashVariance: 0, cash: "OK", cardsVerified: false, cardDiff: null, cards: "not verified", status: "OK" },
-      { validationId: ids[1], merchant: "VAPE1", companies: ["vape"], sessionIds: ["VAP-1"], cashCounted: 105, cashVariance: -6, cash: "short", cardsVerified: true, cardDiff: 0, cards: "matched", status: "investigate" },
+      // Card S1: each till's cashiers, with their own variance and the close's verdict; $6 short is minor.
+      { validationId: ids[0], merchant: "(not configured)", companies: ["cstore"], sessionIds: ["CST-1"], cashCounted: 850, cashVariance: 0, cash: "OK", cashiers: [{ sessionId: "CST-1", name: "Ashin Vale", cashVariance: 0, status: "OK" }], cardsVerified: false, cardDiff: null, cards: "not verified", status: "OK" },
+      { validationId: ids[1], merchant: "VAPE1", companies: ["vape"], sessionIds: ["VAP-1"], cashCounted: 105, cashVariance: -6, cash: "short", cashiers: [{ sessionId: "VAP-1", name: "Meera Stone", cashVariance: -6, status: "minor" }], cardsVerified: true, cardDiff: 0, cards: "matched", status: "minor" },
     ]);
   });
   it("money in the audit row is rounded to cents", async () => {

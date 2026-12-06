@@ -137,7 +137,12 @@ rules, checked in this order:
    after the start, at most 24 hours later and not in the future; the start is
    on that Toronto day or within 6 hours of it (a shift that began just before
    midnight). Hours are the span, rounded to cents of an hour; the pay basis is
-   cleared so the day is reviewed again. The rate snapshot is kept; a day with
+   cleared so the day is reviewed again. **A worked day saved with its times
+   unchanged keeps them** (card S1): the sheet shows and sends times to the
+   minute, so a time that is the stored one without its seconds (08:00 for
+   08:00:12) is the stored one; when both are, the day keeps its stored start,
+   end and hours (a split day's hours too), and only the notes and the audit
+   row record the save. Before, saving unchanged moved the hours by 0.01. The rate snapshot is kept; a day with
    no snapshot (blank, or the 0 a scheduled row is written with) takes the
    person's current rate, and stays **blank** when that is blank (never 0).
 8. A day in progress needs its start only: an instant with its zone, not in
@@ -298,6 +303,7 @@ name.
 | `ops/test/manager-own-day.test.ts` | card R5: a manager's own day and another manager's accepted, an admin's and a payroll admin's refused, by each role, for the four calls and both people of a give; pay shown on their own day only, the paid-day words; the `Own day: ` audit mark; the current role mid-session |
 | `ops/test/second-till.test.ts` | card R4: the hours table (the old span against the new rule), a second till and the same till again through the real router, a cancelled day, a corrected day reopened, pay end to end, two opens at once, a correction racing a close, and every report for a day with two tills |
 | `ui-schedule-corrections` | the correction controls for an admin, and for a manager on an employee's cell, their own row and a manager's (card R5), never an admin's, in the Operations app; a manager's own day with their pay; today or earlier; "started at", "give this shift", "still open"; Toronto instants across both clock changes; the Apps Script grid and cell sheet byte for byte a frozen copy for every role, and its old calls unchanged |
+| `ops/test/day-correction-unchanged.test.ts` | card S1, through the real router: a day closed at 16:00:37 and opened at 08:00:12, corrected with the times the sheet sends (to the minute), keeps its times to the second and its hours; a real edit still changes them |
 | `ops/test/attendance.test.ts` | the Operations app's port of the schedule calls |
 | `ops/test/no-rate.test.ts` | the till close stores a blank rate blank, a real 0 as 0 and a rate as itself, every other column as before; the Schedule answers for people with a rate pinned against the pre-change code (card P4-11b) |
 | `ui-no-rate` | the Schedule cell sheet byte-identical to a frozen copy in both apps, for every role |
@@ -309,6 +315,8 @@ state machine and the paid-day guard is on the
 
 ## History
 
+- **Dec 2026 (card S1):** opening a day's correction and saving it unchanged no
+  longer moves its hours by 0.01 (the server compares before writing).
 - **Dec 6, 2026 (card R5, the owner):** a manager may correct their own day
   and another manager's (never an admin's or a payroll admin's), with their
   own pay shown on their own day; the audit row of their own day begins
