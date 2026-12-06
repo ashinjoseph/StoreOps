@@ -11,16 +11,16 @@ phones: open a till, close it in one sheet, reconcile cash and cards against
 what measured them, follow every dollar from the drawer to the cash manager,
 schedule, pay, compute commissions, and order stock. It runs on **Google Apps
 Script with a Google Sheet as the database**, so it costs nothing to host and
-the owner can still open the data. It has **1,000+ automated assertions** over
+the owner can still open the data. It has **5,000+ automated assertions** over
 the real source, and every one was seen failing before it was kept.
 
 | Scale | |
 |---|---|
-| Server | 23 modules, ~11k lines, 61 RPC endpoints |
-| Client | one 6k-line single-page app + two public pages |
+| Server | 23 modules, ~11.5k lines, 62 RPC endpoints |
+| Client | one 12k-line single-page app + two public pages |
 | Data | 27 tabs, every change audited |
-| Quality | 27 test suites, 1,000+ assertions, CI on every push |
-| Docs | 12 component pages, 42 ADRs, generated schema and screenshots |
+| Quality | 55+ test suites, 5,000+ assertions, CI on every push |
+| Docs | 20 component pages, 42 ADRs, generated schema and screenshots |
 
 ## The tour
 

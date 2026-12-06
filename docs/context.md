@@ -76,7 +76,7 @@ record of who did what:
 | **Expected cash** | What the drawer should hold at close: float + cash sales + misc cash − cashback + reserve fed |
 | **Variance** | Counted minus expected. Positive means over, negative means short. |
 | **Lotto reserve / pot** | A separate cash box at cstore that pays lottery winners. Counted at every close. |
-| **Reserve fed** | How much the pot paid into the drawer this shift: last count + top-up − this count |
+| **Reserve fed** | How much the pot paid into the drawer this shift: the pot's balance at the last close − its balance at this close (a close stores the pot's closing balance: the count plus that close's top-up) |
 | **Top-up** | Cash moved from the drawer into the pot at close |
 | **Card split** | Whether a till reports credit and debit separately (vape) or one card total (cstore on ePOS) |
 | **Reconcile** | Comparing what the cashier entered against an independent measure: the cash count, and Clover for cards |

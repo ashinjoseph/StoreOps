@@ -14,7 +14,6 @@ day. Everyone can see it. Managers and admins tap a cell to:
 - **cancel** a scheduled shift that didn't happen;
 - when the scheduled and actual hours differ, **choose which one counts**,
   scheduled or actual;
-- (admin only) **correct the clock times** of a worked day;
 - (Operations app only: an admin on anyone's day, a manager on their own, an employee's or another manager's)
   **correct a day** (after the fact, or while it is in progress), **add a day
   worked**, record that someone **started at HH:MM and is still working** with
@@ -56,7 +55,7 @@ stateDiagram-v2
   ([ADR-0031](../adr/0031-a-day-with-no-rate-is-not-a-day-at-zero.md)). Rows
   already holding 0 are not rewritten.
 - **`hours_basis`** records whether a manager chose `scheduled` or `actual`.
-  Editing the clock times clears it, so the day gets reviewed again.
+  Changing the clock times clears it (`rpcEditAttendanceTimes`, an admin call that no screen uses, and a correction in the Operations app both do), so the day gets reviewed again.
 
 ## Corrections after the fact
 
@@ -296,7 +295,7 @@ name.
 | What | Where |
 |---|---|
 | Server | `src/Attendance.gs`: `openOrPromote_`, `schedule_`, `complete_`, `cancel_`, `adjustHours_`, `editActualTimes_` |
-| RPC | `src/WebApp.gs`: `rpcGetWeekSchedule`, `rpcScheduleShift`, `rpcCancelScheduledShift`, `rpcAdjustAttendanceHours`, `rpcEditAttendanceTimes` |
+| RPC | `src/WebApp.gs`: `rpcGetWeekSchedule`, `rpcScheduleShift`, `rpcCancelScheduledShift`, `rpcAdjustAttendanceHours`, `rpcEditAttendanceTimes` (admin; no screen calls it) |
 | UI | `src/Index.html`: `renderScheduleTab`, `editScheduleCell` |
 | Corrections (Operations app) | `ops/src/modules/attendance-corrections.ts` (`getDay`, `correct`, `give`, `actorMayFix`, `whoseDayRefusal`, `payHiddenFor`, `markOwn`), `ops/src/rpc/handlers/attendance-corrections.ts`; page: `scheduleCellOffers_`, `managerMayFix_`, `scheduleTarget_`, `scheduleRoles_`, `scheduleStillOpen_`, `torontoInstant_`, `openDayCorrection_`, `openStartedStill_`, `openGiveShift_` |
 | A day that reopens (Operations app) | `ops/src/modules/attendance.ts`: `openOrPromote` (calls `reopen`), `complete`, `dayHours`, `splitGapMs`, `SPLIT_GAP_MS`; `ops/src/modules/till-sessions.ts` `open` (the `-2` id) |

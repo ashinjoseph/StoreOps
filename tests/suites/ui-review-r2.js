@@ -124,7 +124,7 @@ function elements() {
       t.eq(label + ': rpcMakeReportLink is named only by the confirm step', [count(js, 'rpcMakeReportLink') > 0, count(js, 'rpcMakeReportLink') === count(H.fnSource(js, 'confirmReportLink_'), 'rpcMakeReportLink')], [true, true]);
       const decl = /^  let reportLinkMade_ = null;$/m.exec(js);
       t.ok(label + ': the shown-once links live in a let', !!decl);
-      const lifted = [decl[0], 'let backupNote_ = null;', ...['esc', 'settingShown_', 'tillWarnHTML_', 'backupLineHTML_', 'reportLinkHTML_', 'confirmReportLink_', 'renderSettingsTab'].map(n => H.fnSource(js, n))].join('\n');
+      const lifted = [decl[0], 'let backupNote_ = null;', ...['esc', 'settingShown_', 'settingsWarnHTML_', 'tillWarnHTML_', 'backupLineHTML_', 'reportLinkHTML_', 'confirmReportLink_', 'renderSettingsTab'].map(n => H.fnSource(js, n))].join('\n');
       const world = role => {
         const { els, $ } = elements();
         const w = { html: '', sent: [], toasts: [], reloads: 0, sheet: null, buttons: {}, $, state: { token: 'tok', me: { role } } };

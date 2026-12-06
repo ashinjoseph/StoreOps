@@ -11,6 +11,7 @@ import type { Session } from "../src/auth/types";
 import { connect, type Db } from "../src/db/client";
 import { withTransaction } from "../src/db/tx";
 import { CONFIG_KEYS, SECRET_KEYS } from "../src/lib/config-keys";
+import { NOT_SHOWN } from "../src/modules/settings";
 import { loadConfig } from "../src/lib/config";
 import * as settings from "../src/modules/settings";
 import * as ts from "../src/modules/till-sessions";
@@ -204,7 +205,7 @@ interface Listed {
 describe("rpcGetSettings", () => {
   it("every registry setting appears once with its default and read kind, grouped, with a description", async () => {
     const r = await rpc<Listed>(rpcGetSettings, []);
-    const registrySettings = Object.entries(CONFIG_KEYS).filter(([, s]) => s.kind === "setting");
+    const registrySettings = Object.entries(CONFIG_KEYS).filter(([k, s]) => s.kind === "setting" && !(k in NOT_SHOWN)); // card S5: the keys nothing reads are not listed
     expect(r.settings.map((s) => s.key).sort()).toEqual(registrySettings.map(([k]) => k).sort());
     for (const [key, spec] of registrySettings) {
       const row = r.settings.find((s) => s.key === key)!;
@@ -221,7 +222,7 @@ describe("rpcGetSettings", () => {
     await owner.query("insert into ops.config (key, value, description) values ('session_hours', '12', 'Login session lifetime (hours)'), ('login_max_fails', NULL, null), ('login_lockout_mins', '', null)");
     const r = await rpc<Listed>(rpcGetSettings, []);
     const by = (k: string) => r.settings.find((s) => s.key === k)!;
-    expect(by("session_hours")).toMatchObject({ value: "12", isDefault: false, description: "Login session lifetime (hours)" });
+    expect(by("session_hours")).toMatchObject({ value: "12", isDefault: false, description: "How long a sign-in lasts before the person must sign in again (hours)." });
     expect(by("login_max_fails")).toMatchObject({ value: null, isDefault: true });
     expect(by("login_lockout_mins")).toMatchObject({ value: null, isDefault: true });
     expect(by("variance_ok_threshold")).toMatchObject({ value: null, isDefault: true });
@@ -260,9 +261,9 @@ describe("rpcGetSettings", () => {
     expect(stale).toMatchObject({ state: "stale", warn: true });
   });
 
-  it("the commission day and hour say the weekly run's time is fixed elsewhere", async () => {
+  it("the commission day and hour are not listed: nothing reads them (card S5)", async () => {
     const r = await rpc<Listed>(rpcGetSettings, []);
-    for (const k of ["commission_run_day", "commission_run_hour"]) expect(r.settings.find((s) => s.key === k)?.description).toMatch(/P3-10b/);
+    for (const k of ["commission_run_day", "commission_run_hour"]) expect(r.settings.find((s) => s.key === k)).toBeUndefined();
   });
 
   it("a row the registry does not know appears under other, as plain text", async () => {
@@ -675,12 +676,12 @@ describe("what an update touches", () => {
     await update("session_hours", "10");
     expect(await owner.query("select key, value, description from ops.config order by key")).toEqual([
       { key: "login_max_fails", value: "5", description: "Failed login attempts before lockout" },
-      { key: "session_hours", value: "10", description: "Login session lifetime (hours)" },
+      { key: "session_hours", value: "10", description: "Login session lifetime (hours)" }, // an existing row keeps its own text
     ]);
   });
   it("a key with no row gets one, with its description", async () => {
     await update("session_hours", "10");
-    expect(await owner.query("select key, value, description from ops.config")).toEqual([{ key: "session_hours", value: "10", description: "Login session lifetime (hours)" }]);
+    expect(await owner.query("select key, value, description from ops.config")).toEqual([{ key: "session_hours", value: "10", description: "How long a sign-in lasts before the person must sign in again (hours)." }]);
   });
 });
 

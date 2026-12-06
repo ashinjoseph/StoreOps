@@ -5,11 +5,12 @@
 
 | Sign in | The More drawer (admin) |
 |---|---|
-| ![Login: pick your name and enter a 4-digit PIN](../images/login.png) | ![More drawer listing the role-gated screens](../images/more.png) |
+| ![Login: pick your name and enter your PIN](../images/login.png) | ![More drawer listing the role-gated screens](../images/more.png) |
 
 ## What it does
 
-- **Sign in** with your name and a 4-digit PIN. The last name used is
+- **Sign in** with your name and a PIN (exactly 4 digits inside Apps Script; 4
+  to 8 digits in the Operations app). The last name used is
   remembered on the device. After 5 wrong PINs in an hour, that name is locked
   for the rest of the hour (Apps Script). In the Operations app the lock lasts
   **a day** by default (`login_lockout_mins` 1440; card R5): it only holds back
@@ -28,9 +29,15 @@
 - **Stay signed in** for a day of use. The session renews itself while you use
   the app, and a phone that discards the tab doesn't log you out.
 - **Four tabs for everyone:** My Shift, Schedule, My Pay, More. The **More**
-  drawer lists the screens your role can use; an employee sees Shopping List,
-  Suppliers, Product Master, Cash Handling and History, and an admin sees
-  everything.
+  drawer lists the screens your role can use (`MORE_ITEMS` in `Index.html`).
+  In the Operations app (Shopping List, Suppliers and Product Master are not
+  moved): an employee sees Cash Handling, History and Receipts; a manager adds
+  Sales, Reconcile, Staff, Businesses and Costs (no Commissions or Commission
+  Rules); a payroll admin sees Sales, Reconcile, Payroll, Commissions,
+  Commission Rules, Businesses and Costs besides the employee's three; an admin
+  sees everything, and alone Settings, Assistants and the Audit log. Inside
+  Apps Script an employee sees Shopping List, Suppliers, Product Master, Cash
+  Handling and History, and a manager also Sales, Reconcile and Commissions.
 - **Refresh** (↻) reloads the current screen; **⏻** signs out and clears the
   device. In the Operations app the sign-in page shows **at once** and the
   server is told afterwards (card R8).

@@ -10,12 +10,12 @@ show aggregates only.
 |---|---|
 | Runtime | Apps Script, V8, time zone `America/Toronto` |
 | Storage | One Google Sheet: 23 data tabs + 4 import staging tabs ([schema](../reference/schema.md)) |
-| Server code | 23 `.gs` modules, ~11k lines |
+| Server code | 23 `.gs` modules, ~11.5k lines |
 | Client | 3 HTML files: the app (`Index.html`, single page) and two public pages |
-| API surface | 61 `rpc*` functions called through `google.script.run` |
+| API surface | 62 `rpc*` functions called through `google.script.run` |
 | Integrations | Clover REST (card totals), WhatsApp Cloud API (templated messages) |
 | Delivery | GitHub Actions → `clasp push` (branch → test project, `main` → prod) |
-| Tests | 23 suites, 800+ assertions, run in Node against the real source |
+| Tests | 55+ suites, 5,000+ assertions, run in Node against the real source |
 
 ## System context
 
@@ -33,7 +33,7 @@ flowchart TB
 
     subgraph google["Google Workspace"]
         direction LR
-        app["<b>StoreOps web app</b><br/>Apps Script · V8<br/>61 RPCs · 2 public pages"]
+        app["<b>StoreOps web app</b><br/>Apps Script · V8<br/>62 RPCs · 2 public pages"]
         sheet[("<b>Google Sheet</b><br/>23 data tabs<br/>+ 4 import staging tabs")]
         props[("Script properties<br/>sessions · lockouts")]
         app <--> sheet
@@ -72,7 +72,7 @@ flowchart TB
 
     subgraph gas["Apps Script project"]
         doget["doGet(e)<br/>routes on ?v="]
-        rpc["<b>WebApp.gs</b><br/>61 rpc* endpoints<br/>validate session → require role"]
+        rpc["<b>WebApp.gs</b><br/>62 rpc* endpoints<br/>validate session → require role"]
         auth["Auth.gs<br/>PIN login · rolling sessions · lockout"]
         domain["<b>Domain modules</b><br/>TillSessions · Sales · Reconcile · CashHandling<br/>Attendance · Payments · Bonuses · Commissions<br/>ProductMaster · ShoppingList · PublicReport"]
         infra["<b>Infrastructure modules</b><br/>Util · AuditLog · Notifier · Clover · Setup"]
@@ -120,7 +120,7 @@ sideways or up are named under it.
 
 ```mermaid
 flowchart TB
-    entry["<b>Entry points</b><br/>WebApp (61 rpc* · doGet) · PublicReport · Setup (menu, migrations, imports) · Monday trigger"]
+    entry["<b>Entry points</b><br/>WebApp (62 rpc* · doGet) · PublicReport · Setup (menu, migrations, imports) · Monday trigger"]
     flows["<b>Workflows</b>: one user action, several tables<br/>TillSessions · Reconcile · CashHandling · Commissions · ShoppingList"]
     records["<b>Records</b>: one table each, with its rules<br/>Attendance · Sales · Payments · Bonuses · CommissionRules · ProductMaster · ProductTypes"]
     shared["<b>Shared services</b><br/>Auth · Staff · Notifier · Clover · AuditLog · Util"]

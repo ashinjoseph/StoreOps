@@ -122,7 +122,7 @@ later raise never re-prices past shifts.
 **Expected cash** is computed, never typed:
 
 ```
-reserve_at_start = previous.lotto_reserve_counted + previous.lotto_topup_from_till
+reserve_at_start = previous.lotto_reserve_counted   (the closing balance: the count plus that close's top-up)
 reserve_fed      = reserve_at_start − this.lotto_reserve_counted
 expected_cash    = opening_float + cash_sales + misc_cash_sales − cashback_paid + reserve_fed
 closing_variance = closing_cash_counted − expected_cash

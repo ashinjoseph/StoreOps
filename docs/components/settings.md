@@ -15,7 +15,27 @@ cell). The screen lists every setting under a heading: *Tills and cash*,
 *Sign-in*, *WhatsApp*, *Clover*, *Till*, *Commissions*, *Public report*, *Other*
 and *Assistants*.
 Each row shows the setting's plain-language description, its key, and its
-current value, or **default: X** in grey when nothing is set.
+current value, or **default: X** in grey when nothing is set. The words are
+written from the code that reads the key (card S5): they say what the setting
+does, whatever the Sheet's old row said, and the cash manager is shown by
+**name** (the stored value stays the staff id). A key that nothing in the
+Operations app reads (`commission_run_day`, `commission_run_hour`, `timezone`)
+is **not listed**; it stays in the table and the old app keeps using it
+(`NOT_SHOWN` in `modules/settings.ts`).
+
+**Warnings.** Where settings disagree with each other, or one is on without
+what it needs, the screen shows an amber line at the top of the group, in the
+form of the till key's and the lockout's. Never a refusal of a save. They are:
+the cstore's card layout against its ePOS date (the close sheet follows the
+layout; a correction of a day follows the date first); the minor limit below
+the OK limit (as imported: a save refuses it, below); messages on with no
+access token, no phone number or no Meta address, or with no template at all;
+Clover on without a merchant ID or token for a till; the till link on without
+its address or key; a cash manager who is gone or no longer active; and a
+receipt-archive number other than the 30 days the storage rule is set up with
+(the app cannot read the storage's rule, so it says to make the two the same).
+The sentences come from the server (`warnings` in `rpcGetSettings`, written by
+`warningsFor`); inside Apps Script there is no Settings screen.
 
 Tap a row to change it. The sheet shows the description and the default, an
 input that suits the setting (Yes/No buttons, a number box, the staff list for
@@ -53,10 +73,11 @@ sequenceDiagram
     M-->>UI: { key, value, isDefault, changed }
 ```
 
-`rpcGetSettings(token)` answers `{ settings, other, secrets }`. Each setting
-carries `key`, `value` (the stored text, or `null`), `default`, `read` (how the
-code reads it: text, number, boolean, list), `description`, `isDefault` and
-`group`. A secret is `{ key, binding, isSet }`: the binding's name and whether
+`rpcGetSettings(token)` answers `{ settings, other, secrets, tillKeyExpiry,
+reportLink, warnings, lastBackup }`. Each setting
+carries `key`, `value` (the stored text, or `null`), `default`, `blankReads`,
+`read` (how the code reads it: text, number, boolean, list), `description`,
+`isDefault`, `group` and, for the cash manager only, `shown` (the person's name). A secret is `{ key, binding, isSet }`: the binding's name and whether
 it holds a value, never the value, its length or any part of it.
 
 `rpcUpdateSetting(token, { key, value })` stores `value` after checking it
@@ -76,9 +97,9 @@ roles `["admin"]`. The handlers check the role again themselves.
 | Key | Kind | Default | Refused when | Why |
 |---|---|---|---|---|
 | `cstore_default_opening_float`, `vape_default_opening_float`, `lotto_reserve_default` | number | 250, 100, 500 | negative, or over 1,000,000 | zero is a real figure (the reader keeps it); a slip of a digit is not |
-| `variance_ok_threshold`, `variance_minor_threshold`, `card_variance_threshold` | number | 1, 30, 1 | zero or less, or over 1,000,000 | the readers turn zero into the default, so a stored 0 would look set and do something else |
+| `variance_ok_threshold`, `variance_minor_threshold`, `card_variance_threshold` | number | 1, 30, 1 | zero or less, or over 1,000,000 | the readers turn zero into the default, so a stored 0 would look set and do something else. **Also (card S5): the minor limit below the OK limit, or the OK limit above the minor limit**, each read as it would be read (a blank is its default, 30 or 1): *The most that counts as a minor variance cannot be less than the most that counts as OK ($10.00 now)…*. Equal is allowed (no minor band). Before, the close read minor-below-OK as OK up to OK and *investigate* above it, never *minor* |
 | `cstore_card_split`, `vape_card_split` | boolean | false, true | anything but true/false | see the note on blanks below |
-| `cstore_epos_from` | text | blank | not a real date `yyyy-mm-dd` | it marks where the credit/debit split stops in reports |
+| `cstore_epos_from` | text | blank | not a real date `yyyy-mm-dd` | from this day a **correction or an entered missed shift** of a cstore day offers one card total, before it credit and debit (`shapeForDate`); it is not reporting only. The close sheet follows `cstore_card_split`, so the two must agree: a warning says so |
 | `cash_manager_staff_id` | text | blank | not the id of an active person on the staff list | cash handovers go to this person |
 | `cash_handover_stale_days` | number | 7 | not a whole number from 1 to 365 | the reader turns zero or less into 7 |
 | `session_hours` | number | 24 | not a whole number from 1 to 720 | a zero is read as 24; a month is the longest sign-in |
@@ -93,7 +114,7 @@ roles `["admin"]`. The handlers check the role again themselves.
 | `till_key_expires_on` | text | blank | not a real date `yyyy-mm-dd` | recorded by the admin when the key is installed; from 14 days before it (and after) a warning shows above the *Till* group and on the Staff screen ([till link](till-link.md)) |
 | `public_report_url` | text | blank | not an `https:` address; an address carrying a `k=` (card R2) | the reconcile message links to it, **only while it carries this app's current report secret**; in the Operations app it is set by **Make a new report link** and listed with its key hidden (`k=•••`) ([public reports](public-reports.md)) |
 | `public_report_secret` | stored secret (card R2) | none | always: it is never typed | the report pages' key, made by **Make a new report link**; never listed, shown or returned (`reportLink` says only *set* / *not set*); Operations only (`OPS_ONLY_KEYS`) |
-| `commission_run_day` (0 to 6), `commission_run_hour` (0 to 23) | number | 1, 9 | outside the range | **they do not move the weekly run**: its time is fixed in the app's configuration (card P3-10b); the screen says so |
+| `commission_run_day`, `commission_run_hour` | | 1, 9 | **not listed (card S5)** | nothing reads them: the weekly run's time is the constant `RUN_HOUR` and the cron schedule (card P3-10b); they stay in the table and in the old app (`NOT_SHOWN`) |
 | `commission_run_paused` | boolean | false | anything but true/false | **pauses the weekly run** (card P4-13): when true, the Monday morning run does nothing except write one audit row, `commissions.run_skipped`; no bonuses are proposed. It stops that run only: **Run engine** on the Commissions screen still works. In the Sheet an admin paused the run by removing the trigger; here the schedule is part of the app. See [commissions](commissions.md) |
 | `assistants_enabled` | boolean | false | anything but true/false | opens the door for AI assistants ([assistants](assistants.md)); off, `/mcp` answers nothing |
 | `assistant_calls_per_minute`, `assistant_proposals_per_day` | number | 30, 200 | not a whole number from 1 to 600, or from 1 to 5000 | the door's limits per key |
@@ -102,7 +123,7 @@ roles `["admin"]`. The handlers check the role again themselves.
 | `receipt_archive_after_days` | number | 30 | not a whole number from 1 to 3650 | after this many Toronto calendar days a receipt file counts as **archived** and the Receipts screen no longer opens it unasked (card P5-12c; [receipts](receipts.md#archived-files-card-p5-12c)). **It must match the days of the rule on the receipt storage that moves files to the archive**: the app does not ask the storage. There is no "off": set a large number such as 3650. Operations only (`OPS_ONLY_KEYS`), group *Other*; blank reads as 30 |
 | `hst_rate_percent` | number | 13 | below 0, above 30, more than three decimals | the HST rate a receipt draft's tax is checked against (card P5-05a; [receipts](receipts.md)); read as exact text, so 0 means 0% (not the default), in group *Other* and `OPS_ONLY_KEYS` |
 | `price_rise_flag_percent` | number | 5 | below 0.1, above 500, more than two decimals | a cost more than this percent above the one before it, from the same supplier, is flagged on the Costs screen (card P5-15; [costs](costs.md)); read as exact text; a change applies to receipts confirmed after it and never rewrites a flag already raised; in group *Other* and `OPS_ONLY_KEYS` |
-| business names, template names and language, merchant ids, `timezone` | text | | over 500 characters, or a line break or other control character | a newline in a name would break a WhatsApp template parameter; `timezone` must also be a real zone |
+| business names, template names and language, merchant ids | text | | over 500 characters, or a line break or other control character | a newline in a name would break a WhatsApp template parameter |
 
 Every number must be written in plain decimal form (`250` or `250.50`): no
 `1e3`, `Infinity` or `0x10`.
@@ -153,12 +174,12 @@ letting "default: No" stand for something the app does not do.
 
 | What | Where |
 |---|---|
-| Module | `ops/src/modules/settings.ts`: `list`, `update` |
+| Module | `ops/src/modules/settings.ts`: `list`, `update`, `warningsFor`, `NOT_SHOWN`, `checkVariancePair` (card S5) |
 | RPCs | `ops/src/rpc/handlers/settings.ts`: `rpcGetSettings`, `rpcUpdateSetting`, `rpcMakeReportLink` (card R2); listed in `ops/contracts/rpc-ops.json` |
 | The report link | `ops/src/modules/report-link.ts` (card R2) |
 | Registry of keys | `ops/src/lib/config-keys.ts` (not changed by this screen) |
 | The till's address rule | `ops/src/till/address.ts` (`tillBaseUrl`) |
-| UI | `src/Index.html`: `loadSettingsTab`, `renderSettingsTab`, `openSettingSheet`, `lockoutWarnHTML_` (card R5); the `settings` entry of `MORE_ITEMS` (`opsOnly`) |
+| UI | `src/Index.html`: `loadSettingsTab`, `renderSettingsTab`, `openSettingSheet`, `lockoutWarnHTML_` (card R5), `settingsWarnHTML_` (card S5); the `settings` entry of `MORE_ITEMS` (`opsOnly`) |
 
 ## Tests
 
@@ -168,8 +189,13 @@ letting "default: No" stand for something the app does not do.
 | `ops/test/review-r2.test.ts` | card R2: **Make a new report link** for an admin only, for the request's own address; the list, a refused change and the audit rows never holding the secret; `reportLink` before and after; a key never typed |
 | `tests/suites/ui-review-r2.js` | card R2: the warning under *Public report*, the key set / not set, the button for an admin only, the confirm step, the two links shown once with Copy |
 | `tests/suites/ops-ui-build.js` | the entry is `opsOnly` and admin only, hidden in Apps Script and shown in the Operations app, a loader exists, the two calls are named only by the screen's own functions, the screen is escaped, and the built page keeps it; card R5: the lockout warning at 60 and 1439, none at 1440, 2880 or blank |
+| `ops/test/settings-s5.test.ts` | card S5, through the real router: the three unread keys absent from the answer and still stored; the labels (card-split, ePOS date, card difference, no key name in a sentence, the row's old wording not winning); the cash manager by name; each warning at its edge and none when the pair agrees; the minor limit below the OK limit refused both ways with nothing written |
+| `ops/test/settings-readers.test.ts` | card S5: every listed key has a reader in `ops/src` (a quoted use outside the registry and this module), two named exceptions read by `templateKey`, and the keys not shown really have none |
+| `tests/suites/ui-settings-s5.js` | card S5: each warning is an amber line in its own group, escaped; the cash manager by name; inside Apps Script the screen is the frozen copy (`_lib/settings-before-s5.txt`) for any answer; the not-sent toasts (see [notifications](notifications.md)) |
 
 ## History
+
+- **Dec 6, 2026 (card S5, review B6):** the screen no longer lists the three keys nothing reads; every label says what the code does (the card-split switches, the ePOS date, the card difference; the cash manager by name); warnings where settings disagree (above); the minor limit below the OK limit refused at save. A failed WhatsApp message is told in plain words at the close, the open and Reconcile today ([notifications](notifications.md)); a call given no input answers *Something is missing from that request.* ([app shell](app-shell-and-auth.md)).
 
 - **Dec 6, 2026 (card R5, the owner):** the default of `login_lockout_mins` is
   1440 (a day); the screen warns while the stored value is under 1440.

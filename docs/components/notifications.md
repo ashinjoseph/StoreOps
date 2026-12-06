@@ -33,7 +33,7 @@ $2526.29 — single total, not independently verified
 Result: ✅ Cash matched
 
 StoreOps · automated
-[ View 7-day report ]
+[ View sales dashboard ]
 ```
 
 ## What it does
@@ -44,12 +44,15 @@ StoreOps · automated
 | Day reconciled, cstore | `whatsapp_template_shift_close_cstore` | 11 |
 | Day reconciled, vape | `whatsapp_template_shift_close_vape` | 12 (adds credit and debit lines; drops lotto) |
 | Fallback for either till | `whatsapp_template_shift_close` | 13 |
-| Shopping list generated | `whatsapp_template_shopping_list` | date·by, item lines, summary |
+| Shopping list generated (Apps Script only: the list is not moved) | `whatsapp_template_shopping_list` | date·by, item lines, summary |
 
 Every message goes to each number in `whatsapp_target_number`, so one field can
-hold several recipients. The close message carries a **button** to the 7-day
-[public report](public-reports.md); it's a static URL button, so adding it
-didn't cost an extra template parameter.
+hold several recipients. The close templates carry a fixed **View sales dashboard**
+button (a static URL baked into the approved template, so it costs no
+parameter; it points at the sales [public report](public-reports.md), not the
+7-day one). The plain-text fallback ends with a *Sales dashboard* line instead,
+sent only while `public_report_url` is set (in the Operations app, only while it
+carries the current report secret).
 
 The exact template bodies to submit to Meta, with sample values, are in the
 [WhatsApp templates guide](../guides/whatsapp-templates.md).
@@ -96,8 +99,8 @@ Then, in order of likelihood:
 
 | Symptom | Where to look | Usual cause |
 |---|---|---|
-| Toast after a close: *WhatsApp NOT sent — …* | the toast; `audit_log` rows `reconcile.day` (`whatsapp=…`) | Meta's reason is in the text: an expired token (`Session has expired`), a template not approved, or a parameter count mismatch |
-| Toast after opening a till: *WhatsApp NOT sent — …* | `audit_log` rows `notify.shift_open_failed` | same as above |
+| Toast after a close: *WhatsApp NOT sent — …* (Apps Script) or *The close message could not be sent. The close itself is saved. Tell a manager.* (Operations app; an admin also gets the cause) | the toast; `audit_log` rows `reconcile.day` (`whatsapp=…`) | Meta's reason is in the audit row: an expired token (`Session has expired`), a template not approved, or a parameter count mismatch; an admin's toast names the first thing the setup check finds |
+| Toast after opening a till: *WhatsApp NOT sent — …* (Apps Script) or *The open message could not be sent. The shift is open. Tell a manager.* (Operations app) | `audit_log` rows `notify.shift_open_failed` | same as above |
 | No toast at all after the last close of the day | Is another till still open? | The close message waits until **every** till for the day is closed, then sends once |
 | The check says *Meta accepts the token: HTTP 401* | Meta Business Settings → System Users | A temporary or 60-day token expired. Generate a permanent System User token and paste it into `whatsapp_api_token`. |
 | Messages arrive for some numbers only | the per-number results in the toast or audit row | A recipient that hasn't messaged the business number, on a test number, or an invalid E.164 number |
@@ -108,8 +111,14 @@ Then, in order of likelihood:
   ([ADR-0007](../adr/0007-message-shape-follows-the-template.md)). A wrong
   parameter count gets an `http_400` from Meta, and before this rule the day
   reconciled with no sign that the message never arrived.
-- **A failed send says why.** The result carries Meta's error message, and
-  the UI shows "Reconciled · WhatsApp NOT sent — <reason>" instead of a ✓.
+- **A failed send says why, in words for the person (card S5).** The result carries
+  Meta's error message and the audit row keeps the whole technical line. In the
+  Operations app a cashier or manager is told *The close message could not be
+  sent. The close itself is saved. Tell a manager.* (no template, code or
+  number), and an admin the same, then the cause from the setup check
+  (*WhatsApp is switched on but its access token is not set.*, no phone number,
+  Meta not accepting the token, or Meta's own sentence when the setup is fine).
+  Apps Script shows the developer's line, "Reconciled · WhatsApp NOT sent — <reason>".
 - **Parameters are flattened.** Meta rejects template parameters that contain
   newlines, tabs or long runs of spaces, and shows `*bold*` literally. An empty
   parameter is sent as `—` so the call isn't rejected.
@@ -117,8 +126,9 @@ Then, in order of likelihood:
   or a reconcile.
 - **Every failed send leaves a trace.** The close message writes its outcome to
   `audit_log` (`reconcile.day`); a failed shift-open notice writes
-  `notify.shift_open_failed` and shows a warning toast. Only a notifier switched
-  off on purpose stays quiet.
+  `notify.shift_open_failed` and shows a warning toast. A notifier switched off
+  on purpose stays quiet at the open (and writes no row); at the close it is
+  reported like any other message that did not go (*disabled*).
 - **Clover doesn't gate messages.** `clover_enabled` decides whether cards are
   checked; `notifier_enabled` decides whether messages go out. Before Oct 2026,
   switching Clover off silently stopped every close message.
@@ -139,10 +149,16 @@ Then, in order of likelihood:
 | `rpc-guards` | the check is for managers and admins; a failed shift-open notice writes an audit row, a successful or deliberately disabled one doesn't |
 | `ui-recon` | the check button is on the panel; the result marks pass and fail, shows the fix only on a failure, escapes Meta's text |
 | `reconcile` | parameter count per template, shape follows the template, fallback key and shape |
-| `link` | the report button: right view appended, or no link at all |
+| `link` | the plain-text report link: right view appended, or no link at all |
+| `ops/test/send-failure-words.test.ts` | card S5, through the real router: for the token missing, the number missing, Meta refusing the send and Meta refusing the token, the words an employee, a manager and an admin are told (the page's own functions, lifted from the built page), nothing technical for the first two, the audit row's whole line unchanged |
+| `ui-settings-s5` | card S5: the close, the open and *Reconcile today* toasts for each role in the Operations app; the old line, with its two arguments and no setup check, inside Apps Script |
 | `template-guard` | the Apps Script templating contract the pages rely on |
 
 ## History
+
+- **Dec 6, 2026 (card S5, review functional 5):** a message that was not sent is
+  told in plain words in the Operations app (the close, the open, *Reconcile
+  today*); the server's answers and the audit rows are unchanged.
 
 - **Dec 2026 (card S1, review B1):** Operations app: the close message names each
   cashier of a till worked by two or more, inside the cash parameter (the count

@@ -49,7 +49,7 @@ const unescapeHtml = s => s.replace(/&quot;/g, '"').replace(/&#39;/g, '\'').repl
     t.ok(label + ': no var, no storage and no template tag in the section', !/\bvar\b/.test(own) && !/localStorage|sessionStorage/.test(own) && own.indexOf('<?') === -1);
     t.ok(label + ': the line is drawn above the groups, from the server\'s sentence', /html \+= backupLineHTML_\(data && data\.lastBackup, !!\(state\.me && state\.me\.role === 'admin'\)\);/.test(H.fnSource(js, 'renderSettingsTab')));
 
-    const lifted = [noteDecl[0], ...['esc', 'settingShown_', 'tillWarnHTML_', 'backupLineHTML_', 'runBackupNow_', 'renderSettingsTab'].map(n => (n === 'runBackupNow_' ? 'async ' : '') + H.fnSource(js, n))].join('\n');
+    const lifted = [noteDecl[0], ...['esc', 'settingShown_', 'settingsWarnHTML_', 'tillWarnHTML_', 'backupLineHTML_', 'runBackupNow_', 'renderSettingsTab'].map(n => (n === 'runBackupNow_' ? 'async ' : '') + H.fnSource(js, n))].join('\n');
 
     const world = role => {
       const w = { sent: [], toasts: [], reloads: [], rpcErrors: [], reply: { message: 'Copy made: 24 tables, 2268 rows, in the folder nightly/2026-11-27.' }, fail: null, html: '', btn: null, nextData: null };

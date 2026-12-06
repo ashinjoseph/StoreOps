@@ -1,0 +1,97 @@
+// The Settings screen as it was at a84dc85 (before card S5): frozen, so the suite can show Apps Script renders it unchanged.
+function settingShown_(read, text) {
+    if (text === null || text === undefined || text === '') return 'not set';
+    if (read === 'boolean') return String(text).toLowerCase() === 'true' ? 'Yes' : 'No';
+    return String(text);
+  }
+
+function renderSettingsTab(data) {
+    const view = $('view-settings');
+    const settings = (data && data.settings) || [];
+    const other = (data && data.other) || [];
+    const secrets = (data && data.secrets) || [];
+
+    let html = moreBack();
+    html += '<div style="font-size:13px;font-weight:700;margin-bottom:4px">Settings</div>' +
+      '<div style="font-size:11px;color:#6a6e79;margin-bottom:12px">Tap a setting to change it. A change is saved at once and recorded.</div>';
+    html += backupLineHTML_(data && data.lastBackup, !!(state.me && state.me.role === 'admin'));
+
+    const groups = [];
+    settings.forEach(s => {
+      let g = groups.find(x => x.name === s.group);
+      if (!g) { g = { name: s.group, items: [] }; groups.push(g); }
+      g.items.push(s);
+    });
+
+    const headingStyle = 'font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#6a6e79;margin:16px 0 6px';
+    const rowHTML = (key, desc, valueHTML) =>
+      '<div class="payroll-card" data-setting-key="' + esc(key) + '" style="cursor:pointer;margin-bottom:8px">' +
+        '<div class="payroll-card-head">' +
+          '<div style="flex:1;min-width:0">' +
+            '<div style="font-size:13px;font-weight:600;overflow-wrap:anywhere">' + esc(desc) + '</div>' +
+            '<div class="payroll-rate" style="font-family:monospace;overflow-wrap:anywhere">' + esc(key) + '</div>' +
+          '</div>' +
+          '<div style="font-size:13px;font-weight:700;text-align:right;max-width:45%;overflow-wrap:anywhere">' + valueHTML + '</div>' +
+        '</div>' +
+      '</div>';
+
+    groups.forEach(g => {
+      html += '<div style="' + headingStyle + '">' + esc(g.name) + '</div>';
+      if (g.name === 'Till') html += tillWarnHTML_(data && data.tillKeyExpiry);
+      if (g.name === 'Sign-in') html += lockoutWarnHTML_(g.items);
+      if (g.name === 'Public report') html += reportLinkHTML_(data && data.reportLink);
+      g.items.forEach(s => {
+        const valueHTML = s.isDefault
+          ? '<span style="color:#8a8e98;font-weight:500">default: ' + esc(settingShown_(s.read, s.blankReads !== undefined ? s.blankReads : s.default)) + '</span>'
+          : esc(settingShown_(s.read, s.value));
+        html += rowHTML(s.key, s.description, valueHTML);
+      });
+    });
+
+    if (other.length) {
+      html += '<div style="' + headingStyle + '">Other saved values</div>';
+      other.forEach(o => {
+        html += rowHTML(o.key, o.description || o.key,
+          o.value === null ? '<span style="color:#8a8e98;font-weight:500">not set</span>' : esc(o.value));
+      });
+    }
+
+    html += '<div style="' + headingStyle + '">Kept by Cloudflare</div>' +
+      '<div style="font-size:11px;color:#6a6e79;margin-bottom:8px">Keys and tokens are not stored here and cannot be changed here. ' +
+      'Change one in the Cloudflare dashboard (the Worker\'s secrets) or with <code>wrangler secret put NAME</code>.</div>';
+    secrets.forEach(s => {
+      html += '<div class="payroll-card" style="margin-bottom:8px"><div class="payroll-card-head">' +
+        '<div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600;font-family:monospace">' + esc(s.binding) + '</div>' +
+        '<div class="payroll-rate">Kept by Cloudflare · ' + (s.isSet ? 'set' : 'not set') + '</div></div>' +
+        '<div style="font-size:12px;font-weight:700;color:' + (s.isSet ? '#15803d' : '#b45309') + '">' + (s.isSet ? 'set' : 'not set') + '</div>' +
+        '</div></div>';
+    });
+
+    view.innerHTML = html;
+
+    view.querySelectorAll('[data-backup-now]').forEach(btn => {
+      btn.onclick = () => { haptic(); runBackupNow_(btn); };
+    });
+    view.querySelectorAll('[data-report-link-make]').forEach(btn => {
+      btn.onclick = () => { haptic(); confirmReportLink_(); };
+    });
+    view.querySelectorAll('[data-copy-link]').forEach(btn => {
+      btn.onclick = async () => {
+        const input = $(btn.dataset.copyLink);
+        try { await navigator.clipboard.writeText(input.value); }
+        catch (e) { input.select(); document.execCommand('copy'); }
+        btn.textContent = 'Copied';
+      };
+    });
+
+    view.querySelectorAll('[data-setting-key]').forEach(el => {
+      el.onclick = () => {
+        haptic();
+        const key = el.dataset.settingKey;
+        const s = settings.find(x => x.key === key);
+        if (s) { openSettingSheet(s); return; }
+        const o = other.find(x => x.key === key);
+        if (o) openSettingSheet({ key: o.key, value: o.value, default: '', blankReads: '', read: 'text', description: o.description || o.key, isDefault: o.value === null, group: 'Other saved values' });
+      };
+    });
+  }

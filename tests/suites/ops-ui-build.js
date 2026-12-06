@@ -152,7 +152,7 @@ const warmOf = js => js.split('\n').map(warmOfLine).filter(Boolean);
     const view = { innerHTML: '', querySelectorAll: () => [] };
     // renderSettingsTab also draws the nightly copy's line (card P4-06a: backupLineHTML_, its note variable and the signed-in person).
     const render = new Function('$', 'haptic', 'openSettingSheet', 'state',
-      'let backupNote_ = null;\n' + [H.fnSource(js, 'esc'), H.fnSource(js, 'moreBack'), H.fnSource(js, 'settingShown_'), H.fnSource(js, 'backupLineHTML_'), H.fnSource(js, 'renderSettingsTab')].join('\n') + '; return renderSettingsTab;')(() => view, () => {}, () => {}, { me: { role: 'admin' } });
+      'let backupNote_ = null;\n' + [H.fnSource(js, 'esc'), H.fnSource(js, 'moreBack'), H.fnSource(js, 'settingShown_'), H.fnSource(js, 'settingsWarnHTML_'), H.fnSource(js, 'backupLineHTML_'), H.fnSource(js, 'renderSettingsTab')].join('\n') + '; return renderSettingsTab;')(() => view, () => {}, () => {}, { me: { role: 'admin' } });
     render({
       settings: [
         { key: 'vape_default_opening_float', value: null, default: '100', blankReads: '100', read: 'number', description: 'Vape <img src=x onerror=1> float', isDefault: true, group: 'Tills and cash' },
@@ -218,7 +218,7 @@ const warmOf = js => js.split('\n').map(warmOfLine).filter(Boolean);
   for (const [label, js] of H.uiScripts()) {
     const view = { innerHTML: '', querySelectorAll: () => [] };
     const render = new Function('$', 'haptic', 'openSettingSheet', 'state',
-      'let backupNote_ = null;\n' + ['esc', 'moreBack', 'settingShown_', 'backupLineHTML_', 'lockoutWarnHTML_', 'renderSettingsTab'].map(n => H.fnSource(js, n)).join('\n') + '; return renderSettingsTab;')(() => view, () => {}, () => {}, { me: { role: 'admin' } });
+      'let backupNote_ = null;\n' + ['esc', 'moreBack', 'settingShown_', 'settingsWarnHTML_', 'backupLineHTML_', 'lockoutWarnHTML_', 'renderSettingsTab'].map(n => H.fnSource(js, n)).join('\n') + '; return renderSettingsTab;')(() => view, () => {}, () => {}, { me: { role: 'admin' } });
     const signIn = (value) => ({
       settings: [
         { key: 'session_hours', value: null, default: '24', blankReads: '24', read: 'number', description: 'Login session lifetime (hours)', isDefault: true, group: 'Sign-in' },

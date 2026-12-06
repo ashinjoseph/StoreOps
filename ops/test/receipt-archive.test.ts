@@ -383,7 +383,7 @@ describe("the setting receipt_archive_after_days on the Settings screen", () => 
     const list = await ok("rpcGetSettings", [T[ADMIN]]);
     const row = list.settings.find((s: any) => s.key === "receipt_archive_after_days");
     expect(row).toMatchObject({ default: "30", group: "Other", read: "number", value: null });
-    expect(row.description).toMatch(/must match the rule on the receipt storage/);
+    expect(row.description).toMatch(/same number of days as the storage/); // card S5: said in the owner's words
     expect(row.description).toMatch(/large number such as 3650/);
   });
 

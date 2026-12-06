@@ -37,7 +37,7 @@ open it.
 
 ```mermaid
 flowchart LR
-    phone(["📱 Staff phone"]) -- "google.script.run" --> rpc["WebApp.gs<br/>61 RPCs<br/>session → role check"]
+    phone(["📱 Staff phone"]) -- "google.script.run" --> rpc["WebApp.gs<br/>62 RPCs<br/>session → role check"]
     owner(["👥 Owner, no login"]) -- "?v=sales · ?v=recon" --> pages["Public pages<br/>data inlined"]
     rpc --> mods["Domain modules<br/>TillSessions · Reconcile · CashHandling<br/>Payments · Commissions · ProductMaster …"]
     pages --> mods
@@ -57,10 +57,10 @@ More: [architecture overview](docs/architecture/overview.md) ·
 
 | | |
 |---|---|
-| Server | 23 Apps Script modules, ~11k lines, 61 RPC endpoints |
+| Server | 23 Apps Script modules, ~11.5k lines, 62 RPC endpoints |
 | Client | one single-page app + two public pages |
-| Tests | 27 suites, 1,000+ assertions over the real source, in CI on every push |
-| Docs | 12 component pages, 42 ADRs, generated schema, code map and screenshots |
+| Tests | 55+ suites, 5,000+ assertions over the real source, in CI on every push (the Operations app has its own, under `ops/test`) |
+| Docs | 20 component pages, 42 ADRs, generated schema, code map and screenshots |
 
 ## Quick start
 

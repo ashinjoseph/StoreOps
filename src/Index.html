@@ -2918,7 +2918,7 @@
         call('rpcNotifyShiftOpen', state.token, company).then(r => {
           if (r && !r.sent && r.reason !== 'disabled') {
             const why = ((r.results || []).find(x => !x.sent) || {});
-            toast('Shift opened · WhatsApp NOT sent — ' + (why.detail || why.reason || r.reason || 'no reason reported'), 'warning');
+            notSentToast_('open', 'Shift opened · WhatsApp NOT sent — ' + (why.detail || why.reason || r.reason || 'no reason reported'), r);
           }
         }).catch(() => {});
       } catch (e) {
@@ -2927,6 +2927,50 @@
         $('openSubmit').textContent = 'Open shift';
       }
     };
+  }
+
+  // ── A message that was not sent, in words for the person (Operations app only; card S5, review B10) ──
+  // Hard rule 7: a send that fails is reported, never swallowed. The old words ("WhatsApp NOT sent — cstore →
+  // shift_close_cstore(11) FAILED not_configured") are a developer's line and stay in Apps Script and in the audit row.
+  // In the Operations app a cashier and a manager are told what happened to the thing they did and who to tell; an
+  // admin is told the same, then the cause in plain words from the server's own check of the setup (rpcCheckWhatsApp).
+  const SEND_FAILED_ = {
+    open: 'The open message could not be sent. The shift is open.',
+    close: 'The close message could not be sent. The close itself is saved.',
+    day: 'The close message could not be sent. The day is reconciled and saved.',
+  };
+  // The first thing in the setup check that would stop a message, as a sentence. '' when the check finds nothing.
+  function sendFailedCause_(d, detail) {
+    const bad = ((d && d.checks) || []).find(c => c && !c.ok && c.name !== 'templates');
+    if (bad) {
+      if (bad.name === 'enabled') return 'WhatsApp messages are switched off.';
+      if (bad.name === 'url') return 'WhatsApp is switched on but its address is not set, or is not a Meta address.';
+      if (bad.name === 'token') return 'WhatsApp is switched on but its access token is not set.';
+      if (bad.name === 'recipients') return 'WhatsApp is switched on but no phone number to send to is set.';
+      if (bad.name === 'meta') return 'Meta did not accept the access token or phone number: ' + String(bad.detail || '').replace(/^HTTP \d+ — /, '').replace(/^request failed: /, '') + '.';
+      return '';
+    }
+    return detail ? 'WhatsApp is set up, but Meta turned the message down: ' + detail : '';
+  }
+  // Meta's own sentence for the first recipient that failed, from either shape of answer (the open's, the day's).
+  function sendFailedDetail_(r) {
+    const rows = [].concat((r && r.results) || [], ((r && r.whatsapp && r.whatsapp.perGroup) || []).reduce((a, g) => a.concat((g && g.results) || []), []));
+    const bad = rows.find(x => x && !x.sent && x.detail);
+    return bad ? String(bad.detail) : '';
+  }
+  function sendFailedWords_(what, role, d, detail) {
+    const first = SEND_FAILED_[what] + ' Tell a manager.';
+    if (role !== 'admin') return first;
+    const cause = sendFailedCause_(d, detail);
+    return cause ? first + ' ' + cause : first;
+  }
+  // `oldText` is what Apps Script (and this page before the card) said, unchanged; `result` is the server's answer.
+  async function notSentToast_(what, oldText, result) {
+    if (!(typeof isOpsApp_ === 'function' && isOpsApp_())) { toast(oldText, 'warning'); return; }
+    const role = state.me && state.me.role;
+    let diagnosis = null;
+    if (role === 'admin') { try { diagnosis = await call('rpcCheckWhatsApp', state.token); } catch (e) { diagnosis = null; } }
+    toast(sendFailedWords_(what, role, diagnosis, sendFailedDetail_(result)), 'warning', {});
   }
 
   // ── Close shift modal ───────────────────────────────────
@@ -3408,8 +3452,8 @@
         call('rpcReconcileDay', state.token, false).then(r => {
           if (r && r.ready && !r.empty) {
             if (r.whatsapp && r.whatsapp.sent) toast('✓ Day reconciled — WhatsApp sent', 'success');
-            else toast('✓ Day reconciled · WhatsApp NOT sent — ' +
-                       (r.whatsappSummary || 'no reason reported'), 'warning');
+            else notSentToast_('close', '✓ Day reconciled · WhatsApp NOT sent — ' +
+                       (r.whatsappSummary || 'no reason reported'), r);
           }
         }).catch(() => {});
       } catch (e) {
@@ -6995,6 +7039,15 @@
     }
   }
 
+  // Settings that disagree with each other or lack what they need (card S5): one amber line each, in the group they
+  // belong to, the same form as the till key's and the lockout's. The server writes the sentences; the Operations app only.
+  function settingsWarnHTML_(warnings, group) {
+    if (!(typeof isOpsApp_ === 'function' && isOpsApp_())) return '';
+    return (warnings || []).filter(w => w && w.group === group && w.text).map(w =>
+      '<div data-setting-warning="1" role="alert" style="background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:8px;padding:8px 10px;font-size:12px;font-weight:600;margin:0 0 10px;overflow-wrap:anywhere">⚠️ ' + esc(w.text) + '</div>'
+    ).join('');
+  }
+
   // How a stored value reads on screen. A blank is never shown as 0 or as nothing.
   function settingShown_(read, text) {
     if (text === null || text === undefined || text === '') return 'not set';
@@ -7037,10 +7090,11 @@
       if (g.name === 'Till') html += tillWarnHTML_(data && data.tillKeyExpiry);
       if (g.name === 'Sign-in') html += lockoutWarnHTML_(g.items);
       if (g.name === 'Public report') html += reportLinkHTML_(data && data.reportLink);
+      html += settingsWarnHTML_(data && data.warnings, g.name);
       g.items.forEach(s => {
         const valueHTML = s.isDefault
           ? '<span style="color:#8a8e98;font-weight:500">default: ' + esc(settingShown_(s.read, s.blankReads !== undefined ? s.blankReads : s.default)) + '</span>'
-          : esc(settingShown_(s.read, s.value));
+          : esc(typeof isOpsApp_ === 'function' && isOpsApp_() && s.shown !== undefined && s.shown !== null ? s.shown : settingShown_(s.read, s.value));
         html += rowHTML(s.key, s.description, valueHTML);
       });
     });
@@ -11082,8 +11136,8 @@
         else if (res.whatsapp && res.whatsapp.sent) toast('✓ Reconciled — WhatsApp sent', 'success');
         // A send that fails says so. "✓ Reconciled" alone is indistinguishable
         // from a message that went out, which is how a broken send ran for days.
-        else toast('✓ Reconciled · WhatsApp NOT sent — ' +
-                   (res.whatsappSummary || 'no reason reported'), 'warning');
+        else notSentToast_('day', '✓ Reconciled · WhatsApp NOT sent — ' +
+                   (res.whatsappSummary || 'no reason reported'), res);
         loadReconPanel(true);
       } catch (e) { toast(e.message, 'error'); b.disabled = false; b.textContent = '↻ Reconcile today'; }
     };

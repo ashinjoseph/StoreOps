@@ -65,7 +65,7 @@ costs: [the hosted deploy guide](../guides/hosted-deploy.md).
 
 `.github/workflows/ci.yml` runs on every push and pull request:
 
-1. `npm test`: every suite in `tests/suites/`, each in its own process. 800+
+1. `npm test`: every suite in `tests/suites/`, each in its own process. 5,000+
    assertions over the real `src/` code, with no Google services involved.
 2. `npm run docs:check`: the docs guard. The generated schema reference must
    match the code, every component and ADR must be indexed, and every image a

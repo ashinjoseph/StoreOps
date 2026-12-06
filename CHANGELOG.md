@@ -2661,3 +2661,41 @@ migration, no new call, no change to `ops/contracts/rpc.json`. A dated section "
 confirm sheet, one reason rule" in
 [ADR-0040](docs/adr/0040-a-tap-is-answered-by-the-page-before-the-server.md#changed-dec-6-one-confirm-sheet-one-reason-rule).
 Written first and seen failing against the code at a84dc85, and against ten deliberate mutations.
+
+### Settings that say what they do, a message that was not sent in plain words, docs that are true (card S5; the review of Dec 5, items B6, B11 and the rest of B10)
+
+- **Settings.** The three keys nothing reads (`commission_run_day`,
+  `commission_run_hour`, `timezone`) are no longer listed (they stay stored, and
+  the old app keeps using them); `ops/test/settings-readers.test.ts` fails if a
+  listed key has no reader. Every label is written from the code that reads the
+  key: the card-split switches (yes = credit and debit apart), the ePOS date
+  (it decides the layout a correction offers: not "reporting only"), the card
+  difference (checked whether or not the till splits), the cash manager shown by
+  name. Warnings, never refusals, where settings disagree: card layout against
+  the ePOS date, minor below OK, messages on with no token, number, address or
+  template, Clover on without a merchant ID or token, the till link on without
+  address or key, a cash manager no longer active, the archive days against the
+  storage rule's 30. One refusal: the minor limit below the OK limit (and the OK
+  limit above the minor), in words.
+- **A message that was not sent**, in the Operations app: a cashier or manager is
+  told *The close message could not be sent. The close itself is saved. Tell a
+  manager.* (the open and Reconcile today have their own first sentence); an
+  admin the same, then the cause from the setup check. The server's answers and
+  the audit rows are unchanged; Apps Script keeps its line.
+- **No JavaScript error's words reach a person**: a message that carries one
+  (or says a value was `undefined`) goes out as *Something is missing from that
+  request.* for every call except the ten a parity case compares with the old
+  app's text (`KEPT_AS_OLD` in `ops/src/rpc/plain.ts`).
+- **Docs**: the close message links to the sales page, not `?v=recon`; the
+  lotto reserve fed does not include the top-up (ADR-0008 corrected, the
+  glossary, data model and Shifts and the close); a PIN is 4 to 8 digits in the
+  Operations app; the drawer per role; no screen edits clock times; the numbers
+  in the README, showcase and overview.
+
+No migration, no ADR. New: `ops/test/settings-s5.test.ts`,
+`ops/test/settings-readers.test.ts`, `ops/test/send-failure-words.test.ts`,
+`ops/test/handler-inputs.test.ts`, `tests/suites/ui-settings-s5.js`. Changed
+(each for the new words or the keys no longer listed): `ops/test/settings.test.ts`
+(four expectations), and the lifted function lists of `ops-ui-build`,
+`ui-backups`, `ui-review-r2` and `ui-till-link` (one more helper). Written first
+and seen failing against BASE.

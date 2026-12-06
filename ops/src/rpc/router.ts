@@ -29,6 +29,7 @@ import { withTransaction, type Tx } from "../db/tx";
 import { loadConfig, type Config } from "../lib/config";
 import type { Session } from "../auth/types";
 import type { RpcContract } from "./contract";
+import { plainMessage } from "./plain";
 import type { RpcContext, RpcHandlers } from "./types";
 
 export interface RpcRouterDeps {
@@ -253,7 +254,18 @@ export function createRpcRouter(deps: RpcRouterDeps): (request: Request) => Prom
       });
       return reply(200, body);
     } catch (err) {
-      if (isReadable(err)) return failure(200, deps.errorPrefixed?.has(name) ? `${name}: ${err.message}` : err.message);
+      if (isReadable(err)) {
+        // Card S5: a message that carries a JavaScript fault's words, or says a value was undefined, goes out as one plain sentence.
+        const said = plainMessage(name, err.message);
+        if (said !== err.message) {
+          try {
+            log({ rpc: name, id: newId(), errorClass: "Error", message: /Cannot|is not|Error/.test(err.message) ? err.message : "(a message about a value that was not given)" });
+          } catch {
+            // a failing logger must not change the answer
+          }
+        }
+        return failure(200, deps.errorPrefixed?.has(name) ? `${name}: ${said}` : said);
+      }
       return fault(name, err);
     } finally {
       await conn.close().catch(() => undefined);

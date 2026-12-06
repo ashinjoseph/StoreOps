@@ -40,3 +40,12 @@ reconciled, and **no message arrived for days**, while the UI showed
 - **Flatten everything into one `{{1}}` parameter:** Meta rejects newlines
   inside a parameter, so the whole message becomes one unreadable line.
 - **Retry on failure:** a parameter-count error never succeeds on retry.
+
+## Changed (Dec 6, card S5): the words of the report
+
+The rule is unchanged: a failed send is reported, never swallowed, and the audit
+row keeps the whole technical line. What changed is who is shown which words. In
+the Operations app a cashier or manager is told *The close message could not be
+sent. The close itself is saved. Tell a manager.* (no template name, parameter
+count or code), and an admin the same, then the cause in plain words from the
+setup check. Apps Script still shows the developer's line quoted above.

@@ -105,3 +105,16 @@ Things the docs say are missing, kept here so they're not forgotten:
   [deployment](../architecture/deployment.md#operational-limits)).
 - `commission_run_day` is in config but the trigger is always Monday; only the
   hour is read.
+
+## Numbers in the README and the showcase
+
+Counts that change with every card are written as floors, so they stay true
+until they are too low (card S5, review B11): *55+ suites* and *5,000+
+assertions* (the last line of `npm test`: `N assertions across M suites`), and
+the lines of `src/*.gs` (`cat src/*.gs | wc -l`, written to the nearest half
+thousand). The ones that are exact are counted by command and must be
+re-counted when they change: RPC endpoints (`grep -c "^function rpc"
+src/WebApp.gs`, which equals `count` in `ops/contracts/rpc.json`), modules
+(`ls src/*.gs | wc -l`), tabs (the rows of `docs/reference/schema.md`),
+component pages (`docs/components/*.md` without the index and the template) and
+ADRs (`ls docs/adr/0*.md`).

@@ -46,7 +46,7 @@ Apps Script loads every file into one global scope.
 | [`Suppliers`](#suppliers) | 65 | supplier reference (read-only in app) | `suppliers` | — | **none** |
 | [`TillSessions`](#tillsessions) | 793 | per-company cash reconciliation | `config`, `till_sessions` | Attendance, Notifier, Sales, Staff | cash-handling, link, lotto-payout, reconcile |
 | [`Util`](#util) | 190 | date/ID/money/parsing helpers (no sheet access) | — | — | cash-handling, commission-fixed, import-perf, link, lotto-payout, notifier, parity, perf, public-inline, public-report, reconcile, routing, rpc-guards, sales-cards, sales-insights, shopping-gate, ui-pay-sheet, wiring |
-| [`WebApp`](#webapp) | 1534 | HTTP entry point + RPC layer | `commission_rules` | Attendance, Auth, Bonuses, CashHandling, CommissionRules, Commissions, Notifier, OrderCatalog, Payments, ProductMaster, ProductTypes, PublicReport, Reconcile, Sales, ShoppingList, Staff, Suppliers, TillSessions | public-inline, routing, rpc-guards, template-guard, wiring |
+| [`WebApp`](#webapp) | 1534 | HTTP entry point + RPC layer | `commission_rules` | Attendance, Auth, Bonuses, CashHandling, CommissionRules, Commissions, Notifier, OrderCatalog, Payments, ProductMaster, ProductTypes, PublicReport, Reconcile, Sales, ShoppingList, Staff, Suppliers, TillSessions | public-inline, routing, rpc-guards, template-guard, ui-settings-s5, wiring |
 
 ## RPC endpoints
 
@@ -126,7 +126,7 @@ Roles: `admin`, `manager`, `payroll_admin`, `employee`.
 
 | File | Lines | Served by | Client functions |
 |---|---:|---|---:|
-| `src/Index.html` | 12391 | `doGet` (no `?v`) | 454 |
+| `src/Index.html` | 12445 | `doGet` (no `?v`) | 459 |
 | `src/Public.html` | 352 | `doGet` `?v=recon` | 10 |
 | `src/PublicSales.html` | 357 | `doGet` `?v=sales` | 9 |
 

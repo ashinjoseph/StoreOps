@@ -57,7 +57,7 @@ stateDiagram-v2
 2. `rpcCloseShift` → `TillSessions.close` computes:
 
    ```
-   reserve_fed   = (last count + last top-up) − this count     (cstore only)
+   reserve_fed   = last close's pot balance − this close's pot balance  (cstore only)
    expected_cash = float + cash_sales + misc_cash − cashback + reserve_fed
    variance      = counted − expected     → OK / minor / investigate
    ```
@@ -403,8 +403,10 @@ button enabled. Apps Script keeps its old `call`.
   a negative on vape.
 - **The reserve is derived from two counts, never typed as "fed"**
   ([ADR-0008](../adr/0008-lotto-reserve-is-derived-from-two-counts.md)). The
-  last top-up counts as part of the starting balance, or a topped-up pot is
-  understated by exactly the top-up.
+  balance a close stores is the pot's **closing** balance (the count plus that
+  close's top-up, sent as one figure), so the next close measures against it
+  as it is: adding the top-up again counted it twice (#13). Top-up is not part
+  of "fed".
 - **Hours are wall-clock**, from the first open to the last close. Running two
   tills doesn't double the hours. In the Operations app a stretch over 30
   minutes with no till open is taken off (a split shift).

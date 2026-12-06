@@ -26,9 +26,10 @@ database and on the Reconcile screen. With two or more cashiers on a till the
 row says *cash is the net of 2 cashiers: -$12.40, +$15.00* (figures only, no
 names), and a minor variance reads **minor**. Apps Script's page is unchanged.
 
-The close message's **View report** button links to `?v=recon`
-([notifications](notifications.md)). Both pages are plain, fast, and built for a
-phone.
+The close message links to the **sales** page (`?v=sales`), not to the 7-day
+report, which has its own link ([notifications](notifications.md),
+[whatsapp-templates](../guides/whatsapp-templates.md)). Both pages are plain,
+fast, and built for a phone.
 
 ## How it works
 

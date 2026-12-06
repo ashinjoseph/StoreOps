@@ -77,7 +77,7 @@ everyone; the **More** drawer and the RPCs behind it are filtered by role.
 | Shopping list, products (create and edit), suppliers | ✓ | ✓ | ✓ | ✓ |
 | Schedule shifts, cancel them, adjust hours | | ✓ | | ✓ |
 | Deactivate or reactivate a product; clear or generate the list | | ✓ | ✓¹ | ✓ |
-| Sales dashboard, reconcile, view commission runs and rules | | ✓ | ✓ | ✓ |
+| Sales dashboard, reconcile, view commission runs and rules | | ✓² | ✓ | ✓ |
 | Run the commission engine; approve or cancel proposed bonuses | | | ✓ | ✓ |
 | Pay shifts and bonuses, undo a payment; create and edit rules | | | ✓ | ✓ |
 | Edit actual clock times, add an ad-hoc bonus, staff list, import from staging | | | | ✓ |
@@ -86,6 +86,11 @@ everyone; the **More** drawer and the RPCs behind it are filtered by role.
 
 ¹ Clearing and generating the shopping list only; product activation is
 manager and admin.
+
+² In the Operations app a manager is refused the commission runs, the rules and
+the paused line (card R5, below); the Sales dashboard and Reconcile stay. A
+manager also has the Staff screen there (add an employee, let a person sign in,
+see no pay), and corrects shifts and tills (cards R4 and R5).
 
 The table is read from the `Auth.require` call at the top of each `rpc*` in
 `WebApp.gs`, which is what actually enforces it. The drawer just hides what

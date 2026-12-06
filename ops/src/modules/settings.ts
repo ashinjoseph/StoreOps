@@ -18,6 +18,11 @@
 //     typed or returned; `reportLink` says only whether it is set and whether messages carry the link.
 //     public_report_url is listed, and audited, with its `k` hidden (•••); a value with a `k` cannot be typed.
 //
+//   - Card S5 (review B6, B11): a key nothing in this app reads is not listed (NOT_SHOWN; it stays in the table
+//     and in the old app). Every label says what the code that reads the key does. Pairs of settings that
+//     must agree are checked as WARNINGS on the screen (`warnings`), never as a refusal, except one: the
+//     "minor" limit below the "OK" limit is refused at save, since a variance's status would be nonsense.
+//
 // A blank value (empty, null, missing, only spaces) is stored as NULL: "use the default". Never ''. The
 // database role cannot delete a config row, and none is ever deleted: blank is how a setting goes back
 // to its default.
@@ -32,10 +37,14 @@
 import type { Db } from "../db/client";
 import type { Tx } from "../db/tx";
 import * as audit from "../lib/audit";
-import { CONFIG_KEYS, SECRET_KEYS, configKeySpec } from "../lib/config-keys";
+import { CONFIG_KEYS, SECRET_KEYS, configKeySpec, type ConfigKey } from "../lib/config-keys";
+import { formatDate } from "../lib/dates";
+import * as archive from "../receipts/archive";
+import { archiveAfterDays } from "../receipts/archive";
 import { Config, maybeSecret } from "../lib/config";
 import { isCloverUrl } from "./clover";
 import { isMetaUrl } from "./notifier";
+import { cardSplitFor } from "./sales";
 import { tillBaseUrl } from "../till/address";
 import { keyExpiryWarning, type KeyExpiry } from "./till-link";
 import * as reportLink from "./report-link";
@@ -50,72 +59,77 @@ const LAYOUT: ReadonlyArray<readonly [Group, readonly string[]]> = [
   ["WhatsApp", ["notifier_enabled", "whatsapp_target_number", "whatsapp_api_url", "whatsapp_template_name", "whatsapp_template_lang", "whatsapp_template_shift_open", "whatsapp_template_shift_close", "whatsapp_template_shift_close_cstore", "whatsapp_template_shift_close_vape"]],
   ["Clover", ["clover_enabled", "clover_base_url", "clover_cstore_merchant_id", "clover_vape_merchant_id"]],
   ["Till", ["till_enabled", "till_api_url", "till_key_expires_on"]],
-  ["Commissions", ["commission_run_day", "commission_run_hour", "commission_run_paused"]],
+  ["Commissions", ["commission_run_paused"]],
   ["Public report", ["public_report_url"]],
-  ["Other", ["cstore_business_name", "vape_business_name", "timezone", "receipt_max_mb", "receipt_archive_after_days", "hst_rate_percent", "price_rise_flag_percent"]],
+  ["Other", ["cstore_business_name", "vape_business_name", "receipt_max_mb", "receipt_archive_after_days", "hst_rate_percent", "price_rise_flag_percent"]],
   ["Assistants", ["assistants_enabled", "assistant_calls_per_minute", "assistant_proposals_per_day", "assistant_show_max_mb"]],
 ];
 
-/** What the Sheet's config tab said for each key (src/Setup.gs), used when the table row has no description. */
+/**
+ * Keys the Settings screen does not list because nothing in this app reads them (card S5, review B6; checked by
+ * test/settings-readers.test.ts, which searches every reader, the crons included). They stay in the table and
+ * in the old app; a value here changes nothing. The reason is for a person reading the code.
+ */
+export const NOT_SHOWN: Readonly<Record<string, string>> = {
+  commission_run_day: "the Monday run's day is fixed in the cron schedule (wrangler.toml, src/cron.ts), not read from the table",
+  commission_run_hour: "the run's hour is the constant RUN_HOUR in src/cron.ts, not read from the table",
+  timezone: "every date is worked out in America/Toronto by src/lib/dates.ts; no code reads this key",
+};
+
+/**
+ * What the screen says about each key (card S5, review B6 and B11): written from the code that reads it, in the owner's
+ * words (short, no key names in the sentence). It is the text shown whatever the table row holds: a row imported from the
+ * Sheet carries the developer's old wording. The same text is stored in a row made by the first edit of a key.
+ */
 const DESCRIPTIONS: Readonly<Record<string, string>> = {
-  cstore_default_opening_float: "Cstore opening float (dollars)",
-  vape_default_opening_float: "Vape opening float (dollars)",
-  lotto_reserve_default: "Expected lotto reserve balance at cstore close (dollars)",
-  variance_ok_threshold: "Variance under this = OK (green)",
-  variance_minor_threshold: "Variance under this = Minor (yellow); over = investigate (red)",
-  cstore_business_name: "Display name for cstore",
-  vape_business_name: "Display name for vape",
-  session_hours: "Login session lifetime (hours)",
-  login_max_fails: "Failed login attempts before lockout",
-  login_lockout_mins: "Minutes locked out after too many fails",
-  commission_run_day: "Day of week for commission trigger (0=Sun..6=Sat)",
-  commission_run_hour: "Hour of day for commission trigger (0-23)",
-  commission_run_paused: "On: the Monday morning run does nothing except write one audit row (commissions.run_skipped); no bonuses are proposed. \"Run engine\" on the Commissions screen still works. Off: the run happens by itself every Monday at 09:00 Toronto time",
-  notifier_enabled: "Toggle for WhatsApp / event notifications",
-  whatsapp_target_number: "Recipient phone(s), E.164 e.g. 14165551234. Comma-separate for several: 14165551234,14169998888",
-  whatsapp_api_url: "WhatsApp Cloud API endpoint: https://graph.facebook.com/v21.0/<PHONE_NUMBER_ID>/messages",
-  whatsapp_template_name: "Generic fallback template (body as {{1}}, flattened). Blank = plain text",
-  whatsapp_template_lang: "Template language code (applies to all whatsapp_template_* names)",
-  whatsapp_template_shift_open: "Approved template for shift-open notice: {{1}} name, {{2}} company, {{3}} time",
-  whatsapp_template_shift_close: "Approved template for shift close/reconcile, 13 parameters (see docs/guides/whatsapp-templates.md)",
-  clover_enabled: "Toggle Clover card reconciliation at end of day",
-  clover_base_url: "Clover REST API base (sandbox: https://sandbox.dev.clover.com)",
-  clover_cstore_merchant_id: "Clover merchant ID for cstore",
-  clover_vape_merchant_id: "Clover merchant ID for vape (same as cstore = one shared account)",
-  card_variance_threshold: "Card mismatch under this = OK (dollars). Only tills with card_split AND Clover are checked",
-  cstore_card_split: "cstore till reports ONE card total (ePOS) — no credit/debit split",
-  vape_card_split: "vape till reports credit and debit separately",
-  cstore_epos_from: "Date cstore moved to ePOS (yyyy-MM-dd). Marks where the credit/debit split stops — reporting only",
-  whatsapp_template_shift_close_cstore: "Close template for cstore. Blank = fall back to whatsapp_template_shift_close",
-  whatsapp_template_shift_close_vape: "Close template for vape. Blank = fall back to whatsapp_template_shift_close",
-  cash_manager_staff_id: "Staff who holds the business cash; shift takings are handed over to them. Blank = cash handling not configured",
-  cash_handover_stale_days: "Flag cash still out with a cashier after this many days",
-  public_report_url: "Deployed web app /exec URL. The reconcile message links to <url>?v=recon (7-day read-only report, no login). Blank = no link sent",
-  timezone: "Default timezone (script setting overrides)",
-  till_enabled: "Switch for the link to the till (reads its stores, staff, shifts and daily sales). Off until the key and address are set",
-  till_api_url: "The till's Operations API address, e.g. https://office.scarbromart.ca/ops/v1 (staging: https://staging--scarbromart-office.netlify.app/ops/v1). Blank = the link is off",
-  till_key_expires_on: "The day the till key in use expires (yyyy-MM-dd): type it in when the key is installed. Blank = not recorded",
-  assistants_enabled: "Open the door for AI assistants (/mcp). Off: the address answers nothing to anyone, key or no key",
-  assistant_calls_per_minute: "Tool calls one assistant key may make in a minute",
-  assistant_proposals_per_day: "Proposals one assistant key may make in a Toronto day",
-  assistant_show_max_mb: "Largest receipt original an assistant is shown in one answer, in MB (1 to 25). A larger one is not shown, never shrunk",
-  receipt_max_mb: "Largest receipt original (photo or PDF) the Receipts screen accepts, in MB (1 to 25)",
-  receipt_archive_after_days: "Days after which a receipt file counts as archived, and the Receipts screen no longer opens it unasked (1 to 3650). It must match the rule on the receipt storage that moves files to the archive: change them together. To switch the behaviour off, set a large number such as 3650",
-  hst_rate_percent: "HST rate (percent) a receipt draft's tax is checked against: 0 to 30, up to three decimals. Ontario is 13",
-  price_rise_flag_percent: "A cost more than this percent above the one before it, from the same supplier, is flagged on the Costs screen: 0.1 to 500, up to two decimals. A change applies to receipts confirmed after it; flags already raised stay as they are",
+  cstore_default_opening_float: "Cash the cstore till should hold when a shift opens, and what is left in it at close (dollars).",
+  vape_default_opening_float: "Cash the vape till should hold when a shift opens, and what is left in it at close (dollars).",
+  lotto_reserve_default: "Lotto reserve the cstore should hold at close (dollars). A smaller count is shown as short.",
+  variance_ok_threshold: "A till's cash can be off by this much or less (dollars) and still count as OK.",
+  variance_minor_threshold: "Off by more than the OK amount, up to this (dollars), counts as minor. More than this needs looking into. Never below the OK amount.",
+  cstore_business_name: "The cstore's name as the Receipts and Businesses screens show it.",
+  vape_business_name: "The vape shop's name as the Receipts and Businesses screens show it.",
+  session_hours: "How long a sign-in lasts before the person must sign in again (hours).",
+  login_max_fails: "How many wrong PINs a phone that has not signed in before may try before it is locked out. A phone that has signed in before is never locked out.",
+  login_lockout_mins: "How long a new phone stays locked out after too many wrong PINs (minutes). A day (1440) is recommended.",
+  commission_run_paused: "Yes: Monday's commission run does nothing and proposes no bonuses; Run engine on the Commissions screen still works. No: the run happens by itself on Monday morning.",
+  notifier_enabled: "Send the WhatsApp messages (shift open and close). No: nothing is sent.",
+  whatsapp_target_number: "Who gets the messages: phone numbers with the country code, no +, such as 14165551234. Separate several with commas.",
+  whatsapp_api_url: "Where the messages are sent, from Meta's WhatsApp setup. It must be an address on graph.facebook.com.",
+  whatsapp_template_name: "The approved template for a message that has none of its own. Blank: it goes as plain text, which WhatsApp delivers only to someone who wrote to the number in the last 24 hours.",
+  whatsapp_template_lang: "Language code of the message templates, such as en.",
+  whatsapp_template_shift_open: "The approved template for the shift-opened message. It takes three values: name, till and time.",
+  whatsapp_template_shift_close: "The approved template for the close message when the till has none of its own. It takes thirteen values.",
+  clover_enabled: "Check the day's card sales against Clover when the day is reconciled. No: cards are not checked.",
+  clover_base_url: "Clover's address. Leave it as it is for the live Clover; the sandbox is https://sandbox.dev.clover.com.",
+  clover_cstore_merchant_id: "The cstore's Clover merchant ID.",
+  clover_vape_merchant_id: "The vape shop's Clover merchant ID. The same as the cstore's when they share one Clover account.",
+  card_variance_threshold: "How far a day's card total may be from what Clover shows (dollars) before the day is flagged. Only checked while Clover is on.",
+  cstore_card_split: "Yes: the cstore till reports credit and debit separately. No: it reports one card total. Blank counts as yes.",
+  vape_card_split: "Yes: the vape till reports credit and debit separately. No: it reports one card total. Blank counts as yes.",
+  cstore_epos_from: "The day the cstore moved to the new card machine, which reports one card total (yyyy-mm-dd). From that day a correction offers one card total; before it, credit and debit. The close sheet follows the card layout above, so keep the two in step.",
+  whatsapp_template_shift_close_cstore: "The approved template for the cstore's close message. It takes eleven values. Blank: the shared close message is used.",
+  whatsapp_template_shift_close_vape: "The approved template for the vape shop's close message. It takes twelve values. Blank: the shared close message is used.",
+  cash_manager_staff_id: "The person who holds the business cash; shifts' takings are handed to them. Nobody: cash handling is off.",
+  cash_handover_stale_days: "Flag cash that has stayed with a cashier for this many days or more.",
+  public_report_url: "The address of the report page the close message links to. Made by Make a new report link, with its key hidden here. Blank: no link is sent.",
+  commission_run_day: "Not used by this app: the Monday run's day is fixed.",
+  commission_run_hour: "Not used by this app: the run's hour is fixed.",
+  timezone: "Not used by this app: every date is worked out in Toronto.",
+  till_enabled: "Read the day's sales, people and shifts from the till's own system. No: the link is off. It stays off until the address and the key are set.",
+  till_api_url: "The till's address, such as https://office.scarbromart.ca/ops/v1 (staging: https://staging--scarbromart-office.netlify.app/ops/v1). Blank: the link is off.",
+  till_key_expires_on: "The day the till key in use expires (yyyy-mm-dd). Type it in when a key is installed. Blank: not recorded.",
+  assistants_enabled: "Let AI assistants connect with their keys. No: nothing answers an assistant, key or no key.",
+  assistant_calls_per_minute: "How many requests one assistant key may make in a minute.",
+  assistant_proposals_per_day: "How many proposals one assistant key may make in a day.",
+  assistant_show_max_mb: "The largest receipt file an assistant is shown at once (MB, 1 to 25). A larger one is not shown.",
+  receipt_max_mb: "The largest receipt photo or PDF the Receipts screen accepts (MB, 1 to 25).",
+  receipt_archive_after_days: "After this many days a receipt file counts as archived, and the Receipts screen does not open it unasked (1 to 3650). It must be the same number of days as the storage's own archive rule: change both together. To switch it off, use a large number such as 3650.",
+  hst_rate_percent: "The HST rate (percent) a receipt's tax is checked against: 0 to 30, up to three decimals. Ontario is 13.",
+  price_rise_flag_percent: "A cost more than this many percent above the supplier's previous one is flagged on the Costs screen (0.1 to 500). It applies to receipts confirmed after the change.",
 };
 
-/** A sentence added to the description the screen shows, whatever the table row says. */
-const NOTES: Readonly<Record<string, string>> = {
-  commission_run_day: "The weekly run's time is fixed in the app's configuration (card P3-10b), so this does not move it.",
-  commission_run_hour: "The weekly run's time is fixed in the app's configuration (card P3-10b), so this does not move it.",
-  cstore_card_split: "Left blank, this is read as yes (as the old app did), whatever the default shown.",
-  vape_card_split: "Left blank, this is read as yes.",
-  public_report_url:
-    "In this app it is set by Make a new report link, with the link's key hidden here; the messages carry it only while it holds this app's current key.",
-};
-
-/** What a blank is actually read as, where that differs from the registry default (see NOTES). */
+/** What a blank is actually read as, where that differs from the registry default. */
 const BLANK_READS: Readonly<Record<string, string>> = { cstore_card_split: "true", vape_card_split: "true" };
 
 // ── Number rules ───────────────────────────────────────────
@@ -268,6 +282,8 @@ export interface SettingRow {
   description: string;
   isDefault: boolean;
   group: Group;
+  /** Card S5: how the value reads on screen when it is not the stored text (the cash manager: the person's name, the stored value stays their id). */
+  shown?: string;
 }
 export interface OtherRow {
   key: string;
@@ -287,6 +303,13 @@ export interface SettingsList {
   tillKeyExpiry?: KeyExpiry;
   /** Card R2: whether the report pages' secret is set and the messages carry the link, never the secret. */
   reportLink: reportLink.LinkStatus;
+  /** Card S5: settings that disagree with each other or with what they need, in words; the screen shows each in its group. */
+  warnings: SettingWarning[];
+}
+/** One line of warning: the group it shows in and the sentence (no key names). */
+export interface SettingWarning {
+  group: Group;
+  text: string;
 }
 
 interface Row {
@@ -300,38 +323,128 @@ const present = (v: string | null | undefined): string | null => (v === null || 
 /** What a listed value shows: public_report_url with its secret hidden (card R2); every other value as stored. */
 const shownValue = (key: string, v: string | null): string | null => (key === reportLink.URL_KEY ? reportLink.masked(v) : v);
 
+/** A registry key says what this app does with it (DESCRIPTIONS), whatever the row holds; any other row keeps its own text. */
 function describe(key: string, rowDescription: string | null | undefined): string {
-  const base = (rowDescription ?? "").trim() || DESCRIPTIONS[key] || key;
-  const note = NOTES[key];
-  return note !== undefined && !base.includes(note) ? `${base} ${note}` : base;
+  return DESCRIPTIONS[key] ?? ((rowDescription ?? "").trim() || key);
+}
+
+const usd = (n: number): string => "$" + n.toFixed(2);
+
+/**
+ * Settings that disagree with each other or with what they need (card S5, review B6), in words, none of them a
+ * refusal. Pure: the config, the Worker's bindings, the clock (the card-layout check needs the day) and whether
+ * the cash manager is an active person. A warning shows in the group of its first setting.
+ */
+export function warningsFor(config: Config, env: Readonly<Record<string, unknown>>, now: Date | undefined, cashManager: { name: string; active: boolean } | "missing" | null): SettingWarning[] {
+  const out: SettingWarning[] = [];
+
+  // cstore: the close sheet follows cstore_card_split; a correction of a day follows cstore_epos_from first.
+  const from = config.value("cstore_epos_from", "").trim();
+  if (now !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(from)) {
+    const split = cardSplitFor(config, "cstore");
+    const today = formatDate(now);
+    const singleToday = today >= from;
+    if (singleToday && split) {
+      out.push({ group: "Tills and cash", text: `The cstore is set to report one card total from ${from}, but its close sheet still asks for credit and debit. Set the cstore card layout to one card total, so the two agree.` });
+    } else if (!singleToday && !split) {
+      out.push({ group: "Tills and cash", text: `The cstore's close sheet asks for one card total, but the day it moves to one card total is ${from}, still ahead: corrections of earlier days will offer credit and debit. Set the cstore card layout to credit and debit until then, or clear the date.` });
+    }
+  }
+
+  // The close's verdict: OK up to the first limit, minor up to the second, otherwise look into it.
+  const ok = config.number("variance_ok_threshold", 1);
+  const minor = config.number("variance_minor_threshold", 30);
+  if (minor < ok) {
+    out.push({ group: "Tills and cash", text: `The most that counts as a minor variance (${usd(minor)}) is below the most that counts as OK (${usd(ok)}), so no day can be minor. Raise the minor limit.` });
+  }
+
+  const cm = config.value("cash_manager_staff_id", "").trim();
+  if (cm !== "" && (cashManager === "missing" || (cashManager !== null && !cashManager.active))) {
+    out.push({ group: "Tills and cash", text: cashManager === "missing" ? "The person set to hold the cash is not on the staff list, so a cash handover has nobody to go to. Choose someone." : `${cashManager.name} is set to hold the cash but is no longer active, so a cash handover has nobody to go to. Choose someone.` });
+  }
+
+  // Messages on, but a send would answer "not configured" (notifier.ts dispatch) or go as plain text.
+  if (config.boolean("notifier_enabled", "false")) {
+    const missing: string[] = [];
+    if (maybeSecret(env, "whatsapp_api_token") === null) missing.push("the access token is not set");
+    if (config.list("whatsapp_target_number").length === 0) missing.push("no phone number to send to is set");
+    const url = config.value("whatsapp_api_url", "").trim();
+    if (url === "") missing.push("the WhatsApp address is not set");
+    else if (!isMetaUrl(url)) missing.push("the WhatsApp address is not one on graph.facebook.com");
+    if (missing.length > 0) out.push({ group: "WhatsApp", text: `Messages are on but cannot be sent: ${missing.join("; ")}.` });
+    const hasTemplate = ["whatsapp_template_name", "whatsapp_template_shift_open", "whatsapp_template_shift_close", "whatsapp_template_shift_close_cstore", "whatsapp_template_shift_close_vape"].some((k) => config.value(k as ConfigKey, "").trim() !== "");
+    if (!hasTemplate) out.push({ group: "WhatsApp", text: "Messages are on but no message template is set: plain text reaches only someone who wrote to the number in the last 24 hours." });
+  }
+
+  // Clover on, but a till's merchant or token is missing (clover.merchantFor).
+  if (config.boolean("clover_enabled", "false")) {
+    const gaps: string[] = [];
+    for (const company of ["cstore", "vape"] as const) {
+      if (config.value(`clover_${company}_merchant_id`, "").trim() === "") gaps.push(`the ${company} has no merchant ID`);
+      if (maybeSecret(env, `clover_${company}_token`) === null) gaps.push(`the ${company}'s access token is not set`);
+    }
+    if (gaps.length > 0) out.push({ group: "Clover", text: `Clover is on but cards cannot be checked: ${gaps.join("; ")}.` });
+  }
+
+  // The till link on, but missing its address or key (the rule the till link itself applies).
+  if (config.boolean("till_enabled")) {
+    const gaps: string[] = [];
+    if (tillBaseUrl(config.value("till_api_url")) === null) gaps.push("its address is not set, or is not one of the till's own");
+    if (maybeSecret(env, "till_api_key") === null) gaps.push("its key is not set");
+    if (gaps.length > 0) out.push({ group: "Till", text: `The till link is on but cannot be used: ${gaps.join("; ")}.` });
+  }
+
+  // The app counts days; the storage's rule (set up with 30) does the moving. They cannot be compared from here.
+  const stored = config.value("receipt_archive_after_days", "").trim();
+  if (stored !== "") {
+    const days = archiveAfterDays(config);
+    if (days > archive.DEFAULT_DAYS) {
+      out.push({ group: "Other", text: `Receipt files count as archived after ${days} days. If the storage's own rule still moves them after ${archive.DEFAULT_DAYS}, the Receipts screen will open archived files unasked and each opening costs a small fee. Make the two the same.` });
+    } else if (days < archive.DEFAULT_DAYS) {
+      out.push({ group: "Other", text: `Receipt files count as archived after ${days} days. If the storage's own rule still moves them after ${archive.DEFAULT_DAYS}, the Receipts screen will hold back previews it could have shown. Make the two the same.` });
+    }
+  }
+  return out;
 }
 
 export async function list(db: Db, env: Readonly<Record<string, unknown>>, now?: Date): Promise<SettingsList> {
   const rows = await db.query<Row>("select key, value, description from ops.config order by key");
   const byKey = new Map(rows.map((r) => [r.key, r]));
+  const config = Config.fromRows(rows);
   const settings: SettingRow[] = [];
+  const add = (key: string, spec: NonNullable<ReturnType<typeof configKeySpec>>, group: Group): void => {
+    const row = byKey.get(key);
+    const value = shownValue(key, present(row?.value));
+    settings.push({ key, value, default: spec.default, blankReads: BLANK_READS[key] ?? spec.default, read: spec.read, description: describe(key, row?.description), isDefault: value === null, group });
+  };
   for (const [group, keys] of LAYOUT) {
     for (const key of keys) {
       const spec = configKeySpec(key);
       if (!spec || spec.kind !== "setting") continue;
-      const row = byKey.get(key);
-      const value = shownValue(key, present(row?.value));
-      settings.push({ key, value, default: spec.default, blankReads: BLANK_READS[key] ?? spec.default, read: spec.read, description: describe(key, row?.description), isDefault: value === null, group });
+      add(key, spec, group);
     }
   }
-  // A registry setting the layout forgot would vanish from the screen: show it under Other instead.
+  // A registry setting the layout forgot would vanish from the screen: show it under Other instead (but not one NOT_SHOWN).
   for (const [key, spec] of Object.entries(CONFIG_KEYS)) {
-    if (spec.kind !== "setting" || settings.some((s) => s.key === key)) continue;
-    const row = byKey.get(key);
-    const value = shownValue(key, present(row?.value));
-    settings.push({ key, value, default: spec.default, blankReads: BLANK_READS[key] ?? spec.default, read: spec.read, description: describe(key, row?.description), isDefault: value === null, group: "Other" });
+    if (spec.kind !== "setting" || settings.some((s) => s.key === key) || Object.prototype.hasOwnProperty.call(NOT_SHOWN, key)) continue;
+    add(key, spec, "Other");
+  }
+  // The cash manager is shown by name, not by staff id; the stored value stays the id.
+  const cmId = present(byKey.get("cash_manager_staff_id")?.value)?.trim() ?? "";
+  let cashManager: { name: string; active: boolean } | "missing" | null = null;
+  if (cmId !== "") {
+    const person = await db.maybeOne<{ name: string; active: boolean }>("select name, active from ops.staff where staff_id = $1", [cmId]);
+    cashManager = person ?? "missing";
+    const row = settings.find((s) => s.key === "cash_manager_staff_id");
+    if (row) row.shown = person ? (person.active ? person.name : `${person.name} (no longer active)`) : "not on the staff list";
   }
   const other: OtherRow[] = rows
     .filter((r) => configKeySpec(r.key) === undefined && !looksLikeCredential(r.key))
     .map((r) => ({ key: r.key, value: present(r.value), description: (r.description ?? "").trim() }));
   const secrets: SecretRow[] = SECRET_KEYS.map((key) => ({ key, binding: key.toUpperCase(), isSet: maybeSecret(env, key) !== null }));
-  const link = reportLink.status(Config.fromRows(rows));
-  return now === undefined ? { settings, other, secrets, reportLink: link } : { settings, other, secrets, tillKeyExpiry: keyExpiryWarning(Config.fromRows(rows), now), reportLink: link };
+  const link = reportLink.status(config);
+  const warnings = warningsFor(config, env, now, cashManager);
+  return now === undefined ? { settings, other, secrets, reportLink: link, warnings } : { settings, other, secrets, tillKeyExpiry: keyExpiryWarning(config, now), reportLink: link, warnings };
 }
 
 // ── Writing ────────────────────────────────────────────────
@@ -357,10 +470,33 @@ function maskedList(value: string | null): { value: string | null; count: number
   return { value: numbers.length === 0 ? null : numbers.map(mask).join(","), count: numbers.length };
 }
 
+/**
+ * The one pair refused at save (card S5): the "minor" limit below the "OK" limit. The close reads a variance as OK up
+ * to the first, minor up to the second, so with minor below ok the minor band is backwards and statuses mean nothing.
+ * `next` is the new text (null: back to the default); the other limit is what is stored, or its default, as the close
+ * reads it (`Number(x) || default`). Equal limits are allowed: there is then no minor band, which is a choice.
+ */
+async function checkVariancePair(db: Tx, key: "variance_ok_threshold" | "variance_minor_threshold", next: string | null): Promise<string | null> {
+  const isOk = key === "variance_ok_threshold";
+  const defaults = { ok: 1, minor: 30 };
+  const stored = await db.maybeOne<{ value: string | null }>("select value from ops.config where key = $1", [isOk ? "variance_minor_threshold" : "variance_ok_threshold"]);
+  const otherDefault = isOk ? defaults.minor : defaults.ok;
+  const other = Number(present(stored?.value)) || otherDefault;
+  const mine = Number(next) || (isOk ? defaults.ok : defaults.minor);
+  if (isOk && mine > other) {
+    throw new Error(`The most that counts as OK cannot be more than the most that counts as minor (${usd(other)} now): raise the minor limit first, or choose a smaller OK amount.`);
+  }
+  if (!isOk && mine < other) {
+    throw new Error(`The most that counts as a minor variance cannot be less than the most that counts as OK (${usd(other)} now): choose ${usd(other)} or more, or lower the OK amount first.`);
+  }
+  return next;
+}
+
 /** Check `key` and `value` and return the text to store (null = blank), or throw a message for the person. */
 async function validate(db: Tx, key: string, raw: unknown): Promise<string | null> {
   const spec = configKeySpec(key);
   const text = asText(key, raw);
+  if (key === "variance_ok_threshold" || key === "variance_minor_threshold") return checkVariancePair(db, key, text === null ? null : checkNumber(key, text));
   if (text === null) return null;
   if (spec === undefined) return checkText(key, text);
   switch (key) {
