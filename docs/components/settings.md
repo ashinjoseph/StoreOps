@@ -31,9 +31,12 @@ layout; a correction of a day follows the date first); the minor limit below
 the OK limit (as imported: a save refuses it, below); messages on with no
 access token, no phone number or no Meta address, or with no template at all;
 Clover on without a merchant ID or token for a till; the till link on without
-its address or key; a cash manager who is gone or no longer active; and a
-receipt-archive number other than the 30 days the storage rule is set up with
-(the app cannot read the storage's rule, so it says to make the two the same).
+its address or key; a cash manager who is gone or no longer active; and any
+receipt-archive number below 3650 (archiving is off unless one is stored; the
+app cannot read the storage's rule, so it says the number is only right with a
+rule that moves files to cheaper storage, which costs more than it saves at
+this size, and to clear it to switch it off). Blank and 3650 are never warned
+about.
 The sentences come from the server (`warnings` in `rpcGetSettings`, written by
 `warningsFor`); inside Apps Script there is no Settings screen.
 
@@ -120,7 +123,7 @@ roles `["admin"]`. The handlers check the role again themselves.
 | `assistant_calls_per_minute`, `assistant_proposals_per_day` | number | 30, 200 | not a whole number from 1 to 600, or from 1 to 5000 | the door's limits per key |
 | `assistant_show_max_mb` | number | 8 | not a whole number from 1 to 25 | the largest receipt original an assistant is shown in one answer (card P5-12b); a larger one is not shown, never shrunk |
 | `receipt_max_mb` | number | 10 | not a whole number from 1 to 25 | the largest receipt original (photo or PDF) the app keeps (card P5-12a; [receipts](receipts.md)) |
-| `receipt_archive_after_days` | number | 30 | not a whole number from 1 to 3650 | after this many Toronto calendar days a receipt file counts as **archived** and the Receipts screen no longer opens it unasked (card P5-12c; [receipts](receipts.md#archived-files-card-p5-12c)). **Set 3650 to switch it off**, which is right unless the receipt storage has a rule that moves old files to cheaper storage (not advised since Dec 6: at this size the rule costs more than it saves; [hosted setup checklist](../guides/hosted-setup-checklist.md)). With such a rule it must match the rule's days: the app does not ask the storage. 3650 is never warned about; any other stored number that is not 30 is. Operations only (`OPS_ONLY_KEYS`), group *Other*; blank reads as 30 |
+| `receipt_archive_after_days` | number | 3650 | not a whole number from 1 to 3650 | **off unless a number below 3650 is stored** (since Dec 7: blank and 3650 both mean off, and so does a bad stored value). A stored 1 to 3649 makes a receipt file count as **archived** after that many Toronto calendar days and the Receipts screen no longer opens it unasked (card P5-12c; [receipts](receipts.md#archived-files-card-p5-12c)). That is only right if the receipt storage has a rule that moves old files to cheaper storage after the same number of days, which is not advised: at this size the rule costs more than it saves ([cost table](../guides/hosted-deploy.md#what-this-costs); [hosted setup checklist](../guides/hosted-setup-checklist.md)). Any stored number below 3650 shows one warning. Operations only (`OPS_ONLY_KEYS`), group *Other*; the default 3650 is the off value, so the screen shows "default: 3650" |
 | `hst_rate_percent` | number | 13 | below 0, above 30, more than three decimals | the HST rate a receipt draft's tax is checked against (card P5-05a; [receipts](receipts.md)); read as exact text, so 0 means 0% (not the default), in group *Other* and `OPS_ONLY_KEYS` |
 | `price_rise_flag_percent` | number | 5 | below 0.1, above 500, more than two decimals | a cost more than this percent above the one before it, from the same supplier, is flagged on the Costs screen (card P5-15; [costs](costs.md)); read as exact text; a change applies to receipts confirmed after it and never rewrites a flag already raised; in group *Other* and `OPS_ONLY_KEYS` |
 | business names, template names and language, merchant ids | text | | over 500 characters, or a line break or other control character | a newline in a name would break a WhatsApp template parameter |
@@ -189,11 +192,21 @@ letting "default: No" stand for something the app does not do.
 | `ops/test/review-r2.test.ts` | card R2: **Make a new report link** for an admin only, for the request's own address; the list, a refused change and the audit rows never holding the secret; `reportLink` before and after; a key never typed |
 | `tests/suites/ui-review-r2.js` | card R2: the warning under *Public report*, the key set / not set, the button for an admin only, the confirm step, the two links shown once with Copy |
 | `tests/suites/ops-ui-build.js` | the entry is `opsOnly` and admin only, hidden in Apps Script and shown in the Operations app, a loader exists, the two calls are named only by the screen's own functions, the screen is escaped, and the built page keeps it; card R5: the lockout warning at 60 and 1439, none at 1440, 2880 or blank |
-| `ops/test/settings-s5.test.ts` | card S5, through the real router: the three unread keys absent from the answer and still stored; the labels (card-split, ePOS date, card difference, no key name in a sentence, the row's old wording not winning); the cash manager by name; each warning at its edge and none when the pair agrees; the minor limit below the OK limit refused both ways with nothing written |
+| `ops/test/settings-s5.test.ts` | card S5, through the real router: the three unread keys absent from the answer and still stored; the labels (card-split, ePOS date, card difference, no key name in a sentence, the row's old wording not winning); the cash manager by name; each warning at its edge and none when the pair agrees; the minor limit below the OK limit refused both ways with nothing written; card R11: the archive days' one warning for 30, 31, 29, 1 and 3649 and none for blank or 3650 |
 | `ops/test/settings-readers.test.ts` | card S5: every listed key has a reader in `ops/src` (a quoted use outside the registry and this module), two named exceptions read by `templateKey`, and the keys not shown really have none |
 | `tests/suites/ui-settings-s5.js` | card S5: each warning is an amber line in its own group, escaped; the cash manager by name; inside Apps Script the screen is the frozen copy (`_lib/settings-before-s5.txt`) for any answer; the not-sent toasts (see [notifications](notifications.md)) |
 
 ## History
+
+- **Dec 7, 2026 (card R11):** `receipt_archive_after_days` is **off unless a
+  number is stored**: the default is 3650 (the off value), so a blank, a bad
+  stored value and 3650 archive nothing, and a stored 1 to 3649 behaves as
+  before. The description says so first and that turning it on is only right
+  with a storage rule that moves old files to cheaper storage, which is not
+  advised at this size (US$9.90 was billed on Dec 6 for five operations in that
+  class). The old three warnings (above, below, or equal to the rule's 30) are
+  now one for any number below 3650, and none for blank or 3650
+  ([receipts](receipts.md#archived-files-card-p5-12c)).
 
 - **Dec 6, 2026 (card S5, review B6):** the screen no longer lists the three keys nothing reads; every label says what the code does (the card-split switches, the ePOS date, the card difference; the cash manager by name); warnings where settings disagree (above); the minor limit below the OK limit refused at save. A failed WhatsApp message is told in plain words at the close, the open and Reconcile today ([notifications](notifications.md)); a call given no input answers *Something is missing from that request.* ([app shell](app-shell-and-auth.md)).
 
@@ -220,7 +233,8 @@ letting "default: No" stand for something the app does not do.
   `assistant_show_max_mb` in *Assistants*.
 - **Nov 2026 (card P5-12c):** `receipt_archive_after_days` in *Other* (also in
   `OPS_ONLY_KEYS`), 1 to 3650 days, to match the storage rule
-  ([receipts](receipts.md#archived-files-card-p5-12c)).
+  ([receipts](receipts.md#archived-files-card-p5-12c)). Off by default since
+  Dec 7 (card R11, below).
 - **Nov 2026 (card P5-15):** `price_rise_flag_percent` in *Other* (also in
   `OPS_ONLY_KEYS`), 0.1 to 500 with at most two decimals ([costs](costs.md)).
 - **Nov 2026 (card P5-05a):** `hst_rate_percent` in *Other* (also in

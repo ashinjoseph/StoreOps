@@ -39,7 +39,6 @@ import type { Tx } from "../db/tx";
 import * as audit from "../lib/audit";
 import { CONFIG_KEYS, SECRET_KEYS, configKeySpec, type ConfigKey } from "../lib/config-keys";
 import { formatDate } from "../lib/dates";
-import * as archive from "../receipts/archive";
 import { archiveAfterDays } from "../receipts/archive";
 import { Config, maybeSecret } from "../lib/config";
 import { isCloverUrl } from "./clover";
@@ -124,7 +123,7 @@ const DESCRIPTIONS: Readonly<Record<string, string>> = {
   assistant_proposals_per_day: "How many proposals one assistant key may make in a day.",
   assistant_show_max_mb: "The largest receipt file an assistant is shown at once (MB, 1 to 25). A larger one is not shown.",
   receipt_max_mb: "The largest receipt photo or PDF the Receipts screen accepts (MB, 1 to 25).",
-  receipt_archive_after_days: "After this many days a receipt file counts as archived, and the Receipts screen does not open it unasked (1 to 3650). Use 3650 to switch this off, which is right unless the storage has a rule that moves old files to cheaper storage (not advised: at this size it costs more than it saves). With such a rule, use the rule's number of days. A large number such as 3650 means no file is held back.",
+  receipt_archive_after_days: "Off unless a number is stored: no receipt file is held back. A number from 1 to 3649 makes a file count as archived after that many days, and the Receipts screen then does not open it unasked. That is only right with a storage rule that moves old files to cheaper storage, which is not advised at this size: it costs more than it saves. 3650 also means off. Clear it to switch it off.",
   hst_rate_percent: "The HST rate (percent) a receipt's tax is checked against: 0 to 30, up to three decimals. Ontario is 13.",
   price_rise_flag_percent: "A cost more than this many percent above the supplier's previous one is flagged on the Costs screen (0.1 to 500). It applies to receipts confirmed after the change.",
 };
@@ -396,19 +395,12 @@ export function warningsFor(config: Config, env: Readonly<Record<string, unknown
     if (gaps.length > 0) out.push({ group: "Till", text: `The till link is on but cannot be used: ${gaps.join("; ")}.` });
   }
 
-  // The app counts days; a storage rule, if there is one, does the moving. They cannot be compared from here.
-  // 3650 (the most the setting takes) is "archiving off": what the setup guide asks for since Dec 6, when the
-  // storage rule turned out to cost more than it saves. It is never warned about.
-  const stored = config.value("receipt_archive_after_days", "").trim();
-  if (stored !== "") {
-    const days = archiveAfterDays(config);
-    if (days >= ARCHIVE_OFF_DAYS) {
-      // switched off on purpose
-    } else if (days > archive.DEFAULT_DAYS) {
-      out.push({ group: "Other", text: `Receipt files count as archived after ${days} days. If the storage's own rule still moves them after ${archive.DEFAULT_DAYS}, the Receipts screen will open archived files unasked and each opening costs a small fee. Make the two the same.` });
-    } else if (days < archive.DEFAULT_DAYS) {
-      out.push({ group: "Other", text: `Receipt files count as archived after ${days} days. If the storage's own rule still moves them after ${archive.DEFAULT_DAYS}, the Receipts screen will hold back previews it could have shown. Make the two the same.` });
-    }
+  // Archiving is off unless a number below 3650 is stored (Dec 7: the storage rule it matches costs more than it
+  // saves). Blank and 3650 are off and never warned about; any other number gets the one warning. The app cannot
+  // see the storage's rule, so it says what that number is only right with.
+  const days = archiveAfterDays(config);
+  if (days < ARCHIVE_OFF_DAYS) {
+    out.push({ group: "Other", text: `Receipt files count as archived after ${days} days. That is only right if the receipt storage has a rule that moves files to cheaper storage after ${days} days, which costs more than it saves at this size. Clear this to switch it off.` });
   }
   return out;
 }

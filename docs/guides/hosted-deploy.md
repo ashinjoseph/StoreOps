@@ -428,26 +428,73 @@ and `/health` checks who the link signs in as on every request.
 
 ## What this costs
 
-At this store's size, nothing, if the free plans' limits hold (see the next
-section for the one most likely not to).
+At this store's size, nothing, if the free plans' limits hold (the next
+sections say which can fail, and what can make a charge appear). **Rewritten
+Dec 7, 2026, after a US$9.90 charge on Dec 6 that this table should have
+prevented** (the receipt rule; see below): every row now names what the
+app turns on, the free allowance, the billing unit and **how usage is
+rounded**, what the app uses, and the page the figures were read from, with
+the day.
 
-| Service | Turned on here | Free allowance | This app at staging | Expected cost |
-|---|---|---|---|---|
-| Cloudflare Workers (Free plan) | the Worker `storeops-ops-staging`, 4 schedules | 100,000 requests a day; 10 ms of processing per request or per scheduled run; 5 schedules per account | a few hundred requests a day; 6 scheduled runs a day | $0, unless the 10 ms limit is met (below); then the Workers Paid plan, US$5 a month, which includes 10 million requests and 30 million ms of processing a month |
-| Hyperdrive | the existing config | 100,000 database statements a day on the Free plan (unlimited on Paid); caching and pooling are not charged | a few thousand statements a day | $0 |
-| R2 storage | 2 new buckets | 10 GB-month, 1 million writes and 10 million reads a month (Standard storage only) | the nightly copy, a few MB a night (about 120 MB a month while no rule removes old copies); receipt photos tried in the rehearsal | $0. Beyond: US$0.015 per GB-month |
-| Supabase (Free plan) | the existing project | 500 MB database, 5 GB egress; Nano compute (60 direct connections, 200 through the pooler); paused after a week idle | a few MB of data | $0 |
-| GitHub Actions | the new workflow | depends on the plan (not checked) | about 5 minutes a run (install, checks, deploy) | $0 within the plan's minutes |
+**Rounded up** matters: where a unit is "per million", one operation is billed
+as a whole million, and a gigabyte of storage or retrieval is billed as the
+next whole gigabyte (Cloudflare's wording: usage is rounded up to the next
+billing unit; 1.1 GB is billed as 2 GB). A thing with no free allowance costs
+money from its first operation.
 
-The pages these figures come from (read through Cloudflare's and Supabase's
-documentation search, Dec 5, 2026):
-[Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/),
-[Workers limits](https://developers.cloudflare.com/workers/platform/limits/),
-[Hyperdrive pricing](https://developers.cloudflare.com/hyperdrive/platform/pricing/),
-[R2 pricing](https://developers.cloudflare.com/r2/pricing/),
-[Supabase billing](https://supabase.com/docs/guides/platform/billing-on-supabase),
-[Supabase compute and connections](https://supabase.com/docs/guides/platform/compute-and-disk),
-[Supabase project pausing](https://supabase.com/docs/guides/platform/free-project-pausing).
+"Read" below means read by a person from the page named. Figures marked **(not
+re-checked on Dec 7)** were read on Dec 5 through the documentation search and
+have not been read from the pricing page again since; check the page before
+relying on them. Only the R2 figures were read from the page itself, on Dec 6.
+
+| What the app turns on | Free allowance | Billing unit, and rounding | What this app uses (staging; production would be the same size or smaller) | Cost | Pricing page, and when read |
+|---|---|---|---|---|---|
+| **The Worker** `storeops-ops-staging` (Workers Free plan): requests and CPU | 100,000 requests a day; 10 ms of processing per request or per scheduled run | On the Free plan a limit, not a bill: past it requests fail. On the Paid plan (US$5 a month) 10 million requests and 30 million ms a month are included, then billed by the million requests and the million ms (rounding on the Paid plan: not recorded here) | a few hundred requests a day; 6 scheduled runs a day. Signing in and the nightly copy are the two that can pass 10 ms (next section) | $0 | [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) and [limits](https://developers.cloudflare.com/workers/platform/limits/): read Dec 5, 2026 (not re-checked on Dec 7) |
+| **Static assets** (`[assets]`: the page and its script, served through the Worker with `run_worker_first = true`, so each request is also a Worker request) | not recorded in this guide: assets are served through the Worker, so they count as its requests | as the Worker's requests | the page and one script per page load | $0 | [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/): assets allowance not read (not re-checked on Dec 7) |
+| **The four schedules** (`[triggers]`: Monday 09:00 Toronto twice, nightly copy 03:00 twice, so the hour is right in winter and summer) | 5 schedules per account on the Free plan | a count of schedules on the account, not a unit of usage | 4 per Worker, 6 runs a day (the second of each pair does nothing). **Staging and production each need 4: on the Free plan both cannot exist at once** | $0 within 5; a second set needs the Paid plan | [Workers limits](https://developers.cloudflare.com/workers/platform/limits/): read Dec 5, 2026 (not re-checked on Dec 7) |
+| **Placement** (`[placement] region = "aws:us-west-2"`) | no separate charge recorded | none recorded | one hint on the Worker | $0 (no charge recorded; not re-checked on Dec 7) | [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) (not re-checked on Dec 7) |
+| **Hyperdrive** (binding `HYPERDRIVE`, caching off) | 100,000 database statements a day on the Free plan (unlimited on Paid); caching and pooling are not charged | a limit on the Free plan, not a bill | a few thousand statements a day | $0 | [Hyperdrive pricing](https://developers.cloudflare.com/hyperdrive/platform/pricing/): read Dec 5, 2026 (not re-checked on Dec 7) |
+| **R2, Standard storage** (all four buckets: `storeops-receipts`, `storeops-backups`, and the two `-staging` ones; no storage class is set on any, so each is Standard; the receipts bucket has a retention lock, the backups bucket a rule that **deletes** after 90 days) | first 10 GB-month of storage, 1 million Class A and 10 million Class B operations a month | per GB-month, per million Class A, per million Class B; **usage is rounded up to the next billing unit** | the nightly copy, a few MB a night (about 120 MB a month until the 90-day rule removes old copies); receipt photos | $0. Beyond the allowance: US$0.015 per GB-month (read Dec 5; not re-checked on Dec 7) | [R2 pricing](https://developers.cloudflare.com/r2/pricing/): read Dec 6, 2026 (the allowance), Dec 5 (the storage price, not re-checked on Dec 7) |
+| **R2, Infrequent Access** (**nothing here turns it on; it is the class that was billed**) | **none**: "the free tier only applies to Standard storage" | Class A US$9.00 and Class B US$0.90 **per million, one operation billed as a million**; retrieval US$0.01 per GB, rounded up (1.1 GB is 2 GB); minimum storage duration 30 days; a lifecycle transition into the class is itself a Class A operation | **none, and it must stay none** | US$9.90 on Dec 6 for 5 Class A and 5 Class B operations | [R2 pricing](https://developers.cloudflare.com/r2/pricing/): read Dec 6, 2026 |
+| **Supabase** (Free plan, the existing project) | 500 MB database, 5 GB egress; Nano compute (60 direct connections, 200 through the pooler); paused after a week idle | a size limit on the Free plan (paid plans: not recorded here) | a few MB of data | $0 | [billing](https://supabase.com/docs/guides/platform/billing-on-supabase), [compute and disk](https://supabase.com/docs/guides/platform/compute-and-disk), [pausing](https://supabase.com/docs/guides/platform/free-project-pausing): read Dec 5, 2026 (not re-checked on Dec 7) |
+| **GitHub Actions** (the workflows in `.github/workflows/`) | **the repository is public, so its minutes are free** | minutes, rounded up per job on the plans that bill them | about 5 minutes a run (install, checks, deploy) | $0 | [GitHub Actions billing](https://docs.github.com/en/billing/managing-billing-for-your-products/managing-billing-for-github-actions/about-billing-for-github-actions): not read (not re-checked on Dec 7); the repository's visibility is the fact that matters: **if it is ever made private, minutes count against the plan** |
+
+### What can make this cost money
+
+- **The Infrequent Access storage class.** It has no free allowance, bills by
+  the million with every operation rounded up to a million, and moving a file
+  into it counts as an operation. A rule on a bucket that moves files after N
+  days, or a bucket created with that class, costs US$9.00 in the first month
+  one file moves and US$0.90 more in any month one is read. This is what was
+  billed on Dec 6. **Do not add it to any bucket**; a test fails if the docs
+  or the configuration say to
+  (`tests/suites/no-archive-class.js`). The backups' 90-day rule is
+  different: it deletes, which is free.
+- **A second set of schedules on the Free plan.** The account allows 5; the
+  Worker needs 4. Production's own 4 do not fit beside staging's.
+- **The Workers Paid plan** (US$5 a month).
+  The fix for the 10 ms limit if sign-in or the nightly copy hits it; it is a
+  decision, not a default.
+- **Anything billed in rounded-up units.** Check the billing unit before
+  turning on anything new: one operation of a "per million" item is a whole
+  million; a "per GB" item is a whole GB. The question for any new switch is
+  "what does the first operation cost?", not "what does the typical month
+  cost?"
+- **The repository going private** (GitHub Actions minutes), and **a
+  database over 500 MB** (Supabase Free).
+
+### How to see a charge the day it happens
+
+- **Cloudflare:** *Manage Account*, *Billing*, **Billable Usage**. It shows
+  usage by product as it accrues, before any invoice; look at it after turning
+  on anything new, and the day after.
+- **A budget alert at US$1** (Cloudflare billing notifications): this stops a
+  surprise at the first dollar, not the tenth. The owner has two budget alerts
+  already.
+- **A spending limit** under *Spend Management* (Cloudflare account billing),
+  which stops usage past an amount. Set one.
+- After any change to a bucket, a schedule or a plan, read Billable Usage the
+  next morning.
 
 ## Limits of the free plans that this app may meet
 

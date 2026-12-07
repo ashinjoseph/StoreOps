@@ -59,7 +59,7 @@ To confirm in the rehearsal:
 | Database connection (Hyperdrive) | binding `HYPERDRIVE` | Signs in as **`ops_app`** (through the Session pooler: `ops_app.<project ref>`) with the **app** role's password, never `postgres`: `/health` answers 503 otherwise. **Query caching OFF**: cached reads are not refreshed by writes, and the app cannot switch it off for itself. The staging config's id is in `ops/wrangler.toml` under `[env.staging]`; the top level keeps its placeholder until the switch, so production cannot be deployed by accident |
 | Where the Worker runs | `placement` in `ops/wrangler.toml` (top level and `[env.staging.placement]`) | `region = "aws:us-west-2"`, **the region the database is in** (Supabase, Oregon). Without it a Worker runs in the Cloudflare location nearest the person (Toronto) and every database query of a call crosses the continent and back; a call makes several, one after another. **If the database is ever moved to another region, change this line in both places** (a test pins both and the region named here). Pages and the script are still sent from the location nearest the person |
 | Staging buckets | `storeops-receipts-staging`, `storeops-backups-staging` | Made by the staging workflow if missing, so rehearsal files never go into the locked receipt bucket. No lock, no rules needed |
-| Receipt files | bucket `storeops-receipts` | Private. **Put a retention lock on it** for seven years (the owner confirmed seven, Nov 28): the app cannot be denied the right to erase from its own storage, so the lock is the real guard. (The CRA's guide says six years from the end of the tax year a record belongs to, which can be nearly seven years after the purchase.) **Do not add a rule that moves files to "infrequent access" storage** (corrected Dec 6). The plan of Nov 28 was to move a receipt file to that cheaper class after 30 days. At this store's size it costs money instead of saving it: Cloudflare bills infrequent-access operations by the million with none included, rounded UP, so a month in which even one file is moved costs US$9.00 and a month in which even one archived file is opened costs US$0.90 more ([R2 pricing](https://developers.cloudflare.com/r2/pricing/)), while ordinary storage is free for the first 10 GB and the saving is half a cent per GB a month. It would pay only above about 1,800 GB of old receipts. If such a rule exists on any bucket, remove it (R2, the bucket, Settings, Object lifecycle rules), and **set `receipt_archive_after_days` (Settings, *Other*) to 3650** so the app treats no file as archived. Files already moved stay in that class (a rule cannot move them back): leave them; they cost nothing more until one is opened. Where the bucket is: no requirement (the owner, Nov 28), so the default location is fine. Every receipt file is in this bucket from the moment it is added; archiving moves it to a cheaper class **inside the same bucket**, not to another place, and the nightly copy holds the records about each file, not the files themselves |
+| Receipt files | bucket `storeops-receipts` | Private. **Put a retention lock on it** for seven years (the owner confirmed seven, Nov 28): the app cannot be denied the right to erase from its own storage, so the lock is the real guard. (The CRA's guide says six years from the end of the tax year a record belongs to, which can be nearly seven years after the purchase.) **Do not add a rule that moves files to "infrequent access" storage** (corrected Dec 6). The plan of Nov 28 was to move a receipt file to that cheaper class after 30 days. At this store's size it costs money instead of saving it: Cloudflare bills infrequent-access operations by the million with none included, rounded UP, so a month in which even one file is moved costs US$9.00 and a month in which even one archived file is opened costs US$0.90 more ([R2 pricing](https://developers.cloudflare.com/r2/pricing/)), while ordinary storage is free for the first 10 GB and the saving is half a cent per GB a month. It would pay only above about 1,800 GB of old receipts. If such a rule exists on any bucket, remove it (R2, the bucket, Settings, Object lifecycle rules), and **leave `receipt_archive_after_days` (Settings, *Other*) blank**: since Dec 7 blank means off, so the app treats no file as archived (a stored 3650 means off too; a stored number below 3650 turns it on and the Settings screen warns about it). Files already moved stay in that class (a rule cannot move them back): leave them; they cost nothing more until one is opened. Where the bucket is: no requirement (the owner, Nov 28), so the default location is fine. Every receipt file is in this bucket from the moment it is added, and stays in the same ordinary class; the nightly copy holds the records about each file, not the files themselves |
 | Nightly copies | bucket `storeops-backups` | Private. **Add a rule that removes copies after 90 days**: the app never deletes one, so without the rule they pile up |
 | Schedules | four, already in `ops/wrangler.toml` | Two for the Monday commission run, two for the nightly copy at 03:00 Toronto. Two each so the hour is right in winter and summer |
 
@@ -106,8 +106,9 @@ On the Settings screen, as an admin:
   never locked out; [ADR-0034](../adr/0034-sign-in-limits-and-known-devices.md#changed-dec-6-the-owner));
 - leave **the till link** and **the assistants' door** switched off until
   each has been tried on purpose;
-- set **`receipt_archive_after_days`** (Other) to 3650: no bucket should have a rule that
-  moves files to "infrequent access" storage (see the receipt bucket's row above for why).
+- leave **`receipt_archive_after_days`** (Other) blank, which is off: no bucket should have a rule that
+  moves files to "infrequent access" storage (see the receipt bucket's row above for why). If the
+  Settings screen warns about it, a number is stored: clear it.
 
 ## 6. What to try in the rehearsal
 
@@ -135,6 +136,15 @@ In this order, each on the hosted app:
    engine".
 
 ## 7. What it will cost
+
+**A rule for whoever edits this checklist.** A step that turns on or configures
+anything on a service that can charge (a bucket, a rule, a schedule, a plan, a
+binding) must, **in the same change**, add a row for it to the cost table in
+[the deploy guide](hosted-deploy.md), "What this costs", naming its pricing
+page (with the day it was read), its free allowance, its billing unit and how
+usage is rounded. If you cannot name those four, the step is not ready to be
+written. (On Dec 6 a step here told the owner to add a storage rule that the
+cost table next door already showed had no free allowance: US$9.90.)
 
 Service by service, with the free plans' limits this app may meet: [the
 deploy guide](hosted-deploy.md), "What this costs". In short: nothing at this

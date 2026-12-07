@@ -263,25 +263,17 @@ describe("warnings, each at its edge, none when the pair agrees", () => {
     expect(await warned()).toEqual([expect.stringMatching(/not on the staff list/)]);
   });
 
-  it("the archive days against the storage rule's 30: below, equal, above, blank", async () => {
-    await config({ receipt_archive_after_days: "30" });
-    expect(await warned()).toEqual([]);
+  it("the archive days: blank and 3650 are off and never warned about; any number below 3650 gets the one warning (Dec 7)", async () => {
+    const warning = (n: number) =>
+      `Receipt files count as archived after ${n} days. That is only right if the receipt storage has a rule that moves files to cheaper storage after ${n} days, which costs more than it saves at this size. Clear this to switch it off.`;
     await config({});
     expect(await warned()).toEqual([]);
-    await config({ receipt_archive_after_days: "31" });
-    expect(await warned()).toEqual([expect.stringMatching(/after 31 days.*open archived files unasked/)]);
-    await config({ receipt_archive_after_days: "29" });
-    expect(await warned()).toEqual([expect.stringMatching(/after 29 days.*hold back previews/)]);
-  });
-
-  it("archiving switched off (3650, the most the setting takes) is not warned about: it is what the setup guide asks for", async () => {
-    // Dec 6: the storage rule that moved files to the cheaper class cost more than it saved, so the guide now says
-    // no rule and 3650 here. A warning about differing from a rule's 30 days would then be telling the owner off
-    // for following it.
     await config({ receipt_archive_after_days: "3650" });
     expect(await warned()).toEqual([]);
-    await config({ receipt_archive_after_days: "3649" });
-    expect(await warned()).toEqual([expect.stringMatching(/after 3649 days/)]);
+    for (const n of [30, 31, 29, 1, 3649]) {
+      await config({ receipt_archive_after_days: String(n) });
+      expect(await warned()).toEqual([warning(n)]);
+    }
   });
 
   it("each warning shows in its own group", async () => {

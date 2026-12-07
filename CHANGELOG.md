@@ -2742,3 +2742,26 @@ the Settings screen: 3650 is "archiving off" and is no longer warned about,
 and the setting's description says so (`ops/test/settings-s5.test.ts`, seen
 failing first; `ops/test/receipt-archive.test.ts` expects the new words).
 
+
+### Receipt archiving is off unless someone turns it on, and the cost table is true and guarded (card R11, Dec 7)
+
+On Dec 6 Cloudflare billed US$9.90: five R2 Infrequent Access Class A operations (US$9.00) and five Class B
+(US$0.90). That class has no free allowance, bills by the million with one operation counted as a million, and
+a rule that moves a file into it is itself an operation; commit 29f1b9d had already stopped the checklist
+advising the rule. Now: the setting `receipt_archive_after_days` is **off unless a number is stored** (the
+default is 3650, the off value, so a blank, a bad stored value and 3650 archive nothing, and a stored 1 to 3649
+works exactly as before); the Settings screen's description says so first, and any stored number below 3650
+shows one warning ("... That is only right if the receipt storage has a rule that moves files to cheaper storage
+after N days, which costs more than it saves at this size. Clear this to switch it off."), none for blank or
+3650. `docs/guides/hosted-deploy.md` "What this costs" is a table with one row per thing the app turns on (the
+free allowance, the billing unit and its rounding, what the app uses, the pricing page and the day it was read;
+what was not re-read is marked), with "What can make this cost money" and "How to see a charge the day it
+happens". The setup checklist's cost section opens with a rule for whoever edits it. A new suite,
+`tests/suites/no-archive-class.js`, fails if any doc under `docs/` or `ops/` tells a reader to add the class or
+if the configuration sets a storage class or a lifecycle transition.
+
+Changed: `ops/test/receipt-archive.test.ts` (the setting's default and a bad value now read as off; the existing
+archived-file tests turn it on at 30 first; a new "off by default" group), `ops/test/settings-s5.test.ts` (the
+three archive warnings are now one). Nothing changes inside Apps Script, in the contracts or in any migration. No
+ADR (the archive decision had none: the change is written in `docs/components/receipts.md`, History).
+New tests written first and seen failing against the code at 29f1b9d.

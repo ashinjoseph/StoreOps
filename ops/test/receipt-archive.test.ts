@@ -78,6 +78,9 @@ beforeEach(async () => {
   await setDoor(w, true);
   await setConfig(w, "cstore_business_name", "Fictional Corner Mart");
   await setConfig(w, "vape_business_name", "Fictional Vape Co");
+  // Archiving is off unless a number is stored (Dec 7). The tests below that are about archived files turn it on at 30, as
+  // someone with a storage rule would; the describe "off by default" below turns it back to blank.
+  await setConfig(w, "receipt_archive_after_days", "30");
   // A month of session, so a test can move the clock by days.
   const cfg = Config.fromRows([{ key: "session_hours", value: "720" }]);
   for (const id of [ADMIN, MANAGER, EMPLOYEE, PAYROLL]) T[id] = (await createSession(w.db, id, cfg, NOW)).token;
@@ -127,10 +130,11 @@ describe("isArchived: Toronto calendar days, more than the setting", () => {
     });
   }
 
-  it("a setting that is not a whole number from 1 to 3650 counts as 30", () => {
+  it("a setting that is not a whole number from 1 to 3650 counts as the default, which is off (Dec 7): no file is held back", () => {
     for (const bad of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 3651, 100000]) {
       expect(archive.isArchived(at("2026-10-28T12:00:00-04:00"), at("2026-11-27T12:00:00-05:00"), bad), `${bad}: 30 days on`).toBe(false);
-      expect(archive.isArchived(at("2026-10-28T12:00:00-04:00"), at("2026-11-28T12:00:00-05:00"), bad), `${bad}: 31 days on`).toBe(true);
+      expect(archive.isArchived(at("2026-10-28T12:00:00-04:00"), at("2026-11-28T12:00:00-05:00"), bad), `${bad}: 31 days on`).toBe(false);
+      expect(archive.isArchived(at("2026-01-01T12:00:00-05:00"), at("2026-11-28T12:00:00-05:00"), bad), `${bad}: eleven months on`).toBe(false);
     }
   });
 
@@ -142,9 +146,13 @@ describe("isArchived: Toronto calendar days, more than the setting", () => {
 
 describe("the setting as the app reads it", () => {
   const read = (v: string | null) => archive.archiveAfterDays(Config.fromRows(v === null ? [] : [{ key: "receipt_archive_after_days", value: v }]));
-  it("no row, a blank value and the default are 30", () => {
-    expect(read(null)).toBe(30);
-    expect(read("")).toBe(30);
+  it("no row and a blank value are the default, 3650: off (Dec 7)", () => {
+    expect(archive.DEFAULT_DAYS).toBe(3650);
+    expect(read(null)).toBe(3650);
+    expect(read("")).toBe(3650);
+    expect(read("   ")).toBe(3650);
+  });
+  it("a stored 30 is 30: archiving on, as before", () => {
     expect(read("30")).toBe(30);
   });
   it("a whole number from 1 to 3650 is itself", () => {
@@ -153,12 +161,12 @@ describe("the setting as the app reads it", () => {
     expect(read(" 60 ")).toBe(60);
     expect(read("3650")).toBe(3650);
   });
-  it("anything else that somehow got stored reads as 30", () => {
-    for (const bad of ["0", "-1", "1.5", "abc", "3651", "30 days", "1e2", "0x10", "٣٠", "99999999", "NaN", "+5"]) expect(read(bad), bad).toBe(30);
+  it("anything else that somehow got stored reads as the default, 3650 (off)", () => {
+    for (const bad of ["0", "-1", "1.5", "abc", "3651", "30 days", "1e2", "0x10", "٣٠", "99999999", "NaN", "+5"]) expect(read(bad), bad).toBe(3650);
   });
-  it("is registered as an Operations-only setting, default 30", async () => {
+  it("is registered as an Operations-only setting, default 3650 (off)", async () => {
     const { CONFIG_KEYS, OPS_ONLY_KEYS } = await import("../src/lib/config-keys");
-    expect(CONFIG_KEYS.receipt_archive_after_days).toEqual({ kind: "setting", read: "number", default: "30" });
+    expect(CONFIG_KEYS.receipt_archive_after_days).toEqual({ kind: "setting", read: "number", default: "3650" });
     expect(OPS_ONLY_KEYS).toContain("receipt_archive_after_days");
   });
 });
@@ -260,7 +268,7 @@ describe("every answer that describes an original carries archived, worked out o
     for (const i of (await inbox("waiting")).items) expect(typeof i.archived, i.id).toBe("boolean");
   });
 
-  it("changing the setting changes the answers at once; blank is 30 again", async () => {
+  it("changing the setting changes the answers at once; blank is off again (Dec 7)", async () => {
     const a = await original(45);
     const b = await original(10);
     expect(flagsOf(await inbox("waiting"))).toEqual({ [a]: true, [b]: false });
@@ -273,15 +281,15 @@ describe("every answer that describes an original carries archived, worked out o
     await setDays("44");
     expect(flagsOf(await inbox("waiting"))).toEqual({ [a]: true, [b]: false });
     await setDays("");
-    expect(flagsOf(await inbox("waiting"))).toEqual({ [a]: true, [b]: false });
+    expect(flagsOf(await inbox("waiting"))).toEqual({ [a]: false, [b]: false });
   });
 
-  it("a value somehow stored that is not allowed is read as 30", async () => {
+  it("a value somehow stored that is not allowed is read as the default, off: no file held back", async () => {
     const a = await original(45);
     const b = await original(10);
     for (const bad of ["0", "-1", "1.5", "abc"]) {
       await setConfig(w, "receipt_archive_after_days", bad);
-      expect(flagsOf(await inbox("waiting")), bad).toEqual({ [a]: true, [b]: false });
+      expect(flagsOf(await inbox("waiting")), bad).toEqual({ [a]: false, [b]: false });
     }
   });
 
@@ -379,14 +387,17 @@ describe("every answer that describes an original carries archived, worked out o
 // ── The settings screen ───────────────────────────────────
 
 describe("the setting receipt_archive_after_days on the Settings screen", () => {
-  it("is listed in Other, default 30, with words that say how to switch it off and when a storage rule's days apply", async () => {
+  it("is listed in Other, default 3650 (off), with words that say it is off unless a number is stored and that the storage rule is not advised", async () => {
+    await setConfig(w, "receipt_archive_after_days", "");
     const list = await ok("rpcGetSettings", [T[ADMIN]]);
     const row = list.settings.find((s: any) => s.key === "receipt_archive_after_days");
-    expect(row).toMatchObject({ default: "30", group: "Other", read: "number", value: null });
-    // Dec 6: the storage rule costs more than it saves, so the words now say 3650 (off) first, and the rule's days only if there is a rule.
-    expect(row.description).toMatch(/Use 3650 to switch this off/);
-    expect(row.description).toMatch(/With such a rule, use the rule's number of days/);
-    expect(row.description).toMatch(/large number such as 3650/);
+    expect(row).toMatchObject({ default: "3650", group: "Other", read: "number", value: null, isDefault: true });
+    // Dec 7: off unless a number is stored, said first; turning it on is only right with a storage rule, which is not advised at this size.
+    expect(row.description).toMatch(/^Off unless a number is stored/);
+    expect(row.description).toMatch(/only right with a storage rule that moves old files to cheaper storage, which is not advised at this size/);
+    expect(row.description).toMatch(/1 to 3649/);
+    expect(row.description).toMatch(/3650 also means off/);
+    expect(list.warnings).toEqual([]);
   });
 
   it("an admin sets a whole number from 1 to 3650 (and a blank, which is the default); anything else is refused in words", async () => {
@@ -483,7 +494,7 @@ describe("the file route: one header and one audit row for an archived file; a r
     await setDays("60");
     expect((await open(id, T[ADMIN] as string)).headers.get("cache-control")).toBe("private, no-store");
     await setDays("");
-    expect((await open(id, T[ADMIN] as string)).headers.get("cache-control")).toBe("private, max-age=86400");
+    expect((await open(id, T[ADMIN] as string)).headers.get("cache-control")).toBe("private, no-store");
   });
 
   it("who may is unchanged: admin, manager and payroll admin see every original, recent or archived; an employee only their own of the last 7 days", async () => {
@@ -703,5 +714,74 @@ describe("nothing under receipts/ can delete, copy or move a stored file", () =>
     const src = readFileSync(new URL("archive.ts", dir), "utf8");
     expect(src).not.toMatch(/from "\.\/storage"|from "\.\.\/db|from "\.\/originals"/);
     expect(src).not.toMatch(/new Date\(\)|process\.env|Math\.random|console\.log|delete from/);
+  });
+});
+
+// ── Off by default (Dec 7) ────────────────────────────────
+// The owner was billed US$9.90 on Dec 6 for five Infrequent Access operations: the storage rule this setting is meant to match
+// costs more than it saves. So with no stored value nothing counts as archived, and turning it on is a deliberate choice.
+
+describe("off by default: with no stored value no file counts as archived (Dec 7)", () => {
+  const stateWith = async (value: string | null) => {
+    if (value === null) await w.owner.query("delete from ops.config where key = 'receipt_archive_after_days'");
+    else await setConfig(w, "receipt_archive_after_days", value);
+  };
+  const row = async () => (await ok("rpcGetSettings", [T[ADMIN]])).settings.find((s: any) => s.key === "receipt_archive_after_days");
+  const warnings = async () => (await ok("rpcGetSettings", [T[ADMIN]])).warnings.map((x: any) => x.text);
+  const WARNING = (n: number) => `Receipt files count as archived after ${n} days. That is only right if the receipt storage has a rule that moves files to cheaper storage after ${n} days, which costs more than it saves at this size. Clear this to switch it off.`;
+
+  it("no row, a blank value and 3650: nothing is archived, even a file 45 days old or a year old", async () => {
+    const a = await original(45);
+    const b = await original(400);
+    const c = await original(1);
+    for (const value of [null, "", "3650"]) {
+      await stateWith(value);
+      expect(flagsOf(await inbox("waiting")), String(value)).toEqual({ [a]: false, [b]: false, [c]: false });
+    }
+  });
+
+  it("30 and 1 turn it on exactly as before (more than N Toronto days)", async () => {
+    const a = await original(45);
+    const b = await original(30);
+    const c = await original(1);
+    const d = await original(2);
+    await stateWith("30");
+    expect(flagsOf(await inbox("waiting"))).toEqual({ [a]: true, [b]: false, [c]: false, [d]: false });
+    await stateWith("1");
+    expect(flagsOf(await inbox("waiting"))).toEqual({ [a]: true, [b]: true, [c]: false, [d]: true });
+    await stateWith("3649");
+    expect(flagsOf(await inbox("waiting"))).toEqual({ [a]: false, [b]: false, [c]: false, [d]: false });
+  });
+
+  it("the file route and the inbox say the same: recent when blank, archived at 30", async () => {
+    const id = await original(45);
+    await stateWith(null);
+    expect((await open(id, T[ADMIN] as string)).headers.get("cache-control")).toBe("private, no-store");
+    expect((await ok("rpcGetReceiptInbox", [T[ADMIN], { status: "waiting" }])).items[0].archived).toBe(false);
+    await stateWith("30");
+    expect((await open(id, T[ADMIN] as string)).headers.get("cache-control")).toBe("private, max-age=86400");
+  });
+
+  it("the Settings answer: blank and 3650 show no warning; 30, 1 and 3649 show ONE warning with the number in it", async () => {
+    for (const value of [null, "", "3650"]) {
+      await stateWith(value);
+      expect(await warnings(), String(value)).toEqual([]);
+    }
+    for (const n of [30, 1, 3649, 31, 29]) {
+      await stateWith(String(n));
+      expect(await warnings(), String(n)).toEqual([WARNING(n)]);
+    }
+  });
+
+  it("the Settings row: default 3650, no value when blank, the value when stored", async () => {
+    await stateWith(null);
+    expect(await row()).toMatchObject({ default: "3650", value: null, isDefault: true });
+    await stateWith("30");
+    expect(await row()).toMatchObject({ default: "3650", value: "30", isDefault: false });
+  });
+
+  it("the staging seed does not store the setting (so the staging site opens every file)", () => {
+    const seed = readFileSync(new URL("../src/staging/seed.ts", import.meta.url), "utf8");
+    expect(seed).not.toMatch(/receipt_archive_after_days/);
   });
 });

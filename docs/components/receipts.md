@@ -30,8 +30,9 @@ history and never among the receipts, has its own section,
   aside**, newest first, each row with a small preview (images, fetched a few
   at a time as they come into sight) or a PDF mark, who added it and when, its
   size, the business or *business not known*, and the note. Tapping opens the
-  original large (a PDF opens in a new tab). A file older than a month is
-  **archived** and is not opened unasked: see
+  original large (a PDF opens in a new tab). Every file is opened as it comes;
+  only if an admin has stored a number of days in `receipt_archive_after_days`
+  (off by default) is an older file **archived** and not opened unasked: see
   [Archived files](#archived-files-card-p5-12c).
 - **Admin and manager**, in that view: **Set aside** (it is not a receipt; a
   reason of 3 to 300 characters; it stays on file under *Set aside*),
@@ -939,56 +940,71 @@ changed, nothing changes; if something did, the new one replaces the old
 
 ### Archived files (card P5-12c)
 
-> **Corrected Dec 6, 2026: do not set the storage rule this section describes.**
-> The owner's first Cloudflare bill for it showed why: infrequent-access
-> operations are billed by the million, rounded up, with none included, so five
-> files moved and five reads cost US$9.90 in one month
-> ([R2 pricing](https://developers.cloudflare.com/r2/pricing/)), where ordinary
-> storage is free for the first 10 GB. At this store's size the archive class
-> costs far more than it saves (it would pay only above about 1,800 GB of old
-> receipts). The app's behaviour below is unchanged and harmless: with no rule on
-> the bucket, set `receipt_archive_after_days` to 3650 and no file is treated as
-> archived. The steps are in the
-> [hosted setup checklist](../guides/hosted-setup-checklist.md).
+> **Off unless someone turns it on (Dec 7, 2026), and do not set the storage
+> rule this section describes.** The owner's first Cloudflare bill for the
+> rule showed why: infrequent-access operations are billed by the million,
+> rounded up, with none included, so five files moved and five reads cost
+> US$9.90 in one month ([R2 pricing](https://developers.cloudflare.com/r2/pricing/),
+> read Dec 6), where ordinary storage is free for the first 10 GB. At this
+> store's size the archive class costs far more than it saves (it would pay
+> only above about 1,800 GB of old receipts). So the setting
+> `receipt_archive_after_days` is **blank by default, and blank means off**:
+> no file counts as archived and the Receipts screen opens every file as it
+> does a recent one. A test fails if any doc or setting says to add the rule
+> ([the cost table](../guides/hosted-deploy.md#what-this-costs); the steps are
+> in the [hosted setup checklist](../guides/hosted-setup-checklist.md)).
 
-The owner's choice (Nov 28): recent receipt files stay at hand, and **after one
-month they move to cheaper archive storage**, the way a bank shows older
-statements. The move is **not the app's work**. It is a rule set on the
-storage: R2 moves a file to its "infrequent access" class after 30 days. An
-archived file still opens at once, but **each opening is charged a small
-retrieval fee**, and a rule cannot move a file back. So the app does what the
-bank's page does: it **says which files are archived, does not open them
-unasked, and opens one when a person asks**. It never moves, copies, deletes or
-re-classes a file, and it asks the storage nothing new (a structural test holds
-that).
+The owner's choice of Nov 28 was: recent receipt files stay at hand, and
+**after one month they move to cheaper archive storage**, the way a bank shows
+older statements. The move was **never the app's work**: it would be a rule set
+on the storage (R2 moving a file to its "infrequent access" class after 30
+days), and since Dec 6 nobody is advised to set it. The app's half is kept for
+anyone who does: an archived file still opens at once, but **each opening is
+charged a small retrieval fee**, and a rule cannot move a file back. So when
+the setting is on, the app does what the bank's page does: it **says which
+files are archived, does not open them unasked, and opens one when a person
+asks**. It never moves, copies, deletes or re-classes a file, and it asks the
+storage nothing new (a structural test holds that).
 
 **Which files.** One pure function, `isArchived(addedAt, now, afterDays)` in
 `ops/src/receipts/archive.ts`, decides from age. The app does not ask the
 storage which class a file is in: that would itself be a request per file.
-The setting **`receipt_archive_after_days`** (Settings, group *Other*; default
-30; a whole number from 1 to 3650; blank means 30) must simply be the same
-number of days as the storage rule.
+The setting **`receipt_archive_after_days`** (Settings, group *Other*) is:
 
-- **The boundary, exactly:** by Toronto calendar days. An original is archived
-  when **more than N Toronto calendar days** have passed since the day it was
-  added. With 30: added on Oct 28, it is still recent all through Nov 27
+| Stored | The app reads it as | Archived files | Settings screen |
+|---|---|---|---|
+| nothing, or blank (**the default**) | 3650 | none | no warning |
+| 3650 | 3650 | none (no file is ten years old) | no warning |
+| a whole number from 1 to 3649 | that number | files older than that many Toronto days | **one warning** (below) |
+| anything else that somehow got stored (0, a fraction, text, over 3650: Settings refuses them, but a row edited by hand could hold one) | 3650 | none | no warning |
+
+The code keeps the meaning of every stored value by making the default the
+"off" value (`DEFAULT_DAYS` is 3650 and the registry default is `"3650"`); a
+stored number from 1 to 3649 behaves exactly as it did before Dec 7. Before
+Dec 7 a blank meant 30.
+
+- **The boundary, exactly (when on):** by Toronto calendar days. An original is
+  archived when **more than N Toronto calendar days** have passed since the day
+  it was added. With 30: added on Oct 28, it is still recent all through Nov 27
   (30 days on) and archived from **Nov 28 00:00 Toronto** (31 days on). The
   hour of the day it was added does not matter, and a clock change never moves
   the boundary (days are counted on the calendar, not in blocks of 24 hours).
-- **Switching it off:** there is no "off". An admin sets a large number (3650,
-  ten years). The Settings screen says so.
-- **A bad stored value** (0, a fraction, text, over 3650: Settings refuses
-  them, but a row edited by hand could hold one) reads as 30.
-- **If the app's number and the storage rule disagree.** The app counts whole
-  calendar days after the day added, so it already lags a storage rule of the
-  same number of days by up to a day; the storage applies a rule on its own
-  schedule too (to be seen in the hosted rehearsal). *The app's number is
-  larger than the rule's:* files the storage has archived still look recent, so
-  the page opens their previews unasked and each costs the small fee. This is
-  the direction that costs money. *The app's number is smaller than the rule's:*
-  the page holds back previews of files that are still at hand; harmless, one
-  more press. If the day of lag matters, set the app's number one lower than
-  the rule's.
+- **Switching it off:** clear the setting (or store 3650). The Settings screen
+  says so.
+- **The warning** (one line in *Other*, for any stored number below 3650):
+  *Receipt files count as archived after N days. That is only right if the
+  receipt storage has a rule that moves files to cheaper storage after N days,
+  which costs more than it saves at this size. Clear this to switch it off.*
+  The app cannot see the storage's rule, so it does not compare the two.
+- **If the setting is on and the storage rule's days differ.** The app counts
+  whole calendar days after the day added, so it already lags a storage rule of
+  the same number of days by up to a day; the storage applies a rule on its own
+  schedule too. *The app's number is larger than the rule's:* files the storage
+  has archived still look recent, so the page opens their previews unasked and
+  each costs the small fee. *The app's number is smaller than the rule's:* the
+  page holds back previews of files that are still at hand; harmless, one more
+  press. If the day of lag matters, set the app's number one lower than the
+  rule's.
 
 **Every answer that lists or describes an original carries `archived: true |
 false`**, worked out on the server with the call's own `now`, never on the page:
@@ -1206,8 +1222,9 @@ settings, so the screen shows the setting's name until one is typed.
   connection cut before an answer says so, and that a file over the limit may be
   why.
 
-- **An archived file is never opened unasked** (card P5-12c): the page shows a
-  tile and a button instead; the server, not the page, says which files are
+- **An archived file is never opened unasked** (card P5-12c; only when the
+  setting is on, and it is off unless a number below 3650 is stored): the page
+  shows a tile and a button instead; the server, not the page, says which files are
   archived; the app never moves, copies, deletes or re-classes a file, and
   asks the storage nothing about its class.
 
@@ -1329,7 +1346,8 @@ Read from the code and the platforms' documentation, not yet tried on a phone:
 
 | Suite | Holds down |
 |---|---|
-| `ops/test/receipt-archive.test.ts` | card P5-12c, against a real database with the in-memory bucket, the RPCs through the real router, the file route's handler with an injected clock and the tools through the SDK client: `isArchived` as a table at its edges (the day before, the day of and the day after the boundary, the hour of the day added, the November and March clock changes, the setting at 1, 30 and 3650, a bad setting reading as 30, an invalid date); the setting's reader; the tile's words; `archived` right for a recent and an archived original in the same list for the inbox, an employee's own list, Set aside, Put back, Change business, the review and a confirmed receipt's view, changing at once with the setting; no storage call to list; the setting on the Settings screen (listed, validated in words, admin only); the file route's headers for a recent original pinned byte for byte and an archived one's with the one cache header, who may unchanged for every role and for no session; the audit row once per person, original and Toronto day (not for a recent file, a refusal or a missing object; one row for opens at the same moment); `receipts_to_read`'s flag, `receipt_original`'s words and data on an archived original, the descriptions, the tool list unchanged; nothing under `ops/src/receipts/` deleting, copying or moving a file |
+| `ops/test/receipt-archive.test.ts` | card P5-12c, against a real database with the in-memory bucket, the RPCs through the real router, the file route's handler with an injected clock and the tools through the SDK client: `isArchived` as a table at its edges (the day before, the day of and the day after the boundary, the hour of the day added, the November and March clock changes, the setting at 1, 30 and 3650, a bad setting reading as the default, off; an invalid date); the setting's reader; the tile's words; `archived` right for a recent and an archived original in the same list for the inbox, an employee's own list, Set aside, Put back, Change business, the review and a confirmed receipt's view, changing at once with the setting; no storage call to list; the setting on the Settings screen (listed, validated in words, admin only); the file route's headers for a recent original pinned byte for byte and an archived one's with the one cache header, who may unchanged for every role and for no session; the audit row once per person, original and Toronto day (not for a recent file, a refusal or a missing object; one row for opens at the same moment); `receipts_to_read`'s flag, `receipt_original`'s words and data on an archived original, the descriptions, the tool list unchanged; nothing under `ops/src/receipts/` deleting, copying or moving a file; off by default (Dec 7, card R11): blank, no row, a bad stored value and 3650 archive nothing even for a year-old file, 30 and 1 archive as before, 3649 nothing at this age, the file route and the inbox agree, the Settings answer's default, description and the one warning for 30, 1, 3649, 31 and 29 (none for blank or 3650), and the staging seed storing no value |
+| `tests/suites/no-archive-class.js` | card R11: no file under `docs/` or `ops/` tells a reader to add the Infrequent Access class (a "do not" sentence is allowed only in four listed files); nothing in `ops/wrangler.toml`, `ops/tools`, the workflows, `ops/package.json` or `ops/src` sets a storage class or a lifecycle transition; the rules shown failing on the old checklist sentence |
 | `ops/test/receipt-inbox.test.ts` | through the Worker's own `fetch` with the in-memory bucket: each of the five types kept with the type its bytes say, whatever was sent; the exact signatures; SVG, HTML, zip, GIF, empty, cut-short refused with nothing stored or written; over the limit refused before the body is read, a lying `Content-Length` stopped at its claim, the limit following the setting; byte for byte and the real SHA-256; the same bytes twice (and twice at once on two connections) one object and one row; no `delete` under `src/receipts/`, no key reused, the database role unable to remove or rewrite; set aside and put back leaving the object and hash; who may add, list, view, set aside and change business; a foreign `Origin`; the view's headers for an image and a PDF, no cookie, no CORS, the same 404 for a forbidden and a missing id, no answer without the header; the audit rows; names and notes cleaned and kept out of the key; a failure after the object was stored; no other table moved |
 | `ops/test/receipt-revisions.test.ts` | card P5-18, against a real database through the real router: an updated invoice of a receipt on the books offered and confirmed by a manager (the old voided with the reason, its original set aside, no redo draft, the books counting only the update, the audit rows); of a draft (its original set aside, nothing voided); the same figures a copy and refused; card R2: a copy of a receipt on the books refused for a manager and an admin, with or without a reason or `replaces`, the review and the sheet saying so, the books and the cost history unchanged, set aside with its reason; voiding the original makes the copy confirmable; two drafts copying each other, the first confirmed and the other then refused; only the offered receipt replaceable (another, another business's, junk); who may; another failed check still needing a reason; an update of an update; the database's unique index, foreign key and final row |
 | `ops/test/receipt-emails.test.ts` | card P5-13: the message id's normal form (a table, and the SQL function agreeing); one email found in both spellings and an original stored before the card; a whole scan over five fictional emails played as the assistant and a second scan that is a no-op; `receipt_email_done` (refusals both ways, again keeps the first-seen time, audit rows, a read key refused, the daily cap); the attachment and print rules, a print that is not a PDF refused at the PUT, the database's checks and grants; hostile subject, sender, attachment name and note; the call record and audit log without email text; nothing under `ops/src/` naming a mail host, library or protocol; `rpcGetReceiptEmails` per role and paging. See [assistants](assistants.md) |
@@ -1353,6 +1371,21 @@ Read from the code and the platforms' documentation, not yet tried on a phone:
 
 ## History
 
+- **Dec 2026 (card R11, Dec 7): archiving is off by default; the storage rule costs more than it saves.**
+  No ADR recorded the archive decision (card P5-12c was a plan of Nov 28 and a
+  setting), so this is where its change is written. On Dec 6 Cloudflare billed
+  US$9.90 for five R2 Infrequent Access Class A operations (US$9.00) and five
+  Class B (US$0.90): that class has no free allowance, bills by the million with
+  one operation counted as a million, and a rule moving a file into it is itself
+  an operation ([R2 pricing](https://developers.cloudflare.com/r2/pricing/), read
+  Dec 6). Commit 29f1b9d stopped the checklist advising the rule; this card made
+  **blank mean off**: `DEFAULT_DAYS` and the registry default are 3650 (so every
+  stored number keeps its meaning), a stored number from 1 to 3649 still
+  turns archiving on exactly as before, and the Settings screen shows **one
+  warning** for such a number (and none for blank or 3650). Nothing else about
+  receipts changed, nothing inside Apps Script, and the staging seed stores no
+  value. The guard `tests/suites/no-archive-class.js` fails if a doc says to add
+  the class or the configuration sets it.
 - **Dec 2026 (card S2, review B2):** *On the books* has a **Download (CSV)** button beside *Show* (admin, manager, payroll admin): a file of the receipts on the books of that business for a range, the totals the list's, voided and replaced receipts added only on request ([ADR-0043](../adr/0043-exports-are-plain-csv-through-single-use-tickets.md); [the owner's guide](../guides/exports.md)).
 
 - **Dec 2026 (card S6, review B7, B8 and B10):** filing by hand takes fewer
@@ -1383,7 +1416,7 @@ Read from the code and the platforms' documentation, not yet tried on a phone:
   a sheet now holds its own. The review is tighter and its original can be
   folded to a thin bar. No server change.
 - **Nov 2026 (card P5-12c):** archived files. After a month (the setting
-  `receipt_archive_after_days`, which must match the storage's own rule) a
+  `receipt_archive_after_days`, which then had to match the storage's own rule; **off by default since Dec 7**) a
   file counts as archived: every answer that describes an original says so
   (`archived`), the Receipts screen shows a tile and a button **Open the
   original** instead of fetching it unasked (the row's preview, the large view,

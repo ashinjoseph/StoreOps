@@ -32,6 +32,7 @@ shared globals, which hid at least one ordering-dependent pass.
 | `import-perf` | a bulk paste costing a fixed number of master reads, and the dedup keys |
 | `link` | the dashboard link on the close message — appended view, or no link at all |
 | `lotto-payout` | netting, reserve-fed-to-till derived from two counts, no double-counted top-up |
+| `no-archive-class` | card R11: no file under `docs/` or `ops/` tells a reader to add the paid Infrequent Access storage class or a rule moving files into it (a "do not" sentence is allowed only in four listed files); `ops/wrangler.toml`, `ops/tools`, the workflows, `ops/package.json` and `ops/src` set no storage class and no lifecycle transition; the rules are shown failing on the old checklist sentence |
 | `notifier` | the wire payload, flattening, and what a Meta rejection reports back |
 | `ops-schema-contract` | the Postgres contract covers every migrated tab and column, leaves out the deprecated ones by name, no money default, append-only audit grants |
 | `ops-ui-build` | the Worker's copy of the page: no template tags, transport loaded first, the three unmoved screens out of the More drawer and nothing else changed, build fails loudly on altered input; the Settings screen (opsOnly, admin only, its two calls named only by its own functions, escaped) |

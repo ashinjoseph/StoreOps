@@ -1,13 +1,18 @@
 // Which receipt originals are "archived" (card P5-12c; docs/components/receipts.md, "Archived files").
 //
 // The owner's choice (Nov 28): recent files stay at hand, and after a month they move to cheaper archive
-// storage, the way a bank shows older statements. The MOVE is not the app's work: it is a rule on the
+// storage, the way a bank shows older statements. The MOVE is not the app's work: it would be a rule on the
 // storage (R2's "infrequent access" class after N days). An archived file still opens at once, but every
 // opening is charged a small fee, so the page and the assistants' door must not open one unasked.
 //
+// OFF BY DEFAULT (Dec 7). On Dec 6 the owner was billed US$9.90 for five operations in that class: it has no
+// free allowance and rounds every operation up to a million, so the rule costs more than it saves at this
+// size, and nobody should add it. With no stored value (or 3650, the most the setting takes) no file counts
+// as archived; a stored number from 1 to 3649 turns the behaviour on, for someone who has such a rule.
+//
 // The app never asks the storage which class a file is in (that would itself be a request per file). It
 // works the answer out from the file's age with ONE pure function, `isArchived`, and the setting
-// `receipt_archive_after_days` must simply match the storage rule's days.
+// `receipt_archive_after_days`, when it is on, must simply match the storage rule's days.
 //
 // The boundary, exactly: by Toronto calendar days. An original is archived when the number of Toronto
 // calendar days from the day it was added to the day of `now` is MORE THAN the setting. With 30: added
@@ -21,7 +26,8 @@ import type { Config } from "../lib/config";
 import { wallClock } from "../lib/dates";
 
 export const SETTING = "receipt_archive_after_days";
-export const DEFAULT_DAYS = 30;
+/** The default is the "off" value: ten years, so no file is that old. A blank, or anything not allowed, reads as this. */
+export const DEFAULT_DAYS = 3650;
 export const MIN_DAYS = 1;
 export const MAX_DAYS = 3650;
 
@@ -34,7 +40,7 @@ function wholeDays(v: unknown): number | null {
 
 /**
  * The setting as the app reads it: plain whole-number text from 1 to 3650; blank, and anything that
- * somehow got stored but is not one (0, -1, 1.5, "abc", "30 days"), reads as 30. Never throws.
+ * somehow got stored but is not one (0, -1, 1.5, "abc", "30 days"), reads as 3650: archiving off. Never throws.
  */
 export function archiveAfterDays(config: Config): number {
   const text = config.value(SETTING).trim();
@@ -50,7 +56,7 @@ function torontoDayNumber(d: Date): number {
 /**
  * True when an original added at `addedAt` is archived at `now`, with the rule of `afterDays` days:
  * more than `afterDays` Toronto calendar days have passed since the day it was added. `afterDays` that is
- * not a whole number from 1 to 3650 counts as 30. An invalid date is never archived (nothing is
+ * not a whole number from 1 to 3650 counts as 3650 (off). An invalid date is never archived (nothing is
  * claimed about a file whose age is not known).
  */
 export function isArchived(addedAt: Date, now: Date, afterDays: number): boolean {

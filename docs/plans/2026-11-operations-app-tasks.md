@@ -1944,15 +1944,33 @@ opened in a browser at phone size after each wave with no page error.
   last four digits; the iPhone download flow was reasoned, not tried.
 - `AGENTS.md` still says the page is about 6k lines (it is about 12k).
 
-**A cost found on the owner's Cloudflare bill (Dec 6).** US$9.90 of metered
-usage in the period from Nov 27: 5 R2 "infrequent access" writes (US$9.00) and
-5 reads (US$0.90), billed by the million and rounded up. The checklist's advice
-to move old receipt files to that class (card P5-12c, the owner's choice of
-Nov 28) is wrong for a store this size and has been reversed in the guides: no
-such rule on any bucket, and `receipt_archive_after_days` set to 3650. Which
-bucket's rule made the ten operations is for the owner to look up (R2, each
-bucket, Settings, Object lifecycle rules); the tools available here cannot
-read a bucket's rules or the bill.
+**A cost found on the owner's Cloudflare bill (Dec 6), and what was done.**
+US$9.90 of metered usage in the period from Nov 27: 5 R2 "infrequent access"
+writes (US$9.00) and 5 reads (US$0.90), billed by the million and rounded up,
+with no free allowance for that class. The bucket's own metrics placed all
+ten in `storeops-receipts` in the hour it was created and configured (early
+Dec 5, Toronto time), with nothing ever stored in that class: they were the
+setup actions for the archive rule of card P5-12c (the plan of Nov 28), which
+the setup checklist had recommended. The cost table in the deploy guide already said R2's allowance was
+"Standard storage only"; the two were never read against each other.
+
+- The owner deleted the rule (Dec 7). Nothing recurs unless that class is
+  touched again.
+- The checklist and the receipts page now advise against any such rule.
+- Card R11 (landed Dec 7): receipt archiving is **off unless a number is
+  stored** (blank and 3650 both mean off; a stored number shows one warning);
+  the cost table is one row per thing the app turns on, with its allowance,
+  billing unit, rounding and pricing page; the checklist opens its cost
+  section with the rule that any step configuring a paid-capable service
+  states its pricing in that table in the same change; and a suite,
+  `tests/suites/no-archive-class.js`, fails if a guide or a config ever again
+  tells someone to use that storage class.
+- Still for the owner: the seven-year lock on `storeops-receipts` is not set
+  (it can wait for the switch); a budget alert at US$1 would show a charge
+  the day it happens; and whether the same pricing rule should go into
+  `AGENTS.md` as a hard rule.
+- Not re-read from their pricing pages (marked so in the table): static
+  assets, the Workers Paid plan's rounding, GitHub's own page.
 
 Not started: the consolidation list (section C of the review: after the
 switch), the paid plan, and whether the nightly Google Sheet copy is still
