@@ -2910,3 +2910,11 @@ copy, restore into a third database, equal). Changed tests: `backup-restore.test
 database and one elsewhere; `--environment` in the arguments; the old flag's new sentence) and
 `legacy-purchases.test.ts` (a database elsewhere is refused for want of a CA, with or without the old flag). New
 tests written first and seen failing against the code at 2ddff63. Nothing changes inside Apps Script.
+
+**A lock on the backup bucket, and a timing test that no longer trips on a busy machine (Dec 10).** The owner
+asked for a no-cost backup that can be restored, like the other project's: the nightly copy is that already; what
+was missing is a 30-day bucket lock on `storeops-backups`, now in the setup checklist, the runbook (1.3) and the
+cost table (Cloudflare's bucket-locks page, read Dec 10: a lock outranks the 90-day rule, which removes a copy once
+its lock ends). `ops/test/signin-limits.test.ts`: the band of sign-in times is taken from the lower quartile of
+twelve rounds (it was the median of eight, which a shared CI runner pushed to 1.52 against the limit of 1.5 once);
+the limit and the exact count of PIN checks are unchanged. The ledger records the owner's answers of Dec 10.

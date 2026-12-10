@@ -113,7 +113,12 @@ purpose, after the switch has settled.
 - `storeops-receipts`: private, with the **seven-year lock** (added Dec 9).
   **No rule that moves files to "infrequent access"**, on this or any bucket
   ([why](hosted-setup-checklist.md#3-cloudflare)).
-- `storeops-backups`: private, with the rule **delete after 90 days**.
+- `storeops-backups`: private, with the rule **delete after 90 days**, and a
+  **bucket lock of 30 days** (Settings, **Bucket lock rules**, **Add rule**:
+  all objects, 30 days). The app writes a copy of every table there each
+  night at 03:00; for its first 30 days no copy can be deleted or overwritten
+  by anyone. This is the backup, it costs nothing at this size, and part 2
+  has you restore one.
 
 ### 1.4 Your computer (about 20 minutes)
 

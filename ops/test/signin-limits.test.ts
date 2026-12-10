@@ -533,19 +533,23 @@ describe("nothing tells a wrong name, a switched-off person, a person with no PI
     } finally {
       spy.mockRestore();
     }
-    // Measured: eight rounds, the four kinds interleaved, wall time through the router; the median of each.
+    // Measured: twelve rounds, the four kinds interleaved, wall time through the router; the lower quartile of each.
+    // The lower quartile, not the median: on a shared machine noise only ever ADDS time (a pause, a busy neighbour),
+    // so the fast end of each kind's times is the honest one. With eight rounds and the median, CI once measured a
+    // band of 1.52 against the limit of 1.5 (Dec 10) on code that measures 1.1 here; a kind that skipped its PIN
+    // check would be about five times faster at either end, and the spy above fails first in any case.
     const times = new Map<string, number[]>(CASES.map(([l]) => [l, []]));
-    for (let round = 0; round < 8; round++) {
+    for (let round = 0; round < 12; round++) {
       for (const [label, name, pin] of CASES) {
         const t0 = performance.now();
         await signIn(name, pin, { now: at(round) });
         times.get(label)!.push(performance.now() - t0);
       }
     }
-    const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] as number;
-    const medians = CASES.map(([l]) => median(times.get(l)!));
+    const lowerQuartile = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 4)] as number;
+    const medians = CASES.map(([l]) => lowerQuartile(times.get(l)!));
     const band = Math.max(...medians) / Math.min(...medians);
-    console.log(`R1 timing medians (ms): ${CASES.map(([l], i) => `${l} ${medians[i]!.toFixed(1)}`).join(", ")}; band ${band.toFixed(2)}`);
+    console.log(`R1 timing, lower quartile of 12 (ms): ${CASES.map(([l], i) => `${l} ${medians[i]!.toFixed(1)}`).join(", ")}; band ${band.toFixed(2)}`);
     expect(band).toBeLessThan(1.5);
   });
 });

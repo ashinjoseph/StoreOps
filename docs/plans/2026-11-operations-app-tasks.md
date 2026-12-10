@@ -859,6 +859,19 @@ The new address is a `workers.dev` one, which Cloudflare's own page calls meant 
 business-critical and recommends a custom domain for production: a domain of the store's could be put in
 front later without changing anything else.
 
+**The owner's answers (Dec 10, after cards K1 to K5).** (1) The frozen public pages name the day of the last
+shift on record: yes. (2) No warning on *Install Weekly Auto-Trigger* while frozen: after the switch the Sheet
+is not used at all, only the app. (3) Asked for a backup "like the other project's, at no cost, that can be
+restored": that is the nightly copy (every night, kept 90 days, about 5 MB each, restorable into a new hosted
+database since card K5). What the other project's backup bucket has and this one lacked is a 30-day lock; it is
+now in the checklist, the runbook (1.3) and the cost table. How that project makes its copies was not looked
+at (it is not this repository). (4) "Merge to main": done on Dec 10, by fast-forward, once the branch's own
+checks were green.
+**A check that failed once in CI (Dec 10).** `ops/test/signin-limits.test.ts`, "their times fall in one
+band", measured 1.52 against its limit of 1.5 on a shared runner, on code that measures 1.1 locally. It now
+takes the lower quartile of twelve rounds instead of the median of eight (noise only adds time); the limit is
+unchanged, and the exact count of PIN checks is still asserted first.
+
 **A number that changes at the switch:** the first real dry run (P4-04) left 4 settings rows out on purpose.
 Once the Sheet's `config` tab has the two freeze settings (`app_read_only`, `app_moved_to_url`: card K1), the
 import leaves 6 out, and the check lists the two new ones as "old-app setting …". The runbook compares against
