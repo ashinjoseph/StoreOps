@@ -2930,3 +2930,9 @@ refuses the placeholder and staging's id. The changed tests were seen failing ag
 and the setup checklist still spoke of room for four more schedules; since card K3 each Worker has one. Seen in
 the owner's first production run, made on purpose to try the settings: it stopped, as it should, at the
 environment check (the database says staging), with nothing migrated or deployed. The ledger records the run.
+
+**Two libraries updated after `npm audit` reported four findings (Dec 10).** `ws` 8.21.0 to 8.23.1 (a
+memory-exhaustion denial of service; reached only through wrangler's local dev server) and `cross-spawn` 7.0.6 to
+7.1.2 (command injection when starting batch files on Windows; pulled in by the MCP SDK for a transport the app
+never uses, and a Worker cannot start a process). With them wrangler moves from 4.168.0 to 4.172.1. Only
+`ops/package-lock.json` changes. Neither finding was in code the deployed app runs; `npm audit` now reports none.
