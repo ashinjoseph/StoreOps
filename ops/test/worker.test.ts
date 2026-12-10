@@ -242,17 +242,17 @@ describe("set-pin tool", () => {
     return { code, out: out.join("\n"), err: err.join("\n") };
   };
 
-  it("refuses a database that is not on this machine, and never prints the PIN", async () => {
+  it("refuses a database that is not on this machine when no CA is given (card K4), and never prints the PIN", async () => {
     const r = await run(["S1", "9876"], { OPS_DB_APP_URL: "postgres://ops_app:x@db.example.com:5432/ops", PIN_PEPPER: PEPPER });
     expect(r.code).not.toBe(0);
     expect(r.out + r.err).not.toContain("9876");
-    expect(r.err).toContain("db.example.com");
+    expect(r.err).toContain("the database is on another computer and no CA certificate was given");
   });
 
   it("sets a PIN that then signs in, printing only the confirmation", async () => {
     await db.query("insert into ops.staff (staff_id, name, active, role, companies_authorized) values ('S9', 'Cy Tester', true, 'employee', 'vape')");
     const r = await run(["S9", "2468"], { OPS_DB_APP_URL: testDb.appUrl, PIN_PEPPER: PEPPER });
-    expect(r).toEqual({ code: 0, out: "PIN set for S9", err: "" });
+    expect(r).toEqual({ code: 0, out: "this database says it is: not marked\nPIN set for S9", err: "" });
     const login = await rpc("rpcLogin", ["Cy Tester", "2468"]);
     expect(((await login.json()) as { result: { success: boolean } }).result.success).toBe(true);
   });

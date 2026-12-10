@@ -460,7 +460,7 @@ describe("the tool pin:set", () => {
     const out: string[] = [];
     const err: string[] = [];
     const code = await setPinTool(["S_003", "3333"], { OPS_DB_APP_URL: testDb.appUrl, PIN_PEPPER: PEPPER }, { out: (l) => out.push(l), err: (l) => err.push(l) });
-    expect([code, out, err]).toEqual([0, ["PIN set for S_003"], []]);
+    expect([code, out, err]).toEqual([0, ["this database says it is: not marked", "PIN set for S_003"], []]);
     hashesSeen.add((await owner.one<{ h: string }>("select pin_hash as h from ops.staff where staff_id = 'S_003'")).h);
     expect(await logRows()).toMatchObject([{ staff_id: "S_003", fields: ["pin"], actor: "tool:pin:set", db_session_user: "ops_app" }]);
     // and its audit row is in the same transaction as before

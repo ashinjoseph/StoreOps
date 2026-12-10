@@ -260,6 +260,7 @@ day in progress and a scheduled day are not touched.
 | `ops/test/signin-limits.test.ts` | "Let them sign in" through the real router: who may press it for whom (admin for anyone, manager for an employee, nobody else, never someone switched off); the pass gets a new phone in once, past a name lock, a full address and a paused store, for 15 minutes; a PIN change and a switch-off drop the person's device tokens |
 | `tests/suites/ui-signin-devices.js` | the button is on everyone switched on for an admin and on employees for a manager, its id escaped; it sends `rpcAllowSignIn` through `call` and shows the answer or the server's words |
 | `ops/test/staff-change-log.test.ts` (card R9) | through the real router as `ops_app`: a rate, a role, the on/off switch both ways, the tills, a role and a rate together, a PIN set and reset, a person added by an admin and by a manager each leave exactly one row naming the acting person and the right fields; a name, email or note leaves none; a refused change leaves none; no column of any row holds a PIN hash, salt or hash bytes; by hand as `ops_app` with no setting (and an empty one), as the owner, after `SET ROLE`, and an insert by hand: the change succeeds and the row has no actor and the right database login; update, delete, truncate and a direct insert on the log, disabling, dropping or replacing the trigger or its function, the sequence and `session_replication_role` refused (`42501`); the owner can switch it off (the honest limit); every staff write in the code calls `actAs` first; `pin:set` names itself; a read call sends no setting and a staff write exactly one; migration 0023 twice and onto a database at 0022 with people gives the same catalog and logs nobody already there |
+| `ops/test/owner-tools-tls.test.ts` (card K4) | `pin:set` against a database that says production: refused without `--environment production` (or with another), the PIN hash unchanged; with it, set; an unmarked database on another computer refused over TLS; no CA refused before a connection is opened; the PIN is never printed |
 | `ops/test/import-tool.test.ts`, `seed-staging.test.ts`, `backup-restore.test.ts` (card R9) | the import logs each person it adds as `tool:import:sheet` (as `ops_app`), the staging seed as `tool:seed-staging` (as the owner); a restore brings the log back exactly as the copy held it, adds no row, and leaves the trigger on (*always*) recording the next change |
 | `tests/suites/ui-staff-admin.js` | the entry is `opsOnly`, for admin and manager only; a manager's sheet has no rate, role, email or notes; PIN boxes are password boxes; a blank rate is "no rate set"; the PIN goes to `call` only (not the cache, a toast or storage); the preview and after-save words; the built page keeps the screen |
 
@@ -290,3 +291,9 @@ day in progress and a scheduled day are not touched.
   admin's list for everyone switched on and on a manager's for employees;
   setting a PIN and deactivating forget the person's known phones
   ([ADR-0034](../adr/0034-sign-in-limits-and-known-devices.md)).
+- **Dec 10, 2026 (card K4):** `pin:set` follows the owner's tools' rule: a
+  database on this computer as before; any other only over TLS with its
+  certificate checked against `OPS_DB_CA_CERT_FILE` (or `OPS_DB_CA_CERT`); it
+  prints what the database says it is first, and writes to one that says
+  staging or production only with `--environment` naming it
+  ([hosted-deploy](../guides/hosted-deploy.md#running-the-import-and-the-check-against-the-hosted-database)).

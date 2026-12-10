@@ -14,7 +14,9 @@
  *   OPS_DB_APP_URL   postgres://ops_app:...@127.0.0.1:port/db   the database to load
  *
  * It refuses a database that is not on this computer (127.0.0.1 or localhost) unless it is given
- * --yes-load-into-a-database-that-is-not-on-this-computer. --as is the staff id of an ACTIVE ADMIN: this is a
+ * --yes-load-into-a-database-that-is-not-on-this-computer, and then reaches it only over TLS with its certificate
+ * checked against the CA in OPS_DB_CA_CERT_FILE (or OPS_DB_CA_CERT): the owner's tools' rule (card K4,
+ * src/db/tls.ts toolClientConfig); without a CA it is refused before anything is sent. --as is the staff id of an ACTIVE ADMIN: this is a
  * local tool the owner runs on their own computer, and the audit row says so.
  *
  * The same file (SHA-256) again adds nothing and says so. A changed file is refused while another is in the
@@ -34,6 +36,7 @@ import { basename, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isLocalUrl } from "../src/backup/restore.ts";
 import { connect } from "../src/db/client.ts";
+import { describeToolConnectFailure, readCaCert, TlsSettingError, toolClientConfig } from "../src/db/tls.ts";
 import { withTransaction } from "../src/db/tx.ts";
 import { readWorkbook, XlsxError, type XlsxSheet } from "../src/export/xlsx.ts";
 import { formatDate } from "../src/lib/dates.ts";
@@ -105,6 +108,7 @@ export function parseArgs(argv: readonly string[]): Args | string {
 /** A line about a failure that never quotes a value: a database error is its code and names, not its message. */
 export function describeFailure(e: unknown): string {
   if (e instanceof LegacyRefused || e instanceof XlsxError) return e.message;
+  if (e instanceof TlsSettingError) return `${e.message}. Nothing was written.`;
   const o = (typeof e === "object" && e !== null ? e : {}) as Record<string, unknown>;
   if (typeof o["code"] === "string") {
     const names = [
@@ -192,7 +196,12 @@ export async function main(argv: readonly string[], env: Readonly<Record<string,
     const read: ReadResult = readRows(table.rows, cols, formatDate(now));
     const fileName = cleanFileName(basename(args.file));
 
-    db = await connect(url);
+    const config = toolClientConfig(url, { caCert: readCaCert(env) });
+    try {
+      db = await connect(config);
+    } catch (e) {
+      throw new LegacyRefused(`${describeToolConnectFailure(e)}. Nothing was written.`);
+    }
     let outcome: LoadOutcome | undefined;
     try {
       await withTransaction(db, async (tx) => {

@@ -33,7 +33,10 @@ export interface Io {
   err(line: string): void;
 }
 
-/** The flag that allows a database that is not on this computer. Named as a warning on purpose. */
+/**
+ * The flag that once allowed a database that is not on this computer. Card K4: a restore is for a scratch database
+ * here only, so the flag is still recognised, and refused in words.
+ */
 export const REMOTE_FLAG = "--yes-load-into-a-database-that-is-not-on-this-computer";
 
 interface Args {
@@ -90,12 +93,14 @@ export async function main(argv: readonly string[], env: Readonly<Record<string,
     io.err(USAGE);
     return 2;
   }
-  if (!args.allowRemote && !isLocalUrl(url)) {
-    io.err("restore-nightly: that database is not on this computer (127.0.0.1 or localhost). Nothing was written. A restore loads into a database you have just made here.");
+  if (!isLocalUrl(url)) {
+    io.err(
+      `restore-nightly: that database is not on this computer (127.0.0.1 or localhost). Nothing was written. A restore loads into a database you have just made here${args.allowRemote ? `; ${REMOTE_FLAG} is no longer accepted` : ""}.`,
+    );
     return 1;
   }
   try {
-    const report = await restoreNightly({ dir: args.dir, databaseUrl: url, dryRun: args.dryRun, allowRemote: args.allowRemote, out: (l) => io.out(l) });
+    const report = await restoreNightly({ dir: args.dir, databaseUrl: url, dryRun: args.dryRun, out: (l) => io.out(l) });
     return report.outcome === "not-restored" ? 1 : 0;
   } catch (e) {
     io.err(`restore-nightly: ${describeFailure(e)}`);

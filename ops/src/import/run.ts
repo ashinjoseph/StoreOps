@@ -8,7 +8,11 @@
 //                      person accepted; otherwise roll back. Nothing is ever deleted.
 //
 // The caller (tools/import.ts) owns the process: arguments, environment, printing, files.
-import pg from "pg";
+import type pg from "pg";
+import { markLine, ownerReadMark, toolWriteRefusal } from "../db/environment-owner";
+import { isLocalAddress, TlsSettingError } from "../db/tls";
+import { openToolClient as openClient, ToolConnectError } from "../db/tool-connect";
+import type { Environment } from "../environment";
 import { checkCounts, checkEmpty, checkMigrations, checkSchemaShape, checkStore } from "./database-checks";
 import { ImportRefused } from "./errors";
 import { readExportDir, type ExportDir } from "./export-dir";
@@ -27,6 +31,14 @@ export interface RunOptions {
   contract?: Contract;
   migrationsDir?: string;
   storeId?: string;
+  /** Card K4: the database's CA certificate (PEM text); required for a database that is not on this computer. */
+  caCert?: string | undefined;
+  /** Is this host this computer? Tests replace it to reach a TLS server by a name that is not local. */
+  isLocal?: (host: string) => boolean;
+  /** --environment: what the person says the database is. Required for one marked staging or production. */
+  environment?: Environment | null;
+  /** Where the line "this database says it is: ..." goes, before anything is written. */
+  say?: (line: string) => void;
 }
 
 export type Outcome = "committed" | "dry-run" | "not-committed";
@@ -161,6 +173,16 @@ export async function importTabs(client: pg.Client, options: ImportTabsOptions):
   return { result, rules, committed };
 }
 
+/** The connection, by the owner's tools' TLS rule (src/db/tls.ts); a refusal or a failure is an ImportRefused in words. */
+async function openToolClient(options: RunOptions): Promise<pg.Client> {
+  try {
+    return await openClient(options.databaseUrl, { caCert: options.caCert, ...(options.isLocal !== undefined ? { isLocal: options.isLocal } : {}) });
+  } catch (e) {
+    if (e instanceof TlsSettingError || e instanceof ToolConnectError) throw new ImportRefused(`${e.message}. Nothing was written.`);
+    throw e;
+  }
+}
+
 export async function runImport(options: RunOptions): Promise<RunResult> {
   const startedAt = new Date();
   const pepper = checkPepper(options.pepper);
@@ -171,14 +193,17 @@ export async function runImport(options: RunOptions): Promise<RunResult> {
   const accepted = options.acceptRejects ?? 0;
   const tableNames = sheetTables(contract);
 
-  const client = new pg.Client({ connectionString: options.databaseUrl });
-  // An idle connection the server drops would otherwise crash the process on an unhandled 'error'.
-  client.on("error", () => undefined);
-  await client.connect();
+  const client = await openToolClient(options);
   let result: LoadResult;
   let rules: RulesReport;
   let committed = false;
   try {
+    // Card K4: which database this is, said before anything is written; a staging or production one only when the
+    // command names it (--environment), and an unmarked one only on this computer.
+    const mark = await ownerReadMark(client);
+    options.say?.(markLine(mark));
+    const refusal = toolWriteRefusal(mark, isLocalAddress(options.databaseUrl, options.isLocal), options.environment ?? null);
+    if (refusal !== null) throw new ImportRefused(`${refusal}.`);
     ({ result, rules, committed } = await importTabs(client, {
       load,
       dryRun: options.dryRun,

@@ -1,6 +1,7 @@
 // npm --prefix ops run db:migrate  (reads OPS_DB_OWNER_URL, applies ops/migrations/*.sql)
 // OPS_DB_CA_CERT (optional): the database's CA certificate as PEM text. The hosted deploy sets it (card P2-10)
-// and the connection then verifies the server's certificate; see src/db/tls.ts.
+// and the connection then verifies the server's certificate; see src/db/tls.ts. Or OPS_DB_CA_CERT_FILE: a path to
+// the certificate file (card K4: Windows Command Prompt cannot hold the text in `set`); both set must agree.
 //
 // The local migrate command (card K2, ADR-0045). A database ON THIS COMPUTER (127.0.0.1, localhost, ::1) that is
 // not marked yet is marked `local` after the migrations, and a line says so; it never marks anything else, and
@@ -9,7 +10,7 @@
 import pg from "pg";
 import { commitOf, markIfUnmarked } from "../src/db/environment-owner.ts";
 import { migrate } from "../src/db/migrate.ts";
-import { describeConnectFailure, isLocalHost, migrationClientConfig } from "../src/db/tls.ts";
+import { describeConnectFailure, isLocalHost, migrationClientConfig, readCaCert } from "../src/db/tls.ts";
 
 const url = process.env["OPS_DB_OWNER_URL"];
 if (!url) {
@@ -27,7 +28,7 @@ export function isLocalDatabase(connectionString: string): boolean {
 }
 
 try {
-  const caCert = process.env["OPS_DB_CA_CERT"];
+  const caCert = readCaCert(process.env);
   const { applied } = await migrate(url, { log: (line) => console.log(line), caCert });
   console.log(applied.length === 0 ? "nothing to apply: database is up to date" : `applied ${applied.length} migration(s)`);
   if (isLocalDatabase(url)) {

@@ -27,7 +27,10 @@
  *   the import report (import-report.json) and the rejects.csv beside it;
  *   the database, from the environment:  OPS_DB_READ_URL   postgres://ops_read:...@host:port/db
  *     as ops_read (select only), in one `repeatable read, read only` transaction. The URL is
- *     never printed or stored.
+ *     never printed or stored. A database that is not on this computer is reached only over TLS
+ *     with its certificate checked against OPS_DB_CA_CERT_FILE (or OPS_DB_CA_CERT), by the
+ *     migrations' rule (card K4, src/db/tls.ts toolClientConfig); once connected it prints
+ *     "this database says it is: <mark>" (ops.environment). It only reads, so it needs no --environment.
  * It refuses (exit 1, nothing written) when the manifest or a tab file does not match, when the
  * import report is not the one for this export (workbook SHA-256) or is not of a committed import.
  *
@@ -42,7 +45,10 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import pg from "pg";
+import type pg from "pg";
+import { markLine, ownerReadMark } from "../src/db/environment-owner.ts";
+import { readCaCert, TlsSettingError } from "../src/db/tls.ts";
+import { openToolClient, ToolConnectError } from "../src/db/tool-connect.ts";
 import { compareExportToDatabase, parseImportReport, reportBelongsToExport, reportJson, reportMarkdown, ReconcileRefused, summaryLines } from "../src/cutover/compare.ts";
 import { readDatabase } from "../src/cutover/read-db.ts";
 import { ImportRefused } from "../src/import/errors.ts";
@@ -54,6 +60,11 @@ export interface Io {
   err(line: string): void;
 }
 
+export interface Deps {
+  /** Is this host this computer? Tests replace it to reach a TLS server by a name that is not local. */
+  isLocal?: (host: string) => boolean;
+}
+
 interface Args {
   dir: string;
   importReport: string;
@@ -62,7 +73,7 @@ interface Args {
 
 const USAGE =
   "usage: npm --prefix ops run reconcile:import -- <export-dir> --import-report <import-report.json> [--out <dir>]\n" +
-  "environment: OPS_DB_READ_URL (the database, as the ops_read role)";
+  "environment: OPS_DB_READ_URL (the database, as the ops_read role), OPS_DB_CA_CERT_FILE or OPS_DB_CA_CERT (a database not on this computer)";
 
 /** The arguments, or the line that says what is wrong. */
 export function parseArgs(argv: readonly string[]): Args | string {
@@ -91,6 +102,7 @@ export function parseArgs(argv: readonly string[]): Args | string {
 /** A line about a failure that never quotes a value or the database URL. */
 export function describeFailure(e: unknown): string {
   if (e instanceof ImportRefused || e instanceof ReconcileRefused) return e.message;
+  if (e instanceof TlsSettingError || e instanceof ToolConnectError) return `${e.message}. Nothing was compared.`;
   const o = (typeof e === "object" && e !== null ? e : {}) as Record<string, unknown>;
   if (typeof o["code"] === "string") {
     const code = o["code"];
@@ -140,7 +152,7 @@ function readImportReport(path: string): ReturnType<typeof parseImportReport> {
 }
 
 /** Returns the process exit code. */
-export async function main(argv: readonly string[], env: Readonly<Record<string, string | undefined>>, io: Io): Promise<number> {
+export async function main(argv: readonly string[], env: Readonly<Record<string, string | undefined>>, io: Io, deps: Deps = {}): Promise<number> {
   const args = parseArgs(argv);
   if (typeof args === "string") {
     io.err(`reconcile-import: ${args}`);
@@ -164,12 +176,10 @@ export async function main(argv: readonly string[], env: Readonly<Record<string,
     }
     const contract = readContract();
 
-    const client = new pg.Client({ connectionString: url });
-    // An idle connection the server drops would otherwise crash the process on an unhandled 'error'.
-    client.on("error", () => undefined);
-    await client.connect();
+    const client: pg.Client = await openToolClient(url, { caCert: readCaCert(env), ...(deps.isLocal !== undefined ? { isLocal: deps.isLocal } : {}) });
     let snapshot: Awaited<ReturnType<typeof readDatabase>>;
     try {
+      io.out(markLine(await ownerReadMark(client)));
       snapshot = await readDatabase(client, contract);
     } finally {
       await client.end().catch(() => undefined);

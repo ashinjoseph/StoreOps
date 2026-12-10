@@ -10,7 +10,7 @@ Run it locally, from `ops/` (after `npm ci`):
 3. `cp .dev.vars.example .dev.vars` (fake local values; git ignores it)
 4. Add a person to sign in as, then give them a PIN:
    `npm run db:psql`, `insert into ops.staff (staff_id, name, active, role, companies_authorized) values ('S1', 'Asha Example', true, 'manager', 'cstore,vape');`
-   then `npm run -s pin:set -- S1 4821` (refuses any database that is not local)
+   then `npm run -s pin:set -- S1 4821` (a database not on this computer only over TLS with its CA, and one that says staging or production only with `--environment`: card K4)
 5. `npm run dev`, then open http://localhost:8787 and sign in as "Asha Example"
 
 `npm run build:ui` builds the page from `../src/Index.html` (`dev` does it for

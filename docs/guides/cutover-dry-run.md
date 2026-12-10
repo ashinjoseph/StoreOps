@@ -218,6 +218,12 @@ database.
 - It compares the export with the database. Whether the export matches the
   live Sheet rests on the five checks in step 2.
 - It does not test the hosted setup (Cloudflare and the hosted database).
-  That is the hosted rehearsal in card P2-10.
+  That is the hosted rehearsal in card P2-10. The same import and check
+  against the hosted database (the address, the certificate, the
+  `--environment` flag) are in
+  [Running the import and the check against the hosted database](hosted-deploy.md#running-the-import-and-the-check-against-the-hosted-database).
+- Each command now prints first what the database says it is
+  (`this database says it is: local` after `db:reset`); a local database needs
+  no new flag.
 - A time inside the repeated hour of the November clock change is read as the
   first of the two.

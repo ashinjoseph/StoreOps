@@ -148,6 +148,19 @@ describe("it refuses, and leaves the database exactly as it was", () => {
     await refused(folder, new RegExp(`newest migration is ${here - 1}, older than the copy's ${here}`));
   });
 
+  it("a database that says production or staging (card K4: a restore is for a scratch database here); one that says local goes on", async () => {
+    for (const mark of ["production", "staging"]) {
+      await owner(target, "insert into ops.environment (only_row, environment, marked_at, marked_commit, marked_by) values (true, $1, now(), 'unknown', 'owner') on conflict (only_row) do update set environment = excluded.environment", [mark]);
+      const before = await dumpAll(target.ownerUrl);
+      await expect(restoreNightly({ dir: folder, databaseUrl: target.ownerUrl })).rejects.toThrow(
+        `this database says it is ${mark}: a restore loads only into a scratch database on this computer (one that says local, or is not marked).`,
+      );
+      expect(await dumpAll(target.ownerUrl)).toEqual(before);
+    }
+    await owner(target, "update ops.environment set environment = 'local'");
+    expect((await restoreNightly({ dir: folder, databaseUrl: target.ownerUrl, dryRun: true })).outcome).toBe("dry-run");
+  });
+
   it("a database that has not been migrated at all", async () => {
     await owner(target, "drop table ops.schema_migrations");
     fresh = await dumpAll(target.ownerUrl);
@@ -160,7 +173,7 @@ describe("it refuses, and leaves the database exactly as it was", () => {
     await refused(folder, /staff\.notes is character varying\(10\), the copy's is text/);
   });
 
-  it("a database that is not on this computer, unless the flag with the warning for a name is given", async () => {
+  it("a database that is not on this computer (card K4: whatever flag is given)", async () => {
     expect(isLocalUrl("postgres://u:p@127.0.0.1:5432/db")).toBe(true);
     expect(isLocalUrl("postgres://u:p@localhost/db")).toBe(true);
     expect(isLocalUrl("postgres://u:p@db.example.com/db")).toBe(false);
@@ -260,6 +273,13 @@ describe("the tool", () => {
     expect(await main([folder], { OPS_DB_OWNER_URL: "postgres://u:p@db.example.com:5432/x" }, c.io)).toBe(1);
     expect(c.err.join("\n")).toContain("not on this computer");
     expect(c.out).toEqual([]);
+  });
+
+  it("card K4: the old flag for a database on another computer is refused in words, before anything is read", async () => {
+    const d = io();
+    expect(await main([folder, REMOTE_FLAG], { OPS_DB_OWNER_URL: "postgres://u:p@db.example.com:5432/x" }, d.io)).toBe(1);
+    expect(d.err).toEqual([`restore-nightly: that database is not on this computer (127.0.0.1 or localhost). Nothing was written. A restore loads into a database you have just made here; ${REMOTE_FLAG} is no longer accepted.`]);
+    expect(d.out).toEqual([]);
   });
 
   it("exit 1 and the reason, with no value in it, when the folder is refused; the owner URL or the superuser URL both work", async () => {

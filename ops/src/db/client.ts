@@ -176,9 +176,12 @@ export function fromClient(client: pg.Client): Db {
   return { query, one, maybeOne };
 }
 
-/** Open one connection. The caller closes it. */
-export async function connect(connectionString: string): Promise<Db & { close(): Promise<void> }> {
-  const client = new pg.Client({ connectionString, types: TYPES });
+/**
+ * Open one connection. The caller closes it. The Worker gives a connection string; the owner's Node tools give the
+ * settings src/db/tls.ts toolClientConfig made (TLS and the CA for a database that is not on this computer).
+ */
+export async function connect(connection: string | pg.ClientConfig): Promise<Db & { close(): Promise<void> }> {
+  const client = new pg.Client({ ...(typeof connection === "string" ? { connectionString: connection } : connection), types: TYPES });
   try {
     await client.connect();
   } catch (err) {

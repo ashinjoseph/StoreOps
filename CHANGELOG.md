@@ -2851,3 +2851,28 @@ covers the four hours), `backup-run` (the two-year walk covers the four hours an
 fired with the one expression), `keep-awake` (the per-cron loop dropped), `staging-config` (one expression, not
 four), `environment-marker` (fired with the one expression), `production-config` (pins the production Worker's one
 expression). New tests written first and seen failing against the code at 71c9492.
+
+**The owner's tools reach a hosted database only over checked TLS, and say which database they are in (card K4).**
+On the morning of the switch the owner imports the real Sheet into the hosted production database from their own
+computer and runs the Sheet-against-database check against it; until now those tools had only been run against a
+database on the same computer and opened a plain connection with no TLS rule at all. Now the Sheet import, the check,
+`pin:set` and the old purchase list's import connect through the migrations' own TLS helper (`ops/src/db/tls.ts`,
+new `toolClientConfig`): a database on this computer exactly as before; any other only over TLS with the server's
+certificate checked against the CA the owner gives, refused in one sentence (before a byte is sent) when no CA is
+given, when the address asks for unchecked or no TLS, or when it is Supabase's Transaction pooler (port 6543); a
+failed check is explained in words, and nothing printed holds the address, a password or a host. The CA can now be a
+file, `OPS_DB_CA_CERT_FILE` (Windows Command Prompt cannot hold a certificate in `set`), beside `OPS_DB_CA_CERT`, for
+these tools, `db:migrate` and `environment:set` alike; both set and different is refused. The import and `pin:set`
+print `this database says it is: <production|staging|local|not marked>` before writing, and write to a database that
+says staging or production only with `--environment` naming it (a dry run too); an unmarked database on another
+computer is refused (the production workflow marks it first). The check prints the same line and needs no flag. The
+restore of a nightly copy refuses any database not on this computer (its old flag for one is refused in words) and
+any that says staging or production; and a database marked `local` (which `db:migrate` makes) is no longer refused
+as "not empty". New section in `docs/guides/hosted-deploy.md`, "Running the import and the check against the
+hosted database", with the commands for bash and Command Prompt, the statement counts and what each refusal means.
+Proved by `ops/test/owner-tools-tls.test.ts` against a real database through a TLS front made in the test (and,
+where a Postgres with `ssl=on` is given in `OPS_TEST_PG_TLS_CA`, by the server's own `pg_stat_ssl`). Changed tests:
+`worker.test.ts` and `staff-change-log.test.ts` (`pin:set` prints the new line; a database elsewhere is now refused
+for want of a CA rather than outright), `cutover-tool.test.ts` (the check's first statement is the mark's read),
+`backup-restore.test.ts` (two new cases). New tests written first and seen failing against the code at 71c9492.
+Nothing changes inside Apps Script.

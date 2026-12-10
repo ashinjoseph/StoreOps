@@ -8,7 +8,8 @@
 //   - the folder has no manifest.json (the copy that made it never finished), or the manifest is not one;
 //   - a file the manifest lists is missing, or a file it does not list is there (a stray file, a sub-folder);
 //   - a file's length or SHA-256 is not the manifest's, or its line count is not the rows the manifest says;
-//   - the database is not on this computer (unless the caller says so with a flag whose name is a warning);
+//   - the database is not on this computer, or says it is staging or production (card K4: a restore is for a
+//     scratch database here; the flag that once allowed another computer is refused);
 //   - the database is not migrated, or its newest migration is older than the copy's (or the same number but
 //     a different file), or a table or column of the copy is missing or of another type;
 //   - the database holds any row. (A freshly migrated database holds the few rows its migrations insert:
@@ -28,7 +29,9 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { connect, type Db } from "../db/client";
+import { toolClientConfig } from "../db/tls";
 import { withTransaction } from "../db/tx";
+import { readMark } from "../environment";
 import { decodeLine, quoteIdent, splitLines, type FileColumn, type Param } from "./encode";
 import type { Manifest, ManifestFile, ManifestTable } from "./nightly";
 import { MANIFEST_FORMAT, MANIFEST_NAME } from "./nightly";
@@ -172,8 +175,6 @@ export interface RestoreOptions {
   dir: string;
   databaseUrl: string;
   dryRun?: boolean;
-  /** The caller has said (with a flag named as a warning) that a database not on this computer is meant. */
-  allowRemote?: boolean;
   out?: (line: string) => void;
 }
 
@@ -218,6 +219,9 @@ async function nonEmptyTables(db: Db, all: readonly TableInfo[]): Promise<string
   const found: string[] = [];
   for (const t of all) {
     if (t.name === "schema_migrations") continue;
+    // The mark (card K2) is not data: npm run db:migrate marks a fresh database on this computer local, and the
+    // restore has already refused any mark but local (card K4). Until K4 a database marked local was "not empty".
+    if (t.name === "environment") continue;
     const seed = MIGRATION_SEEDS[t.name];
     const sql = seed
       ? `select count(*)::int as n from ops.${quoteIdent(t.name)} where ${quoteIdent(seed.column)} <> all($1::text[])`
@@ -337,7 +341,7 @@ const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n =
 /** Restore the folder into the database. Refusals throw RestoreRefused; a difference is reported, and nothing is kept. */
 export async function restoreNightly(opts: RestoreOptions): Promise<RestoreReport> {
   const out = opts.out ?? (() => undefined);
-  if (!opts.allowRemote && !isLocalUrl(opts.databaseUrl)) {
+  if (!isLocalUrl(opts.databaseUrl)) {
     throw new RestoreRefused("the database is not on this computer (127.0.0.1 or localhost). A restore loads into an empty database you have just made here; see the guide.");
   }
   const folder = checkFolder(opts.dir);
@@ -345,8 +349,16 @@ export async function restoreNightly(opts: RestoreOptions): Promise<RestoreRepor
   out(`copy: ${manifest.folder}, snapshot ${manifest.snapshotAt}, ${plural(manifest.tables.length, "table")}, ${manifest.totals.rows} rows, newest migration ${manifest.database.newestMigration.version}`);
   out(`files: ${plural(manifest.files.length, "file")} checked: every length and SHA-256 is the manifest's.`);
 
-  const conn = await connect(opts.databaseUrl);
+  // The owner's tools' rule (src/db/tls.ts): a database on this computer, connected to as before. No CA is passed:
+  // there is nothing here to check one against, and the host was refused above unless it is this computer.
+  const conn = await connect(toolClientConfig(opts.databaseUrl, {}));
   try {
+    // Card K4: a copy goes only into a scratch database. One that says staging or production is refused (asked
+    // before the transaction: a database with no ops schema at all is "not marked", and its error must not abort it).
+    const mark = await readMark(conn);
+    if (mark === "staging" || mark === "production") {
+      throw new RestoreRefused(`this database says it is ${mark}: a restore loads only into a scratch database on this computer (one that says local, or is not marked). Make one with the guide's steps and point OPS_DB_OWNER_URL at it.`);
+    }
     let report: RestoreReport;
     try {
       report = await withTransaction(conn, async (tx): Promise<RestoreReport> => {

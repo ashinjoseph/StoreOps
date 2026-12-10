@@ -241,9 +241,12 @@ needs, from their own places:
 | **The app at the copy's version** (or newer) | the repository | the restore refuses a database whose migrations are older than the copy's |
 | **Settings** | inside the copy (`config`) | nothing extra: they are a table |
 
-Loading a copy into a **hosted** database uses the same tool and a flag whose
-name says what it is (`--yes-load-into-a-database-that-is-not-on-this-computer`).
-That path has not been rehearsed; it belongs to the hosted rehearsal.
+Since Dec 10 (card K4) the restore tool loads only into a database **on this
+computer**: the old flag for a hosted one
+(`--yes-load-into-a-database-that-is-not-on-this-computer`) is refused in
+words, because that path had no checked TLS and no check of which database it
+was writing. Loading a copy into a **hosted** database, which is what a real
+recovery needs, comes back with those two guards in card K5.
 
 ## Size and time
 

@@ -271,7 +271,8 @@ describe("the fictional fixture, taken through the real path and reconciled", ()
       (pg.Client.prototype as unknown as { query: unknown }).query = orig;
     }
     expect(r.code).toBe(0);
-    expect(log[0]).toBe("begin isolation level repeatable read read only");
+    // Card K4: first the one statement that asks the database which it is (printed), then the read itself.
+    expect(log.slice(0, 2)).toEqual(["select environment from ops.environment", "begin isolation level repeatable read read only"]);
     expect(log.at(-1)).toBe("rollback");
     expect(log.every((q) => /^(begin isolation level repeatable read read only|rollback|select )/.test(q.trim()))).toBe(true);
     for (const t of SHEET_TABLES) {

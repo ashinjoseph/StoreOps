@@ -13,7 +13,8 @@
  *       the same check again, then the migrations as ops_owner, then marks an UNMARKED database as this
  *       workflow's environment and says so in the run's summary in one line; a marked database is never re-marked
  *
- * By the owner, on purpose (reads OPS_DB_OWNER_URL and OPS_DB_CA_CERT from ops/.env or the environment):
+ * By the owner, on purpose (reads OPS_DB_OWNER_URL and OPS_DB_CA_CERT, or OPS_DB_CA_CERT_FILE: a path to the
+ * certificate file, card K4, from ops/.env or the environment):
  *
  *   npm --prefix ops run environment:set -- --from <staging|production|local|unmarked> --to <staging|production|local>
  *       refuses unless --from is what the database says now and --to is different; writes the mark and one audit
@@ -28,7 +29,7 @@ import pg from "pg";
 import { fromClient } from "../src/db/client";
 import { commitOf, holdsFictionalStore, markIfUnmarked, ownerReadMark, workflowRefusal } from "../src/db/environment-owner";
 import { migrate } from "../src/db/migrate";
-import { describeConnectFailure, migrationClientConfig, TlsSettingError } from "../src/db/tls";
+import { describeConnectFailure, migrationClientConfig, readCaCert, TlsSettingError } from "../src/db/tls";
 import { isEnvironment, type DbMark, type Environment } from "../src/environment";
 import * as audit from "../src/lib/audit";
 
@@ -61,7 +62,7 @@ async function open(env: Env, secret: string): Promise<pg.Client | string> {
   if (!present(url)) return `the GitHub secret ${secret} is missing or empty (docs/guides/hosted-deploy.md).`;
   let client: pg.Client;
   try {
-    client = new pg.Client(migrationClientConfig(url.trim(), { caCert: present(env["OPS_DB_CA_CERT"]) ? env["OPS_DB_CA_CERT"] : undefined }));
+    client = new pg.Client(migrationClientConfig(url.trim(), { caCert: readCaCert(env) }));
     client.on("error", () => undefined);
     await client.connect();
   } catch (e) {
@@ -117,7 +118,7 @@ export async function runMigrate(target: Target, deps: ToolDeps): Promise<number
   try {
     const { applied } = await migrate((deps.env["OPS_DB_OWNER_URL"] as string).trim(), {
       log: (l) => deps.print(l),
-      caCert: present(deps.env["OPS_DB_CA_CERT"]) ? deps.env["OPS_DB_CA_CERT"] : undefined,
+      caCert: readCaCert(deps.env),
       ...(deps.migrationsDir !== undefined ? { dir: deps.migrationsDir } : {}),
     });
     deps.print(applied.length === 0 ? "nothing to apply: database is up to date" : `applied ${applied.length} migration(s)`);

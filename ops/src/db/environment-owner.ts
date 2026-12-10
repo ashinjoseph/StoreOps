@@ -79,3 +79,36 @@ export function workflowRefusal(target: "staging" | "production", mark: DbMark, 
   }
   return null;
 }
+
+// ---- the owner's tools (card K4) ------------------------------------------------------------------------------
+
+/** The line a tool prints once it has asked the database which it is, before it writes anything. */
+export const markLine = (mark: DbMark): string => `this database says it is: ${mark === "unmarked" ? "not marked" : mark}`;
+
+/** The value of --environment: an environment, or what is wrong with it. */
+export function environmentFlag(value: string | undefined): Environment | string {
+  if (value === undefined || value === "" || value.startsWith("--")) return "--environment needs the environment the database says it is: staging, production or local";
+  if (!isEnvironment(value)) return `--environment must be staging, production or local, not "${value.slice(0, 20)}"`;
+  return value;
+}
+
+/**
+ * Why a tool that writes (the Sheet import, set-pin) must not write to this database, in one sentence; null when it
+ * may. `flag` is the --environment it was given (null: none), `local` whether the database is on this computer.
+ *   - a database that says staging or production: only with --environment equal to it (a dry run too);
+ *   - a database that says local, or an unmarked one on this computer: no flag needed (a flag, when given, must
+ *     still be what the database says);
+ *   - an unmarked database elsewhere: refused (the production workflow marks a hosted database first).
+ */
+export function toolWriteRefusal(mark: DbMark, local: boolean, flag: Environment | null): string | null {
+  if (mark === "unmarked" && !local) {
+    return "this database is on another computer and does not say which environment it is, so nothing was written: the production workflow marks a hosted database when it first migrates it (docs/guides/hosted-deploy.md); run that first, then this again";
+  }
+  if (flag !== null && flag !== mark) {
+    return `this database says it is ${mark === "unmarked" ? "not marked" : mark}, but --environment ${flag} was given, so nothing was written: point the tool at the ${flag} database, or ${mark === "unmarked" ? "leave --environment out" : `give --environment ${mark} if this is the database you mean`}`;
+  }
+  if ((mark === "production" || mark === "staging") && flag === null) {
+    return `this database says it is ${mark}, so nothing was written: to write to it, add --environment ${mark} to the command (a dry run needs it too)`;
+  }
+  return null;
+}

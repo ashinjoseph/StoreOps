@@ -4,6 +4,7 @@
  *
  *   npm --prefix ops run import:sheet -- <export-dir> [--dry-run] [--report <dir>]
  *                                        [--accept-rejects <n>] [--open-sessions-blank]
+ *                                        [--environment <staging|production|local>]
  *
  * Loads the directory export:sheet wrote (card P4-01) into the Operations database, in one
  * transaction, in foreign-key order, every tab top to bottom. It reads, from the environment
@@ -11,6 +12,14 @@
  *
  *   OPS_DB_APP_URL   postgres://ops_app:...@host:port/db   the database to load
  *   PIN_PEPPER       the Worker's PIN_PEPPER secret: staff.login_code is hashed with it
+ *   OPS_DB_CA_CERT_FILE (or OPS_DB_CA_CERT)   the database's CA certificate: a path to the file, or the text
+ *
+ * Card K4: a database on this computer is connected to exactly as before. Any other is reached only over TLS
+ * with its certificate checked against that CA (src/db/tls.ts toolClientConfig, the migrations' rule); without
+ * a CA, or with an address that asks for less, it is refused before anything is sent. Once connected, and
+ * before anything is written, it prints "this database says it is: <mark>" (ops.environment); a database that
+ * says staging or production is written only with --environment naming it (a dry run too), and an unmarked
+ * database that is not on this computer is refused.
  *
  * It connects as ops_app, the application's role: insert, update and select on the tables,
  * insert and select only on audit_log, and no delete anywhere it loads. The import needs no
@@ -41,6 +50,9 @@
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { relative, resolve, isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
+import { environmentFlag } from "../src/db/environment-owner.ts";
+import { readCaCert, TlsSettingError } from "../src/db/tls.ts";
+import { isEnvironment, type Environment } from "../src/environment.ts";
 import { ImportRefused } from "../src/import/errors.ts";
 import { buildReport, rejectsCsv, summaryLines } from "../src/import/report.ts";
 import { runImport, type RunResult } from "../src/import/run.ts";
@@ -56,15 +68,21 @@ interface Args {
   report: string | undefined;
   acceptRejects: number | null;
   openSessionsBlank: boolean;
+  environment: Environment | null;
+}
+
+export interface Deps {
+  /** Is this host this computer? Tests replace it to reach a TLS server by a name that is not local. */
+  isLocal?: (host: string) => boolean;
 }
 
 const USAGE =
-  "usage: npm --prefix ops run import:sheet -- <export-dir> [--dry-run] [--report <dir>] [--accept-rejects <n>] [--open-sessions-blank]\n" +
-  "environment: OPS_DB_APP_URL (the database), PIN_PEPPER (the Worker's PIN secret)";
+  "usage: npm --prefix ops run import:sheet -- <export-dir> [--dry-run] [--report <dir>] [--accept-rejects <n>] [--open-sessions-blank] [--environment <staging|production|local>]\n" +
+  "environment: OPS_DB_APP_URL (the database), PIN_PEPPER (the Worker's PIN secret), OPS_DB_CA_CERT_FILE or OPS_DB_CA_CERT (a database not on this computer)";
 
 /** The arguments, or the line that says what is wrong. */
 export function parseArgs(argv: readonly string[]): Args | string {
-  const args: Args = { dir: "", dryRun: false, report: undefined, acceptRejects: null, openSessionsBlank: false };
+  const args: Args = { dir: "", dryRun: false, report: undefined, acceptRejects: null, openSessionsBlank: false, environment: null };
   const positional: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i] as string;
@@ -82,6 +100,10 @@ export function parseArgs(argv: readonly string[]): Args | string {
       const v = value("--accept-rejects");
       if (v === undefined || !/^(0|[1-9][0-9]{0,8})$/.test(v)) return "--accept-rejects needs a whole number: the exact number of rejects you have seen in the dry run";
       args.acceptRejects = Number(v);
+    } else if (a === "--environment" || a.startsWith("--environment=")) {
+      const v = environmentFlag(value("--environment"));
+      if (!isEnvironment(v)) return v;
+      args.environment = v;
     } else if (a.startsWith("-")) return `unknown option ${a.slice(0, 40)}`;
     else positional.push(a);
   }
@@ -128,7 +150,7 @@ function writeReport(dir: string, run: RunResult): void {
 }
 
 /** Returns the process exit code. */
-export async function main(argv: readonly string[], env: Readonly<Record<string, string | undefined>>, io: Io): Promise<number> {
+export async function main(argv: readonly string[], env: Readonly<Record<string, string | undefined>>, io: Io, deps: Deps = {}): Promise<number> {
   const args = parseArgs(argv);
   if (typeof args === "string") {
     io.err(`import-sheet: ${args}`);
@@ -142,6 +164,12 @@ export async function main(argv: readonly string[], env: Readonly<Record<string,
   }
   try {
     const reportDir = planReportDir(args.report, args.dir, args.dryRun, new Date());
+    let caCert: string | undefined;
+    try {
+      caCert = readCaCert(env);
+    } catch (e) {
+      throw e instanceof TlsSettingError ? new ImportRefused(`${e.message}. Nothing was written.`) : e;
+    }
     const run = await runImport({
       dir: args.dir,
       dryRun: args.dryRun,
@@ -149,6 +177,10 @@ export async function main(argv: readonly string[], env: Readonly<Record<string,
       openSessionsBlank: args.openSessionsBlank,
       databaseUrl: url,
       pepper: env["PIN_PEPPER"],
+      caCert,
+      environment: args.environment,
+      say: (line) => io.out(line),
+      ...(deps.isLocal !== undefined ? { isLocal: deps.isLocal } : {}),
     });
     writeReport(reportDir, run);
     for (const line of summaryLines(run, reportDir)) io.out(line);

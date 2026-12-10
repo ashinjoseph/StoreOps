@@ -244,6 +244,22 @@ anything else.
 | `ops_app` | the Worker; the import, the old purchase list's import, `pin:set` | read every table; add rows; **update only the columns the app's code updates** ([ADR-0039](../adr/0039-the-app-role-may-update-only-the-columns-it-updates.md), listed with their reasons in `ops/src/db/app-updates.json`); delete only sessions, failed sign-ins, device tokens and sign-in counts; never change or remove an audit row |
 | `ops_read` | the nightly export, the reconcile tool, a person looking | read only |
 
+**How the owner's tools reach a hosted database** (card K4). Every tool the
+owner runs with a database address (the migrations, `environment:set`, the
+Sheet import, the check, `pin:set`, the old purchase list's import) connects to
+a database on this computer exactly as before, and to any other only over TLS
+with the server's certificate checked against the CA the owner gives
+(`OPS_DB_CA_CERT`, or a path to the downloaded file in `OPS_DB_CA_CERT_FILE`;
+the migrations given none check it against Node's own trusted list),
+through one helper (`ops/src/db/tls.ts`). For the import, the check and
+`pin:set`, no CA, or an address that asks for unchecked or no TLS, is refused
+before anything is sent, and nothing they print holds the address, a password or
+a host. The import and `pin:set` print what the database says it is
+(`ops.environment`, [ADR-0045](../adr/0045-the-database-says-which-environment-it-is.md))
+and write to one that says staging or production only with `--environment`
+naming it. The restore of a nightly copy is refused anywhere but this computer,
+and into a database that says staging or production.
+
 What `ops_app` may update on the money tables, since migration 0022:
 
 | Table | May update | Refused |

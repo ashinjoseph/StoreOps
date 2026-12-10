@@ -503,6 +503,115 @@ be true, or its first run stops at the environment check:
    `ops/wrangler.toml`) pointed at it.
 3. Its schedule fits the plan (step 3 above: one per Worker, 2 of the account's 5 with both deployed).
 
+## Running the import and the check against the hosted database
+
+On the morning of the switch you run the Sheet import and the
+Sheet-against-database check from your own computer, against the hosted
+production database (card K4). They are the same commands as in the
+[local rehearsal](cutover-dry-run.md); four things differ: the address, the
+certificate, the `--environment` flag, and the line each prints first.
+
+**Before you start.** The production workflow has run once (it marks the
+database **production**: the import refuses a database on another computer
+that is not marked), the database's tables are empty, and you have the
+production `PIN_PEPPER` and the passwords of `ops_app` and `ops_read` from your
+password manager.
+
+**The address.** In the Supabase dashboard, open the production project, press
+**Connect**, choose **Session pooler** and copy the URI, exactly as for
+`OPS_DB_OWNER_URL` in Step 2 above, but with another user and password:
+
+| For | The user becomes | The password becomes |
+|---|---|---|
+| the import (`OPS_DB_APP_URL`) | `ops_app.<project ref>` | the **app** password |
+| the check (`OPS_DB_READ_URL`) | `ops_read.<project ref>` | the **read** password |
+
+Use the **Session pooler** (port **5432**). Not *Direct connection* (it has no
+IPv4 address on the free plan, and your network may have no IPv6), and not
+*Transaction pooler* (port **6543**): the import is one transaction on one
+connection, and there one connection is not one session. The tools refuse a
+Supabase address on port 6543 in words.
+
+**The certificate.** In the same project: **Project Settings**, **Database**,
+**SSL Configuration**, **Download certificate**. Keep the downloaded file where
+it is (Downloads is fine) and give the tools its full path in
+`OPS_DB_CA_CERT_FILE`. A certificate cannot be put in a Command Prompt `set`;
+in bash you may instead give the text itself in `OPS_DB_CA_CERT`. Both set and
+different is refused. With the certificate the tools use TLS and check that the
+server is your database; without it they send nothing.
+
+**In bash** (`$RUN` as in the rehearsal: a folder outside the repository that
+holds the export):
+
+```sh
+export OPS_DB_CA_CERT_FILE="$HOME/Downloads/<the downloaded certificate file>"
+export PIN_PEPPER='<the production PIN_PEPPER>'
+export OPS_DB_APP_URL='postgresql://ops_app.<project ref>:<app password>@aws-0-<region>.pooler.supabase.com:5432/postgres'
+npm --prefix ops run import:sheet -- "$RUN/export" --environment production --dry-run --report "$RUN/dry"
+npm --prefix ops run import:sheet -- "$RUN/export" --environment production --accept-rejects <n> --report "$RUN/import"
+export OPS_DB_READ_URL='postgresql://ops_read.<project ref>:<read password>@aws-0-<region>.pooler.supabase.com:5432/postgres'
+npm --prefix ops run reconcile:import -- "$RUN/export" --import-report "$RUN/import/import-report.json" --out "$RUN/reconcile"
+```
+
+**In Windows Command Prompt** (`set NAME=value`, no quotes; every line in the
+same window):
+
+```bat
+set RUN=%USERPROFILE%\storeops-cutover
+set OPS_DB_CA_CERT_FILE=%USERPROFILE%\Downloads\<the downloaded certificate file>
+set PIN_PEPPER=<the production PIN_PEPPER>
+set OPS_DB_APP_URL=postgresql://ops_app.<project ref>:<app password>@aws-0-<region>.pooler.supabase.com:5432/postgres
+npm --prefix ops run import:sheet -- "%RUN%\export" --environment production --dry-run --report "%RUN%\dry"
+npm --prefix ops run import:sheet -- "%RUN%\export" --environment production --accept-rejects <n> --report "%RUN%\import"
+set OPS_DB_READ_URL=postgresql://ops_read.<project ref>:<read password>@aws-0-<region>.pooler.supabase.com:5432/postgres
+npm --prefix ops run reconcile:import -- "%RUN%\export" --import-report "%RUN%\import\import-report.json" --out "%RUN%\reconcile"
+```
+
+If a password holds any of `& | < > ^`, Command Prompt cuts the line there:
+write that one `set` as `set "OPS_DB_APP_URL=postgresql://..."` (the quotes go
+round the whole of `NAME=value`, and are then not part of the value).
+
+**The first line.** Once connected, and before anything is written, each tool
+prints what the database says it is: `this database says it is: production`.
+If it says anything else, stop: the address is the wrong database.
+
+**`--environment`.** A database that says **production** (or **staging**) is
+written only when the command names it with `--environment production`, the
+dry run too. The check only reads, so it needs no flag. A database on your
+computer that says **local**, or is not marked, needs no flag: the rehearsal's
+commands are unchanged. `pin:set` follows the same rule.
+
+**How long.** The database is about 80 ms from you, and each statement waits
+for its answer. A clean import of about 10,000 rows sends about 110 statements
+(the loader writes up to 1,000 rows in one), so 10 to 20 seconds; each row the
+*database itself* refuses costs about 70 more while the loader halves its batch
+to find it (rows refused by the import's own rules cost nothing), so 11 of those
+add up to about a minute. The check sends about 22 statements and then reads
+every row back: well under half a minute. Nothing sends a statement per row.
+
+**What each refusal means** (each is one sentence; nothing was sent or written):
+
+| The tool says | It means | Do |
+|---|---|---|
+| *the database is on another computer and no CA certificate was given* | no `OPS_DB_CA_CERT_FILE` (or `OPS_DB_CA_CERT`) in this window | set it to the downloaded file's full path |
+| *OPS_DB_CA_CERT_FILE names a file that cannot be read (ENOENT)* | the path is wrong (or the file was moved) | copy the path again from File Explorer |
+| *OPS_DB_CA_CERT_FILE is not a certificate file in PEM text* | it names another file | download the certificate again, unchanged |
+| *OPS_DB_CA_CERT and OPS_DB_CA_CERT_FILE are both set and hold different certificates* | an old value is still set | unset one (`set OPS_DB_CA_CERT=` in Command Prompt) |
+| *the database's certificate could not be verified (…)* | the certificate is not the one that signed this database's | download the certificate of **this** project again |
+| *… it does not name the host in the connection string* | the address was changed by hand, or is not the Session pooler's | copy the Session pooler address again |
+| *the database connection string asks for sslmode …* | the address ends with `?sslmode=…` | remove that part |
+| *the database address is Supabase's Transaction pooler (port 6543)* | the wrong pooler | copy the **Session pooler** address (port 5432) |
+| *could not use the database connection (28P01)* | the user or password is wrong | the user is `ops_app.<project ref>` (or `ops_read.…`) with that role's own password |
+| *this database says it is production, so nothing was written: … add --environment production* | the flag is missing | add `--environment production` |
+| *this database says it is production, but --environment staging was given* | the flag and the database disagree | check the address; give the flag the database says, only if it is the one you mean |
+| *this database is on another computer and does not say which environment it is* | the production workflow has not run on it yet | run it first (it marks the database), then the import |
+
+What could not be tried before the day: the real pooler and its certificate
+(the tests use a certificate and a TLS server made on the test computer). The
+first time, look at three things: the first line says `production`; the dry run
+ends `dry run: everything was done and rolled back`; and if the certificate is
+refused, the words name which part to fix.
+
 ## What each failure message means
 
 | The red line says | What it means | Fix |

@@ -89,7 +89,11 @@ npm --prefix ops run restore:nightly -- "$RUN/copy" --dry-run
 The tool uses the database's **owner** (or a superuser, in `OPS_DB_SUPERUSER_URL`),
 not the app's role: a restore has to set the identity counters so that the next
 new row continues after the restored ones, and the app's role may not do that.
-It refuses any database that is not on this computer.
+It refuses any database that is not on this computer, and one that says it is
+**staging** or **production** (card K4): a restore is for a scratch database
+here, which `db:reset` marks **local**. The old flag for another computer is no
+longer accepted. To run the owner's tools against the hosted database, see
+[Running the import and the check against the hosted database](hosted-deploy.md#running-the-import-and-the-check-against-the-hosted-database).
 
 A dry run does everything and then rolls back, so the database stays empty. It
 prints, in order:
@@ -133,6 +137,7 @@ was written. The usual reasons:
 | `this database is not empty (…)` | Start from step 1 (`db:reset`) |
 | `newest migration is N, older than the copy's M` | Run `npm --prefix ops run db:migrate`, or use a newer checkout |
 | `the database is not on this computer` | You pointed it at a hosted database: don't. Use the local one |
+| `this database says it is production` (or `staging`) | You pointed it at the live (or staging) database: don't. Use the local one |
 
 ## 5. Look at it in the app (optional)
 
