@@ -62,6 +62,7 @@ flowchart LR
 | see where it's going | [Migration plan](plans/2026-11-operations-app-migration.md): off Sheets to its own app, in small task cards (draft) |
 | set it up | [Setup guide](guides/setup.md) |
 | rehearse the move off Sheets | [Dry run](guides/cutover-dry-run.md): the real Sheet into a local database, with a report of every difference |
+| make the move off Sheets | [The switch](guides/cutover.md): the runbook, in three parts (get ready, the rehearsal, the morning), with the way back |
 | bring the old purchase list in as history | [Import the old purchase list](guides/import-the-old-purchase-list.md): the owner's tool, a dry run first, what the report means, and what to do with the rows afterwards |
 | set it up hosted | [The hosted setup](guides/hosted-setup-checklist.md): one checklist of what the app needs from Cloudflare and the database, the keys and where each goes, and what to try in the rehearsal |
 | put the new app on a staging address | [The hosted staging deploy](guides/hosted-deploy.md): what the workflow does on each push, your remaining steps in order, what each failure means, going back, and what it costs |

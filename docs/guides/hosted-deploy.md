@@ -411,7 +411,7 @@ production workflow's deploy). Before any scheduled job it compares the two:
 unless they agree it does nothing (no nightly copy, no Monday run) and logs one
 line, `scheduled.skipped_wrong_environment`. `/health` answers 503 with the
 words when they disagree. The page shows a thin line at the top on staging
-(*Staging: invented data*) and on a computer (*Local copy: not the live app*);
+(*Staging: nothing here is kept*) and on a computer (*Local copy: not the live app*);
 production shows nothing.
 
 ### Your one-time steps for production, in order

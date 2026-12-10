@@ -208,7 +208,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   }
   if (pathname === "/health") return health(env);
   if (env.ASSETS === undefined) return notFound();
-  // A staging Worker marks the app page so it shows "Staging: invented data" (environment.ts; card K2).
+  // A staging Worker marks the app page so it shows "Staging: nothing here is kept" (environment.ts; card K2).
   return markPage(await env.ASSETS.fetch(request), env, request.method);
 }
 

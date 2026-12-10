@@ -2876,3 +2876,14 @@ where a Postgres with `ssl=on` is given in `OPS_TEST_PG_TLS_CA`, by the server's
 for want of a CA rather than outright), `cutover-tool.test.ts` (the check's first statement is the mark's read),
 `backup-restore.test.ts` (two new cases). New tests written first and seen failing against the code at 71c9492.
 Nothing changes inside Apps Script.
+
+**The runbook for the switch, and a truer line on staging (Dec 10).** `docs/guides/cutover.md` is the owner's
+runbook for card P4-05, in three parts on three days: get ready (the freeze reaches the live app by a merge to
+`main`, the production Worker's place in Cloudflare and GitHub, the buckets, the certificate), the rehearsal (the
+whole switch once, with the real Sheet, into hosted staging: import and check over TLS, a nightly copy, a restore),
+and the morning itself (freeze, download, retire hosted staging, empty the database, deploy production, import,
+check, first sign-in), then the first week and the way back at each point. Indexed in `docs/README.md`; the ledger
+records cards K1 to K5 and corrects four stale statuses. The line at the top of a staging page now reads "Staging:
+nothing here is kept": it said "invented data", which is false once the rehearsal has imported the real Sheet.
+`ops/test/environment-marker.test.ts` gains an assertion that neither line calls the data invented, seen failing
+on the old words. Nothing changes inside Apps Script or on production.

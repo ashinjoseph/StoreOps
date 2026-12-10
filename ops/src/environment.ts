@@ -30,7 +30,7 @@
 //                    `environment` so the workflows' sign-in check can see it without touching the database.
 //   the page         a Worker whose word is "staging" or "local" marks the app page it serves (<html
 //                    data-ops-env="staging" | "local">), and the page's own CSS (src/Index.html, under html.ops-app)
-//                    shows a thin line: "Staging: invented data", or "Local copy: not the live app" (a local copy may
+//                    shows a thin line: "Staging: nothing here is kept", or "Local copy: not the live app" (a local copy may
 //                    hold a real import for a rehearsal, so it never says "invented"). Production and Apps Script
 //                    never get the attribute. No RPC answer changes.
 //   locally          (wrangler dev; the Worker says "local") over a database migrated by the local command (marked

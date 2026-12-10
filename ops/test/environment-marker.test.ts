@@ -438,15 +438,17 @@ describe("the line on the page", () => {
     expect(await prod.text()).not.toContain("data-ops-env");
   });
 
-  it("the CSS (src/Index.html): every rule of the line hangs off html.ops-app[data-ops-env…]; staging says invented data, local never does", () => {
+  it("the CSS (src/Index.html): every rule of the line hangs off html.ops-app[data-ops-env…]; staging says nothing there is kept, and neither line says the data is invented (a rehearsal loads the real Sheet)", () => {
     const html = readFileSync(join(REPO, "src/Index.html"), "utf8");
     const block = html.slice(html.indexOf("/* ── Operations app only (card K2)"), html.indexOf("/* end of card K2 */"));
     const rules = block.replace(/\/\*[\s\S]*?\*\//g, "").split("}").map((r) => r.split("{")[0]?.trim() ?? "").filter((s) => s !== "");
     expect(rules.length).toBeGreaterThanOrEqual(6);
     for (const sel of rules) expect(sel).toMatch(/^html\.ops-app\[data-ops-env(="(staging|local)")?\]/);
-    expect(block).toContain("content: 'Staging: invented data'");
+    expect(block).toContain("content: 'Staging: nothing here is kept'");
     expect(block).toContain("content: 'Local copy: not the live app'");
     expect(/data-ops-env="local"\][^{]*\{[^}]*invented/.test(block)).toBe(false);
+    // Dec 10: the runbook's rehearsal imports the real Sheet into hosted staging, so "invented data" would be false there.
+    expect(/content:\s*'[^']*invented/i.test(block)).toBe(false);
     // Nothing outside the block names the attribute: Apps Script and production can never show it.
     expect(html.split("data-ops-env").length - 1).toBe(block.split("data-ops-env").length - 1);
   });

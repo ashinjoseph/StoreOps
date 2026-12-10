@@ -59,11 +59,11 @@ hand one out.
 | P3-10b | Port the commission engine and the weekly cron | T2 | P3-10a, P3-05b | money | done |
 | P3-11 | Port the sales dashboard and insights | T2 | P3-05b | | done |
 | P3-12 | Port PublicReport and the public pages | T2 | P3-07, P3-11 | security | done |
-| P4-01 | Sheet export tool | T2 | P0-03 | | done (not yet run on a real download) |
-| P4-02 | Import tool with a rejects file | T2 | P4-01, P2-02 | money | done (not yet run on real data) |
-| P4-03 | Reconcile report: Sheet against database | T2 | P4-02 | money | done (not yet run on real data) |
-| P4-04 | Dry run on a copy of production | T3 + owner | P3-12, P4-03 | money | todo |
-| P4-05 | Cutover runbook, then the switch | T3 + owner | P4-04, P4-09, P4-10 | money | todo |
+| P4-01 | Sheet export tool | T2 | P0-03 | | done (run on the real download, Nov 27) |
+| P4-02 | Import tool with a rejects file | T2 | P4-01, P2-02 | money | done (run on real data locally, Nov 27; over checked TLS to a hosted database since card K4, not yet tried against the real one) |
+| P4-03 | Reconcile report: Sheet against database | T2 | P4-02 | money | done (run on real data locally, Nov 27: no unexplained difference) |
+| P4-04 | Dry run on a copy of production | T3 + owner | P3-12, P4-03 | money | the local dry run is done (Nov 27); the hosted rehearsal is part 2 of [the runbook](../guides/cutover.md), the owner's to run |
+| P4-05 | Cutover runbook, then the switch | T3 + owner | P4-04, P4-09, P4-10 | money | the runbook is written (Dec 10: [the switch](../guides/cutover.md), with cards K1 to K4 landed and K5 building); the switch itself is the owner's |
 | P4-06a | A nightly copy of every table to file storage, and a restore that has been tried | T2 | | money | done (the hosted setup has six things to do; questions for the owner, in the card) |
 | P4-06b | The same tables as a read-only Google Sheet, nightly | T2 | P2-10 | | todo (needs Google credentials and the hosted setup) |
 | P4-07 | Retire the Apps Script deploy | T1 | P4-05 + 30 days | | todo |
@@ -77,7 +77,7 @@ hand one out.
 | P4-12c | Reconcile a past day again | T2 | P4-08 | money | done (three things for the owner, in the card) |
 | P4-12d | The Reconcile screen shows unmeasured cards as "not verified", not as a difference | T1 | | money | done (also fixes the live app's page once it is deployed) |
 | P4-13 | Audit log on a screen; a setting to pause the Monday run | T2 | P4-09 | security | done (notes in the card) |
-| P4-14 | Backups, and a restore that has been tried | T2 + owner | P2-10 | money | todo (planned) |
+| P4-14 | Backups, and a restore that has been tried | T2 + owner | P2-10 | money | the nightly copy runs on the hosted app (seen Dec 6 to 9); the restore of a real copy is step 2.4 of the runbook; a restore INTO a hosted database (a real recovery) is card K5 |
 | P5-01 | Stores and staff assignments | T2 | P4-05 | security | todo |
 | P5-02a | Till link: the client and a fake till (switched off) | T2 | | security | done (nine questions for the till side, in the card) |
 | P5-02b | Till link: people and stores matched, key expiry | T2 | P5-02a, P4-11 | security | done (switched off; five questions for the till side, in the card) |
@@ -837,6 +837,28 @@ both are in use (the till's and this one). What is lost: trying a change on
 the hosted address before it reaches the real one. What covers it: every
 test runs on each push, and the local copy is reachable from a phone on the
 same Wi-Fi.
+**Cards K1 to K5 (Dec 10), in one table.** What reading the switch's own steps against the code turned up:
+the plan said "put the old app in read-only" and "point staff at the new URL", and neither the freeze, nor a
+production deploy, nor a safe way to run the import against a hosted database existed.
+
+| Card | What it is now | Record |
+|---|---|---|
+| K1 | The old app is frozen by one cell (`app_read_only`): every write refused with one sentence, no message, no Monday run, a line on every screen and on the two public pages; sign-in still works. Proved by calling every `rpc*` frozen and comparing every tab. The import and the check leave the two settings out | ADR-0044, [read-only mode](../components/read-only-mode.md) |
+| K2 | A production workflow on `main` (its own GitHub environment and secrets, pause variables for both workflows), and a mark in every database (staging, production, local) that workflows, the seed, every scheduled job and `/health` check before acting. A line at the top of a staging or local page | ADR-0045, [the deploy guide](../guides/hosted-deploy.md#production-card-k2) |
+| K3 | One schedule per Worker (`0 7,8,13,14 * * *`); the handler tells the nightly copy, the Monday run and the keep-awake read apart by the Toronto clock, never by the schedule's text. The Free plan allows 5 schedules per account; each Worker had four | ADR-0028, "Changed (Dec 10)" |
+| K4 | The import, the check, set-pin and the purchase-list import reach a database elsewhere only over TLS with the certificate checked (`OPS_DB_CA_CERT_FILE`), print which database they are in, and write a staging or production one only with an equal `--environment`. The restore tool became local only | [the deploy guide](../guides/hosted-deploy.md#running-the-import-and-the-check-against-the-hosted-database) |
+| K5 | Building: the restore tool loads a copy into a hosted database again, for a real recovery, under K4's two guards; the recovery written down | |
+
+Also changed by the orchestrator on Dec 10: the staging line reads *Staging: nothing here is kept* (it said
+"invented data", which is false once the rehearsal has imported the real Sheet there).
+**Not proved until the owner's rehearsal:** the provider's real pooler and certificate with these tools; a
+commission run made by the schedule itself (first chance: Monday Dec 14, 09:00, on staging).
+**For the owner, from these cards:** the public pages' frozen line names the day of the last shift on record
+(nothing records when the cell was changed): right? Should *Install Weekly Auto-Trigger* warn while frozen?
+The new address is a `workers.dev` one, which Cloudflare's own page calls meant for projects that are not
+business-critical and recommends a custom domain for production: a domain of the store's could be put in
+front later without changing anything else.
+
 **A number that changes at the switch:** the first real dry run (P4-04) left 4 settings rows out on purpose.
 Once the Sheet's `config` tab has the two freeze settings (`app_read_only`, `app_moved_to_url`: card K1), the
 import leaves 6 out, and the check lists the two new ones as "old-app setting …". The runbook compares against

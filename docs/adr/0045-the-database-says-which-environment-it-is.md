@@ -68,7 +68,7 @@ every scheduled job compares it with its own before it acts.**
   sends anything. **No RPC pays anything** (the round-trip test pins it).
 - **The page:** a staging Worker serves `<html data-ops-env="staging">`, a
   local one `data-ops-env="local"`; the page's CSS (under `html.ops-app`) draws
-  one thin line at the top of every screen: *Staging: invented data*, or
+  one thin line at the top of every screen: *Staging: nothing here is kept*, or
   *Local copy: not the live app* (a local copy may hold a real import, so it
   never says "invented"). Production and Apps Script never get the attribute.
 - **Copies:** the nightly copy leaves the mark out, so a copy restored into a
