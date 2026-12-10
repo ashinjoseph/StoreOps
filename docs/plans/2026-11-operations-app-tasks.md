@@ -887,7 +887,9 @@ reviewer, and its settings. One production run was then made on purpose with the
 48470913918): it waited for the owner's approval, passed the preflight (four settings, the id), the tests and
 the `PIN_PEPPER` check by name, and stopped at the environment check with "says it is staging, not production:
 nothing was migrated or deployed", which is the guard doing its work on the real setup. It counted 3 secrets
-on the Worker where the runbook lists 4 (`PIN_PEPPER`, WhatsApp, two Clover): one is still to add. Not proved
+on the Worker where the runbook listed 4 (`PIN_PEPPER`, WhatsApp, two Clover). **The owner, Dec 10: the fourth,
+`CLOVER_CSTORE_TOKEN`, is left unset on purpose**, because the cstore till does not use Clover (the Sheet's
+cell is blank too); its cards read "not verified", as today. Three is the right count. Not proved
 by that run: the WhatsApp and Clover keys themselves, the bucket rules, and the production link's password
 (first used at the real deploy's health gate).
 

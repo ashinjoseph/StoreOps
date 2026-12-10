@@ -103,7 +103,8 @@ the keys the live app uses, each as a **Secret**, from the password manager
 | Secret | Without it |
 |---|---|
 | `WHATSAPP_API_TOKEN` | no message is sent; the close says so |
-| `CLOVER_CSTORE_TOKEN`, `CLOVER_VAPE_TOKEN` | cards read "not verified" |
+| `CLOVER_VAPE_TOKEN` | the vape till's cards read "not verified" |
+| `CLOVER_CSTORE_TOKEN` | **left unset on purpose** (the owner, Dec 10): the cstore till does not use Clover, as in the Sheet today, so its cards read "not verified" and Settings lists the key as *not set*. Three secrets on the Worker is the right count |
 
 Not `TILL_API_KEY`: the till link stays off until it has been tried on
 purpose, after the switch has settled.
