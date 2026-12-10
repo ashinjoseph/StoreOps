@@ -332,16 +332,17 @@ describe("the tool: usage and refusals", () => {
     expect(parseArgs(["a.xlsx", "--as", "S_001", "--replace-file", "abc"])).toMatch(/64 letters and digits/);
     expect(parseArgs(["a.xlsx", "--as", "S_001", "--tab", "Other", "--dry-run", "--report", "r"])).toMatchObject({ tab: "Other", dryRun: true, report: "r", replaceFile: null });
   });
-  it("a database that is not on this computer is refused unless the alarming flag is given; nothing is written", async () => {
+  it("a database that is not on this computer is refused without a CA certificate, the old flag or not (card K5: the flag is no longer needed and changes nothing); nothing is written", async () => {
     const file = bookOf();
     const r = await runTool(file, [], { url: "postgres://ops_app:x@db.example.invalid:5432/ops" });
     expect(r.code).toBe(1);
-    expect(r.err).toMatch(/not on this computer \(127\.0\.0\.1 or localhost\). Nothing was written/);
+    expect(r.err).toMatch(/the database is on another computer and no CA certificate was given.*Nothing was written/);
     expect(readdirSyncSafe(r.report)).toEqual([]);
     expect(REMOTE_FLAG).toBe("--yes-load-into-a-database-that-is-not-on-this-computer");
-    // with the flag it gets as far as connecting, and fails there (nothing resolves that name)
+    // The rest of the rule (the mark, --environment, over TLS) is in test/hosted-restore.test.ts.
     const flagged = await runTool(file, [REMOTE_FLAG], { url: "postgres://ops_app:x@db.example.invalid:5432/ops" });
-    expect(flagged.err).not.toMatch(/not on this computer/);
+    expect(flagged.out).toMatch(/^note: --yes-load-into-a-database-that-is-not-on-this-computer is no longer needed, and changes nothing/);
+    expect(flagged.err).toMatch(/no CA certificate was given/);
     expect(flagged.code).toBe(1);
     expect(await count("legacy_purchases")).toBe(0);
   });

@@ -63,7 +63,7 @@ hand one out.
 | P4-02 | Import tool with a rejects file | T2 | P4-01, P2-02 | money | done (run on real data locally, Nov 27; over checked TLS to a hosted database since card K4, not yet tried against the real one) |
 | P4-03 | Reconcile report: Sheet against database | T2 | P4-02 | money | done (run on real data locally, Nov 27: no unexplained difference) |
 | P4-04 | Dry run on a copy of production | T3 + owner | P3-12, P4-03 | money | the local dry run is done (Nov 27); the hosted rehearsal is part 2 of [the runbook](../guides/cutover.md), the owner's to run |
-| P4-05 | Cutover runbook, then the switch | T3 + owner | P4-04, P4-09, P4-10 | money | the runbook is written (Dec 10: [the switch](../guides/cutover.md), with cards K1 to K4 landed and K5 building); the switch itself is the owner's |
+| P4-05 | Cutover runbook, then the switch | T3 + owner | P4-04, P4-09, P4-10 | money | the runbook is written (Dec 10: [the switch](../guides/cutover.md), on cards K1 to K5); the switch itself is the owner's |
 | P4-06a | A nightly copy of every table to file storage, and a restore that has been tried | T2 | | money | done (the hosted setup has six things to do; questions for the owner, in the card) |
 | P4-06b | The same tables as a read-only Google Sheet, nightly | T2 | P2-10 | | todo (needs Google credentials and the hosted setup) |
 | P4-07 | Retire the Apps Script deploy | T1 | P4-05 + 30 days | | todo |
@@ -77,7 +77,7 @@ hand one out.
 | P4-12c | Reconcile a past day again | T2 | P4-08 | money | done (three things for the owner, in the card) |
 | P4-12d | The Reconcile screen shows unmeasured cards as "not verified", not as a difference | T1 | | money | done (also fixes the live app's page once it is deployed) |
 | P4-13 | Audit log on a screen; a setting to pause the Monday run | T2 | P4-09 | security | done (notes in the card) |
-| P4-14 | Backups, and a restore that has been tried | T2 + owner | P2-10 | money | the nightly copy runs on the hosted app (seen Dec 6 to 9); the restore of a real copy is step 2.4 of the runbook; a restore INTO a hosted database (a real recovery) is card K5 |
+| P4-14 | Backups, and a restore that has been tried | T2 + owner | P2-10 | money | the nightly copy runs on the hosted app (seen Dec 6 to 9); the restore of a real copy is step 2.4 of the runbook; a restore INTO a hosted database (a real recovery) is built and written down (card K5), not yet tried against the real provider |
 | P5-01 | Stores and staff assignments | T2 | P4-05 | security | todo |
 | P5-02a | Till link: the client and a fake till (switched off) | T2 | | security | done (nine questions for the till side, in the card) |
 | P5-02b | Till link: people and stores matched, key expiry | T2 | P5-02a, P4-11 | security | done (switched off; five questions for the till side, in the card) |
@@ -847,7 +847,7 @@ production deploy, nor a safe way to run the import against a hosted database ex
 | K2 | A production workflow on `main` (its own GitHub environment and secrets, pause variables for both workflows), and a mark in every database (staging, production, local) that workflows, the seed, every scheduled job and `/health` check before acting. A line at the top of a staging or local page | ADR-0045, [the deploy guide](../guides/hosted-deploy.md#production-card-k2) |
 | K3 | One schedule per Worker (`0 7,8,13,14 * * *`); the handler tells the nightly copy, the Monday run and the keep-awake read apart by the Toronto clock, never by the schedule's text. The Free plan allows 5 schedules per account; each Worker had four | ADR-0028, "Changed (Dec 10)" |
 | K4 | The import, the check, set-pin and the purchase-list import reach a database elsewhere only over TLS with the certificate checked (`OPS_DB_CA_CERT_FILE`), print which database they are in, and write a staging or production one only with an equal `--environment`. The restore tool became local only | [the deploy guide](../guides/hosted-deploy.md#running-the-import-and-the-check-against-the-hosted-database) |
-| K5 | Building: the restore tool loads a copy into a hosted database again, for a real recovery, under K4's two guards; the recovery written down | |
+| K5 | The restore tool loads a copy into a new hosted database for a real recovery, under K4's two guards, as `ops_owner` (no grant widened), keeping the result only if every table matches; the old purchase list import follows the same "which database" rule; the recovery is written down, step by step | ADR-0028, "Changed (Dec 10, card K5)"; [the restore guide](../guides/restore-a-nightly-copy.md#if-the-hosted-database-is-lost-a-real-recovery) |
 
 Also changed by the orchestrator on Dec 10: the staging line reads *Staging: nothing here is kept* (it said
 "invented data", which is false once the rehearsal has imported the real Sheet there).

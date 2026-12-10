@@ -148,14 +148,17 @@ describe("it refuses, and leaves the database exactly as it was", () => {
     await refused(folder, new RegExp(`newest migration is ${here - 1}, older than the copy's ${here}`));
   });
 
-  it("a database that says production or staging (card K4: a restore is for a scratch database here); one that says local goes on", async () => {
-    for (const mark of ["production", "staging"]) {
+  it("a database that says production or staging, without --environment naming it (card K5: the import's rule); one that says local goes on", async () => {
+    for (const mark of ["production", "staging"] as const) {
       await owner(target, "insert into ops.environment (only_row, environment, marked_at, marked_commit, marked_by) values (true, $1, now(), 'unknown', 'owner') on conflict (only_row) do update set environment = excluded.environment", [mark]);
       const before = await dumpAll(target.ownerUrl);
       await expect(restoreNightly({ dir: folder, databaseUrl: target.ownerUrl })).rejects.toThrow(
-        `this database says it is ${mark}: a restore loads only into a scratch database on this computer (one that says local, or is not marked).`,
+        `this database says it is ${mark}, so nothing was written: to write to it, add --environment ${mark} to the command (a dry run needs it too).`,
       );
+      await expect(restoreNightly({ dir: folder, databaseUrl: target.ownerUrl, environment: "local", dryRun: true })).rejects.toThrow(`this database says it is ${mark}, but --environment local was given`);
       expect(await dumpAll(target.ownerUrl)).toEqual(before);
+      // Named, it goes on (here a dry run: nothing kept).
+      expect((await restoreNightly({ dir: folder, databaseUrl: target.ownerUrl, environment: mark, dryRun: true })).outcome).toBe("dry-run");
     }
     await owner(target, "update ops.environment set environment = 'local'");
     expect((await restoreNightly({ dir: folder, databaseUrl: target.ownerUrl, dryRun: true })).outcome).toBe("dry-run");
@@ -173,12 +176,12 @@ describe("it refuses, and leaves the database exactly as it was", () => {
     await refused(folder, /staff\.notes is character varying\(10\), the copy's is text/);
   });
 
-  it("a database that is not on this computer (card K4: whatever flag is given)", async () => {
+  it("a database that is not on this computer, with no CA certificate (card K5: the owner's tools' rule; the rest is test/hosted-restore.test.ts)", async () => {
     expect(isLocalUrl("postgres://u:p@127.0.0.1:5432/db")).toBe(true);
     expect(isLocalUrl("postgres://u:p@localhost/db")).toBe(true);
     expect(isLocalUrl("postgres://u:p@db.example.com/db")).toBe(false);
     expect(isLocalUrl("postgres:///db?host=/var/run/postgresql")).toBe(false);
-    await expect(restoreNightly({ dir: folder, databaseUrl: "postgres://u:p@db.example.com/db" })).rejects.toThrow(/not on this computer/);
+    await expect(restoreNightly({ dir: folder, databaseUrl: "postgres://u:p@db.example.com/db" })).rejects.toThrow(/on another computer and no CA certificate was given/);
   });
 });
 
@@ -253,17 +256,20 @@ describe("the tool", () => {
     return { out, err, io: { out: (l: string) => void out.push(l), err: (l: string) => void err.push(l) } };
   };
 
-  it("arguments: one folder, --dry-run, the warning flag; anything else is wrong usage", () => {
-    expect(parseArgs(["x"])).toEqual({ dir: "x", dryRun: false, allowRemote: false });
-    expect(parseArgs(["x", "--dry-run"])).toEqual({ dir: "x", dryRun: true, allowRemote: false });
+  it("arguments: one folder, --dry-run, --environment, the old warning flag; anything else is wrong usage", () => {
+    expect(parseArgs(["x"])).toEqual({ dir: "x", dryRun: false, allowRemote: false, environment: null });
+    expect(parseArgs(["x", "--dry-run"])).toEqual({ dir: "x", dryRun: true, allowRemote: false, environment: null });
     expect(parseArgs(["x", REMOTE_FLAG])).toMatchObject({ allowRemote: true });
+    expect(parseArgs(["x", "--environment", "production"])).toMatchObject({ dir: "x", environment: "production" });
+    expect(parseArgs(["--environment=staging", "x"])).toMatchObject({ dir: "x", environment: "staging" });
+    for (const bad of [["x", "--environment"], ["x", "--environment", "prod"], ["x", "--environment="]]) expect(parseArgs(bad)).toMatch(/--environment/);
     expect(typeof parseArgs([])).toBe("string");
     expect(typeof parseArgs(["a", "b"])).toBe("string");
     expect(typeof parseArgs(["a", "--force"])).toBe("string");
     expect(REMOTE_FLAG).toMatch(/not-on-this-computer/);
   });
 
-  it("exit 2 with no database set or no folder; exit 1 for a database that is not local, before anything is read", async () => {
+  it("exit 2 with no database set or no folder; exit 1 for a database that is not local and no CA, before anything is read", async () => {
     const a = io();
     expect(await main([folder], {}, a.io)).toBe(2);
     expect(a.err.join("\n")).toContain("OPS_DB_OWNER_URL");
@@ -271,14 +277,16 @@ describe("the tool", () => {
     expect(await main([], { OPS_DB_OWNER_URL: target.ownerUrl }, b.io)).toBe(2);
     const c = io();
     expect(await main([folder], { OPS_DB_OWNER_URL: "postgres://u:p@db.example.com:5432/x" }, c.io)).toBe(1);
-    expect(c.err.join("\n")).toContain("not on this computer");
+    expect(c.err.join("\n")).toContain("the database is on another computer and no CA certificate was given");
     expect(c.out).toEqual([]);
   });
 
-  it("card K4: the old flag for a database on another computer is refused in words, before anything is read", async () => {
+  it("card K5: the old flag for a database on another computer is still refused in words, saying what to give instead, before anything is read", async () => {
     const d = io();
     expect(await main([folder, REMOTE_FLAG], { OPS_DB_OWNER_URL: "postgres://u:p@db.example.com:5432/x" }, d.io)).toBe(1);
-    expect(d.err).toEqual([`restore-nightly: that database is not on this computer (127.0.0.1 or localhost). Nothing was written. A restore loads into a database you have just made here; ${REMOTE_FLAG} is no longer accepted.`]);
+    expect(d.err).toEqual([
+      `restore-nightly: ${REMOTE_FLAG} is no longer accepted, and nothing was written. For a database on another computer give instead OPS_DB_CA_CERT_FILE (the database's CA certificate file) and --environment with what the database says it is: see "If the hosted database is lost: a real recovery" in docs/guides/restore-a-nightly-copy.md.`,
+    ]);
     expect(d.out).toEqual([]);
   });
 

@@ -64,9 +64,10 @@ export OPS_DB_APP_URL="postgres://ops_app:local-only-app@127.0.0.1:54329/ops"
 (Command Prompt: `set OPS_DB_APP_URL=postgres://ops_app:local-only-app@127.0.0.1:54329/ops`.)
 
 The database must have every migration applied, `0015_legacy_purchases.sql`
-included (`npm --prefix ops run db:migrate`). The tool refuses a database that
-is not on this computer (`127.0.0.1` or `localhost`); see
-[the hosted database](#the-hosted-database) for the one exception.
+included (`npm --prefix ops run db:migrate`). Before it writes anything the
+tool prints which database it is in, for example
+`this database says it is: local`. For a database that is not on this
+computer, see [the hosted database](#the-hosted-database).
 
 ## 3. Dry run first
 
@@ -78,6 +79,7 @@ A dry run does everything and then rolls back, so the database stays as it
 was. It prints, for example:
 
 ```
+this database says it is: local
 file: purchases.xlsx, SHA-256 9f3c…
 tab: Purchase Invoices; columns found by their headings: Date, Supplier Name, Amount, Item
 rows read: 296 (and 3 empty rows skipped)
@@ -205,11 +207,38 @@ admin (only an admin or a manager can change anything). Nothing from here is in
 
 ## The hosted database
 
-The tool loads only into a database on this computer unless it is given
-`--yes-load-into-a-database-that-is-not-on-this-computer` (the same words as
-`restore:nightly`). Use it only when you mean to load the real hosted
-database, with `OPS_DB_APP_URL` set to that database's own address, after a dry
-run against it. Nothing else changes.
+The old list is loaded once, into the real database after the switch. The tool
+follows the same rules as the Sheet import there (cards K4 and K5), and the
+commands are the ones in
+[Running the import and the check against the hosted database](hosted-deploy.md#running-the-import-and-the-check-against-the-hosted-database):
+
+- `OPS_DB_APP_URL` is the production project's **Session pooler** address with
+  the user `ops_app.<project ref>` and the app password;
+- `OPS_DB_CA_CERT_FILE` is the full path of the database's CA certificate
+  file; without it the tool sends nothing;
+- the first line it prints is `this database says it is: production`. If it
+  says anything else, stop;
+- add `--environment production` to the command, the dry run too. Without it,
+  or with another, nothing is written; an unmarked database on another
+  computer is refused.
+
+bash:
+
+```sh
+npm --prefix ops run import:purchases -- "$RUN/purchases.xlsx" --as S_001 --environment production --dry-run --report "$RUN/dry"
+npm --prefix ops run import:purchases -- "$RUN/purchases.xlsx" --as S_001 --environment production --report "$RUN/import"
+```
+
+Command Prompt:
+
+```bat
+npm --prefix ops run import:purchases -- "%RUN%\purchases.xlsx" --as S_001 --environment production --dry-run --report "%RUN%\dry"
+npm --prefix ops run import:purchases -- "%RUN%\purchases.xlsx" --as S_001 --environment production --report "%RUN%\import"
+```
+
+The old flag `--yes-load-into-a-database-that-is-not-on-this-computer` is no
+longer needed. It is still accepted, so a command written with it works, prints
+one line saying so, and changes nothing: the rules above still apply.
 
 ## What to send back
 

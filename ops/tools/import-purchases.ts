@@ -4,6 +4,7 @@
  *
  *   npm --prefix ops run import:purchases -- <workbook.xlsx> --as <staff id> [--tab "Purchase Invoices"]
  *                                            [--dry-run] [--report <dir>] [--replace-file <sha256>]
+ *                                            [--environment <staging|production|local>]
  *
  * Reads ONE tab of the owner's workbook (the headings in row 1: Date, Supplier Name, Amount, Item, found by
  * what they say, never by position) and writes every row that can be history into ops.legacy_purchases, in
@@ -13,11 +14,15 @@
  *
  *   OPS_DB_APP_URL   postgres://ops_app:...@127.0.0.1:port/db   the database to load
  *
- * It refuses a database that is not on this computer (127.0.0.1 or localhost) unless it is given
- * --yes-load-into-a-database-that-is-not-on-this-computer, and then reaches it only over TLS with its certificate
+ * A database on this computer is connected to as before. Any other is reached only over TLS with its certificate
  * checked against the CA in OPS_DB_CA_CERT_FILE (or OPS_DB_CA_CERT): the owner's tools' rule (card K4,
- * src/db/tls.ts toolClientConfig); without a CA it is refused before anything is sent. --as is the staff id of an ACTIVE ADMIN: this is a
- * local tool the owner runs on their own computer, and the audit row says so.
+ * src/db/tls.ts toolClientConfig); without a CA it is refused before anything is sent. Card K5: the Sheet import's
+ * "which database" rule too. Once connected, and before anything is written, it prints "this database says it is:
+ * <mark>"; a database that says staging or production is written only with --environment naming it (a dry run
+ * too), and an unmarked database that is not on this computer is refused. The old warning flag
+ * (--yes-load-into-a-database-that-is-not-on-this-computer) is still accepted, says in one line that it is no longer
+ * needed, and changes nothing. --as is the staff id of an ACTIVE ADMIN: this is a tool the owner runs on their own
+ * computer, and the audit row says so.
  *
  * The same file (SHA-256) again adds nothing and says so. A changed file is refused while another is in the
  * app, unless --replace-file <the old file's SHA-256> says which it replaces: the old rows are then marked
@@ -34,10 +39,11 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { isLocalUrl } from "../src/backup/restore.ts";
 import { connect } from "../src/db/client.ts";
-import { describeToolConnectFailure, readCaCert, TlsSettingError, toolClientConfig } from "../src/db/tls.ts";
+import { environmentFlag, markLine, toolWriteRefusal } from "../src/db/environment-owner.ts";
+import { describeToolConnectFailure, isLocalAddress, readCaCert, TlsSettingError, toolClientConfig } from "../src/db/tls.ts";
 import { withTransaction } from "../src/db/tx.ts";
+import { isEnvironment, readMark, type Environment } from "../src/environment.ts";
 import { readWorkbook, XlsxError, type XlsxSheet } from "../src/export/xlsx.ts";
 import { formatDate } from "../src/lib/dates.ts";
 import { cleanFileName, findColumns, LegacyRefused, loadFile, readRows, type LoadOutcome, type ReadResult, type Reject } from "../src/receipts/legacy.ts";
@@ -49,10 +55,17 @@ export interface Io {
 export interface Deps {
   /** The instant of the run: the import's day and every time written. */
   now?: () => Date;
+  /** Is this host this computer? Tests replace it to reach a TLS server by a name that is not local. */
+  isLocal?: (host: string) => boolean;
 }
 
-/** The flag that allows a database that is not on this computer. Named as a warning on purpose (the same words as restore:nightly). */
+/**
+ * The flag that once allowed a database that is not on this computer. Card K5: the "which database" rule
+ * (--environment, the mark) does its job, so it is no longer needed; it is still accepted, so a command written down
+ * with it keeps working, and it changes nothing.
+ */
 export const REMOTE_FLAG = "--yes-load-into-a-database-that-is-not-on-this-computer";
+const REMOTE_FLAG_NOTE = `note: ${REMOTE_FLAG} is no longer needed, and changes nothing: a database on another computer is reached only over TLS with its certificate checked (OPS_DB_CA_CERT_FILE), and written only when --environment names what it says it is.`;
 export const DEFAULT_TAB = "Purchase Invoices";
 export const REPORT_FORMAT = "storeops-legacy-purchases-report/1";
 
@@ -64,15 +77,16 @@ interface Args {
   report: string | undefined;
   replaceFile: string | null;
   allowRemote: boolean;
+  environment: Environment | null;
 }
 
 const USAGE =
-  'usage: npm --prefix ops run import:purchases -- <workbook.xlsx> --as <staff id> [--tab "Purchase Invoices"] [--dry-run] [--report <dir>] [--replace-file <sha256>]\n' +
-  "environment: OPS_DB_APP_URL (the database, as the ops_app role, on this computer)";
+  'usage: npm --prefix ops run import:purchases -- <workbook.xlsx> --as <staff id> [--tab "Purchase Invoices"] [--dry-run] [--report <dir>] [--replace-file <sha256>] [--environment <staging|production|local>]\n' +
+  "environment: OPS_DB_APP_URL (the database, as the ops_app role), OPS_DB_CA_CERT_FILE or OPS_DB_CA_CERT (a database not on this computer)";
 
 /** The arguments, or the line that says what is wrong. */
 export function parseArgs(argv: readonly string[]): Args | string {
-  const args: Args = { file: "", as: "", tab: DEFAULT_TAB, dryRun: false, report: undefined, replaceFile: null, allowRemote: false };
+  const args: Args = { file: "", as: "", tab: DEFAULT_TAB, dryRun: false, report: undefined, replaceFile: null, allowRemote: false, environment: null };
   const positional: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i] as string;
@@ -96,6 +110,10 @@ export function parseArgs(argv: readonly string[]): Args | string {
       const v = value("--replace-file");
       if (v === undefined || !/^[0-9a-fA-F]{64}$/.test(v)) return "--replace-file needs the old file's SHA-256: 64 letters and digits, as the first import printed it";
       args.replaceFile = v.toLowerCase();
+    } else if (named("--environment")) {
+      const v = environmentFlag(value("--environment"));
+      if (!isEnvironment(v)) return v;
+      args.environment = v;
     } else if (a.startsWith("-")) return `unknown option ${a.slice(0, 40)}`;
     else positional.push(a);
   }
@@ -175,10 +193,7 @@ export async function main(argv: readonly string[], env: Readonly<Record<string,
     io.err("import-purchases: OPS_DB_APP_URL is not set (the database to load, as the ops_app role).");
     return 2;
   }
-  if (!args.allowRemote && !isLocalUrl(url)) {
-    io.err("import-purchases: that database is not on this computer (127.0.0.1 or localhost). Nothing was written. The old list is loaded into a database you run here; see the guide.");
-    return 1;
-  }
+  if (args.allowRemote) io.out(REMOTE_FLAG_NOTE);
   const now = (deps.now ?? (() => new Date()))();
   let db: Awaited<ReturnType<typeof connect>> | undefined;
   try {
@@ -196,12 +211,18 @@ export async function main(argv: readonly string[], env: Readonly<Record<string,
     const read: ReadResult = readRows(table.rows, cols, formatDate(now));
     const fileName = cleanFileName(basename(args.file));
 
-    const config = toolClientConfig(url, { caCert: readCaCert(env) });
+    const config = toolClientConfig(url, { caCert: readCaCert(env), ...(deps.isLocal !== undefined ? { isLocal: deps.isLocal } : {}) });
     try {
       db = await connect(config);
     } catch (e) {
       throw new LegacyRefused(`${describeToolConnectFailure(e)}. Nothing was written.`);
     }
+    // Card K5: which database this is, said before anything is written; one that says staging or production only
+    // when the command names it (--environment), and an unmarked one only on this computer (the Sheet import's rule).
+    const mark = await readMark(db);
+    io.out(markLine(mark));
+    const refusal = toolWriteRefusal(mark, isLocalAddress(url, deps.isLocal), args.environment);
+    if (refusal !== null) throw new LegacyRefused(`${refusal}.`);
     let outcome: LoadOutcome | undefined;
     try {
       await withTransaction(db, async (tx) => {

@@ -2,14 +2,19 @@
 // Node only (it reads a folder and talks to a database over TCP); the Worker never imports this file.
 //
 // The person downloads a copy's folder from the bucket to their own computer and runs the tool
-// (ops/tools/restore-nightly.ts) against a database on that computer. This code never contacts the bucket.
+// (ops/tools/restore-nightly.ts) against a database: on that computer (the rehearsal), or, for a real recovery,
+// the new hosted one (card K5). This code never contacts the bucket.
 //
 // BEFORE anything is loaded it checks, and refuses (nothing written) when:
 //   - the folder has no manifest.json (the copy that made it never finished), or the manifest is not one;
 //   - a file the manifest lists is missing, or a file it does not list is there (a stray file, a sub-folder);
 //   - a file's length or SHA-256 is not the manifest's, or its line count is not the rows the manifest says;
-//   - the database is not on this computer, or says it is staging or production (card K4: a restore is for a
-//     scratch database here; the flag that once allowed another computer is refused);
+//   - (card K5: the owner's tools' rules, the same helpers as the Sheet import's) the database is not on this
+//     computer and no CA certificate is given, or its certificate does not check against it, or the address asks
+//     for less (src/db/tls.ts toolClientConfig, src/db/tool-connect.ts); it says staging or production and
+//     --environment does not name it, or it is not on this computer and says nothing (toolWriteRefusal). For a
+//     database not on this computer the line "this database says it is: ..." is printed first;
+//   - the login is not the owner of schema ops (or a superuser): see "Which database role" below;
 //   - the database is not migrated, or its newest migration is older than the copy's (or the same number but
 //     a different file), or a table or column of the copy is missing or of another type;
 //   - the database holds any row. (A freshly migrated database holds the few rows its migrations insert:
@@ -23,24 +28,32 @@
 // every table matches and this is not a dry run. Any refusal, any error, any difference: nothing is kept.
 //
 // Which database role loads: the OWNER (or a superuser). The app role can insert but cannot set an identity
-// sequence, and a restore that cannot do that would give the next new row a number already used.
+// sequence, and a restore that cannot do that would give the next new row a number already used; it also may not
+// turn off the staff change log's trigger (only the table's owner may), insert into the change log or the
+// businesses, or set a locked money column (ADR-0039). On a hosted database the owner already has ops_owner (the
+// production workflow migrates as it), so a recovery needs no grant widened, ever.
 // Nothing here prints a value of a row; failures name tables, columns and codes, never data.
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { connect, type Db } from "../db/client";
-import { toolClientConfig } from "../db/tls";
+import { fromClient, type Db } from "../db/client";
+import { markLine, toolWriteRefusal } from "../db/environment-owner";
+import { isLocalAddress, TlsSettingError, toolClientConfig } from "../db/tls";
+import { openToolClient, ToolConnectError } from "../db/tool-connect";
 import { withTransaction } from "../db/tx";
-import { readMark } from "../environment";
+import { readMark, type Environment } from "../environment";
 import { decodeLine, quoteIdent, splitLines, type FileColumn, type Param } from "./encode";
 import type { Manifest, ManifestFile, ManifestTable } from "./nightly";
 import { MANIFEST_FORMAT, MANIFEST_NAME } from "./nightly";
 import { BackupError, EXCLUDED, loadOrder, readCatalogue, readTableInParts, type ColumnInfo, type Part, type TableInfo } from "./snapshot";
 
 export class RestoreRefused extends Error {
-  constructor(message: string) {
+  /** The message already says that nothing was written (the tool then does not say it again). */
+  readonly saysNothingWritten: boolean;
+  constructor(message: string, saysNothingWritten = false) {
     super(message);
     this.name = "RestoreRefused";
+    this.saysNothingWritten = saysNothingWritten;
   }
 }
 
@@ -176,6 +189,31 @@ export interface RestoreOptions {
   databaseUrl: string;
   dryRun?: boolean;
   out?: (line: string) => void;
+  /** The database's CA certificate (PEM text): required for a database that is not on this computer (card K5). */
+  caCert?: string | undefined;
+  /** Is this host this computer? Tests replace it to reach a TLS server by a name that is not local. */
+  isLocal?: (host: string) => boolean;
+  /** --environment: what the person says the database is. Required for one marked staging or production. */
+  environment?: Environment | null;
+}
+
+/** One of the last lines when the database is not on this computer (card K5): the tool cannot check the pepper. */
+export const PEPPER_WARNING =
+  "PIN_PEPPER: this tool cannot check it. Nobody can sign in to the restored app until the Worker's PIN_PEPPER is the value the copy's PIN hashes were made with (production's, from your password manager); with any other value every PIN has to be set again.";
+
+/** May this login load every table, set the identity counters and turn the change log's trigger off? */
+async function checkOwner(db: Db): Promise<void> {
+  const r = await db.maybeOne<{ ok: boolean }>(
+    `select (r.rolsuper or pg_catalog.pg_has_role(current_user, n.nspowner, 'USAGE')) as ok
+       from pg_catalog.pg_namespace n, pg_catalog.pg_roles r where n.nspname = 'ops' and r.rolname = current_user`,
+  );
+  // No schema ops at all: the migrations' check says so, in its own words.
+  if (r !== null && !r.ok) {
+    throw new RestoreRefused(
+      "this database login is not the owner of schema ops, so nothing was written: a restore sets where the numbering of new rows continues, turns the staff change log's trigger off while it loads, and writes columns the app's role may not; sign in as ops_owner (on Supabase the user is ops_owner.<project ref>, with the owner password).",
+      true,
+    );
+  }
 }
 
 /** Thrown inside the transaction to roll it back while still returning the report. */
@@ -341,24 +379,39 @@ const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n =
 /** Restore the folder into the database. Refusals throw RestoreRefused; a difference is reported, and nothing is kept. */
 export async function restoreNightly(opts: RestoreOptions): Promise<RestoreReport> {
   const out = opts.out ?? (() => undefined);
-  if (!isLocalUrl(opts.databaseUrl)) {
-    throw new RestoreRefused("the database is not on this computer (127.0.0.1 or localhost). A restore loads into an empty database you have just made here; see the guide.");
+  const tlsOptions = { caCert: opts.caCert, ...(opts.isLocal !== undefined ? { isLocal: opts.isLocal } : {}) };
+  // Card K5: the owner's tools' connection rule, asked before anything is read (no CA for a database elsewhere,
+  // the Transaction pooler, an address asking for unchecked TLS: refused here, nothing sent).
+  try {
+    toolClientConfig(opts.databaseUrl, tlsOptions);
+  } catch (e) {
+    throw e instanceof TlsSettingError ? new RestoreRefused(`${e.message}.`) : e;
   }
+  const local = isLocalAddress(opts.databaseUrl, opts.isLocal);
   const folder = checkFolder(opts.dir);
   const manifest = folder.manifest;
   out(`copy: ${manifest.folder}, snapshot ${manifest.snapshotAt}, ${plural(manifest.tables.length, "table")}, ${manifest.totals.rows} rows, newest migration ${manifest.database.newestMigration.version}`);
   out(`files: ${plural(manifest.files.length, "file")} checked: every length and SHA-256 is the manifest's.`);
 
-  // The owner's tools' rule (src/db/tls.ts): a database on this computer, connected to as before. No CA is passed:
-  // there is nothing here to check one against, and the host was refused above unless it is this computer.
-  const conn = await connect(toolClientConfig(opts.databaseUrl, {}));
+  // The owner's tools' helper (card K4, src/db/tool-connect.ts): a database on this computer, connected to as before;
+  // any other over TLS with its certificate checked against the CA given.
+  let client: Awaited<ReturnType<typeof openToolClient>>;
   try {
-    // Card K4: a copy goes only into a scratch database. One that says staging or production is refused (asked
-    // before the transaction: a database with no ops schema at all is "not marked", and its error must not abort it).
+    client = await openToolClient(opts.databaseUrl, tlsOptions);
+  } catch (e) {
+    throw e instanceof TlsSettingError || e instanceof ToolConnectError ? new RestoreRefused(`${e.message}.`) : e;
+  }
+  const conn = fromClient(client);
+  try {
+    // Card K5: which database this is, before anything is written (the import's rule, toolWriteRefusal): one that
+    // says staging or production only when --environment names it; an unmarked one only on this computer. Asked
+    // before the transaction: a database with no ops schema at all is "not marked", and its error must not abort it.
+    // On this computer the line is not printed: the rehearsal's output is as it was.
     const mark = await readMark(conn);
-    if (mark === "staging" || mark === "production") {
-      throw new RestoreRefused(`this database says it is ${mark}: a restore loads only into a scratch database on this computer (one that says local, or is not marked). Make one with the guide's steps and point OPS_DB_OWNER_URL at it.`);
-    }
+    if (!local) out(markLine(mark));
+    const refusal = toolWriteRefusal(mark, local, opts.environment ?? null);
+    if (refusal !== null) throw new RestoreRefused(`${refusal}.`, true);
+    await checkOwner(conn);
     let report: RestoreReport;
     try {
       report = await withTransaction(conn, async (tx): Promise<RestoreReport> => {
@@ -425,10 +478,11 @@ export async function restoreNightly(opts: RestoreOptions): Promise<RestoreRepor
       out(`${c.table.padEnd(24)} rows ${String(c.restoredRows).padStart(7)} of ${String(c.manifestRows).padEnd(7)} ${c.rowsMatch && c.sumsMatch && c.contentMatch ? "ok" : "DIFFERS"}`);
       for (const s of c.sums) out(`    ${s.column.padEnd(28)} ${s.restored.padStart(16)}  copy ${s.manifest}${s.match ? "" : "  DIFFERS"}`);
     }
+    if (!local && report.outcome !== "not-restored") out(PEPPER_WARNING);
     out(report.finalLine);
     return report;
   } finally {
-    await conn.close().catch(() => undefined);
+    await client.end().catch(() => undefined);
   }
 }
 

@@ -278,8 +278,10 @@ manifest to a **second R2 bucket, `BACKUPS`**, apart from the receipts bucket so
 that the receipts' permanent retention and the copies' 90 days never meet; the
 app can only add to it, and a lifecycle rule on the bucket does the pruning. An
 admin can also make a copy at once (`rpcRunBackupNow`, "Make a copy now" on
-Settings). `npm run restore:nightly` loads a copy into an empty local database
-and checks every table
+Settings). `npm run restore:nightly` loads a copy into an empty database (one on
+the owner's computer for a rehearsal, or a new hosted one for a real recovery,
+over checked TLS and only when the command names the environment the database
+says it is) and checks every table
 ([ADR-0028](../adr/0028-the-app-makes-its-own-nightly-copy.md);
 [backups](../components/backups.md)).
 

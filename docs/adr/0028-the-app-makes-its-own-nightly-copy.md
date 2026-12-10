@@ -163,3 +163,35 @@ and the handler would again tell them apart by the string. *Every hour*
 (`0 * * * *`): one trigger too, but 24 runs a day for 2 jobs, each one a
 database connection and a statement. *The Paid plan* (US$5 a month): the store's
 rule is that hosting costs nothing.
+
+## Changed (Dec 10, card K5): the restore loads a hosted database, for a recovery
+
+"It never contacts ... a hosted database" above made the copy a backup the store
+could verify and not use: the day the hosted database is lost, the copy has to
+go into a new hosted one. Card K4 rightly closed the tool's old path there (no
+checked TLS, no check of which database it wrote); this puts one back under
+exactly the Sheet import's rules, through the same helpers: TLS with the
+database's certificate checked against the CA the owner gives, the line
+`this database says it is: …` before anything is written, `--environment`
+required and equal to the database's mark, an unmarked database elsewhere
+refused ([ADR-0045](0045-the-database-says-which-environment-it-is.md)). Every
+check the restore made still holds there (empty tables, migrations at least the
+copy's, files checked first, one transaction, everything compared and kept only
+if it all matches).
+
+**The role.** It signs in as `ops_owner`, as on the owner's computer: only the
+owner may set where the identity numbering continues and turn the staff change
+log's trigger off while the copy loads (so the restore adds no change-log row and
+the "changed outside the app" count is the copy's). The owner already has that
+role on the hosted database (the production workflow migrates as it), so no
+grant is widened, then or ever; another login is refused in words before the
+transaction.
+
+**What stays.** On the owner's computer the rehearsal's commands and output are
+byte for byte as they were (no new line there). The tool cannot check
+`PIN_PEPPER`, so for a database elsewhere its last lines say so.
+
+**Rejected.** *Restoring as `ops_app` with a wider grant* (update on the
+sequences, insert into the change log): a grant widened for ever for a day that
+may never come, and the app's login could then rewrite history. *A separate
+recovery tool*: a second loader with its own checks to keep in step.

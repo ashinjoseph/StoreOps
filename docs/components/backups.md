@@ -25,9 +25,13 @@ so the app makes its own:
   No message is sent anywhere: a warning is a line on a screen an admin looks
   at.
 - **A restore tool** (`npm --prefix ops run restore:nightly -- <folder>`) loads a
-  copy into an empty database on the owner's computer, checks it, and ends
-  with one line saying whether every table matches. The step-by-step guide is
-  [restore a nightly copy](../guides/restore-a-nightly-copy.md).
+  copy into an empty database, checks it, and ends with one line saying
+  whether every table matches: on the owner's computer for a rehearsal, or,
+  the day the hosted database is lost, into a new hosted one (card K5). The
+  step-by-step guide is
+  [restore a nightly copy](../guides/restore-a-nightly-copy.md), with
+  [the real recovery](../guides/restore-a-nightly-copy.md#if-the-hosted-database-is-lost-a-real-recovery)
+  at its end.
 
 ### The line on Settings
 
@@ -79,6 +83,10 @@ reason:
 | `login_failures` | Counts of recent wrong PINs; a restore starts with nobody locked out. |
 | `receipt_upload_tickets` | One-time tickets for an assistant's upload that last minutes. |
 | `assistant_calls` | The record of assistant calls (no arguments, no answers): large, and it starts again as assistants call. |
+| `device_tokens` | The phones people signed in on (card R1). A restore makes every phone a new phone again, which means one PIN entry each; reviving them could re-trust a phone the owner had meant to drop. |
+| `signin_refusals` | Counts of refused sign-ins of the last day (card R1); a restore starts with no address or phone held back. |
+| `signin_passes` | One-time passes to sign in that last 15 minutes (card R1). |
+| `environment` | Which environment the database is (card K2). A restored database keeps its own mark, so a copy loaded into a scratch database never comes up claiming to be production. |
 | `schema_migrations` | The migration tool's own bookkeeping. A restore needs a database that tool has just made (it keeps its own rows); the manifest records the newest migration instead, and the restore refuses a database whose newest migration is older. |
 
 Everything else is copied, **including the hashes of PINs (`staff.pin_hash`)
@@ -241,12 +249,27 @@ needs, from their own places:
 | **The app at the copy's version** (or newer) | the repository | the restore refuses a database whose migrations are older than the copy's |
 | **Settings** | inside the copy (`config`) | nothing extra: they are a table |
 
-Since Dec 10 (card K4) the restore tool loads only into a database **on this
-computer**: the old flag for a hosted one
-(`--yes-load-into-a-database-that-is-not-on-this-computer`) is refused in
-words, because that path had no checked TLS and no check of which database it
-was writing. Loading a copy into a **hosted** database, which is what a real
-recovery needs, comes back with those two guards in card K5.
+**Loading a copy into a hosted database** (card K5) is what a real recovery
+needs, and the tool does it under exactly the Sheet import's rules, with the
+same helpers (`ops/src/db/tls.ts`, `ops/src/db/tool-connect.ts`,
+`ops/src/db/environment-owner.ts`): TLS with the database's certificate checked
+against the CA the owner gives (`OPS_DB_CA_CERT_FILE` or `OPS_DB_CA_CERT`;
+none: refused before anything is sent), the Session pooler, the line
+`this database says it is: …` before anything is written, and
+`--environment production` (or `staging`) required and equal to the mark; an
+unmarked database elsewhere is refused (the production workflow marks it
+first). Everything else holds as on the owner's computer: every table it loads
+is empty, the migrations are at least the copy's, every file is checked before
+the first row is written, one transaction, every table compared afterwards and
+kept only if all match. It signs in as **`ops_owner`**, the role the owner
+already has there (the production workflow migrates as it): only the owner may
+set where the identity numbering continues and turn the staff change log's
+trigger off while the copy loads, and no grant is widened for it; another login
+is refused in words. Its last lines say that it cannot check `PIN_PEPPER`. On
+the owner's computer the rehearsal's commands and output are unchanged. The old
+flag (`--yes-load-into-a-database-that-is-not-on-this-computer`, refused since
+card K4) stays refused, and its sentence says what to give instead. The steps:
+[if the hosted database is lost](../guides/restore-a-nightly-copy.md#if-the-hosted-database-is-lost-a-real-recovery).
 
 ## Size and time
 
@@ -293,7 +316,10 @@ request's limits.
 - **A firing is told by its time on the Toronto clock, never by its cron string**
   (card K3). One expression per Worker, with no weekday field.
 - **The restore leaves nothing half-done.** One transaction: a refusal, an error or
-  a difference keeps nothing. It never contacts the bucket or a hosted database.
+  a difference keeps nothing. It never contacts the bucket. A hosted database it
+  reaches only over checked TLS, says which database it is before writing, and
+  writes one that says staging or production only when `--environment` names it
+  (card K5).
 - **Roles from the session only.** "Make a copy now" is admin only
   ([ADR-0023](../adr/0023-the-operations-app-has-rpcs-and-screens-of-its-own.md)).
 
@@ -322,7 +348,8 @@ request's limits.
 | `ops/test/backup-encode.test.ts` | the format as a table in both directions: money with trailing zeros, a 4-decimal rate, a negative, a very large numeric, NULL against `""` against the text `"null"`, newlines, quotes, backslashes, tabs, U+2028, a NUL-like escape, midnights of both clock-change days, a date, `bytea`, nested JSON, a boolean, a bigint past 2^53 |
 | `ops/test/backup-copy.test.ts` | the round trip into a second database (every table equal value for value, the cutover reading equal, identity counters continue, a PIN signs in); one consistent picture; the table list; parts and the memory bound; the manifest written last, every length and SHA-256 recomputed independently, a failure at every file leaving none, a second run the same day in a new folder, no delete; that a copy only reads |
 | `ops/test/backup-run.test.ts` | failures (the bucket refusing, the database dropping mid-read, the binding missing: audited with no row content, never thrown); the scheduled handler at each of the four hours and every day of two years; who may press the button; two at once; each state of `lastBackup` |
-| `ops/test/backup-restore.test.ts` | the restore refusing (no manifest, a missing, a changed, a shorter and an extra file, a database with rows, an older migration, not local) and leaving the database exactly as it was; a difference reported and nothing kept; a dry run; the tool's exit codes and last line |
+| `ops/test/backup-restore.test.ts` | the restore refusing (no manifest, a missing, a changed, a shorter and an extra file, a database with rows, an older migration, a database elsewhere with no CA, a mark not named by `--environment`) and leaving the database exactly as it was; a difference reported and nothing kept; a dry run; the tool's exit codes and last line |
+| `ops/test/hosted-restore.test.ts` | card K5, against a real database behind a TLS front made in the test: a restore into a database elsewhere over checked TLS, the line first and the `PIN_PEPPER` warning last; each rule with "nothing written" checked table by table (no CA, another CA, unmarked elsewhere, production without the flag, the flag differing, rows, older migrations, a damaged file before any connection, a difference after loading, the app's login); `ops_owner` (not a superuser) enough and no grant changed; the round trip through the real router (restore, sign in, close a till, pay a shift, copy, restore into a third database, equal); the local rehearsal's output unchanged; the old purchase list's import under the same rule |
 | `ops/test/schedule.test.ts` | card K3: every firing of every day of 2026 and 2027 through the one decision (365 copies and 52 runs a year, never two jobs in one firing, never a job at a wrong local hour); the handler never branches on `controller.cron`; what each firing sends (the guard's one statement, then the job's own); a failed copy never throws, a failed run always does; one invented week through the real handler |
 | `ops/test/keep-awake.test.ts` | every daily firing (every hour of a summer and a winter day; a good bucket, none, a failing one) makes at least one query the database answers; the keep-awake read is never cached by Hyperdrive and never throws; the Worker's scheduled handler goes through it |
 | `ops/test/settings.test.ts`, `ops/test/cron.test.ts` | `lastBackup` in `rpcGetSettings`; `wrangler.toml` names one expression per Worker, field by field (card K3) |
@@ -349,3 +376,10 @@ request's limits.
   tells the copy, the Monday run and the keep-awake apart by the scheduled time
   on the Toronto clock, never by the cron string. The copy is still made once a
   night at 03:00 ([ADR-0028](../adr/0028-the-app-makes-its-own-nightly-copy.md), "Changed").
+- **Dec 10, 2026 (card K5):** a real recovery. The restore loads a copy into a
+  new hosted database under the Sheet import's rules (checked TLS, the line
+  `this database says it is: …`, `--environment` equal to the mark), as
+  `ops_owner`, with every check it already made; it warns that it cannot check
+  `PIN_PEPPER`. The recovery written down, in order, in
+  [the guide](../guides/restore-a-nightly-copy.md#if-the-hosted-database-is-lost-a-real-recovery)
+  ([ADR-0028](../adr/0028-the-app-makes-its-own-nightly-copy.md), "Changed (Dec 10, card K5)").

@@ -1133,9 +1133,13 @@ tables; a test reads those sources). No conversion, no export, no deposits tab.
   date, amount and supplier text; the report counts how many carried over and
   how many did not.
 - **The tool never prints a cell value** and never writes one to its report
-  (counts, row numbers and reasons only); it has `--dry-run`; it refuses a
-  database that is not on this computer unless given
-  `--yes-load-into-a-database-that-is-not-on-this-computer`; `--as` must be an
+  (counts, row numbers and reasons only); it has `--dry-run`; it follows the
+  owner's tools' rules (cards K4, K5): a database on another computer only over
+  TLS with its certificate checked, the line `this database says it is: …`
+  before anything is written, `--environment` naming a database that says
+  staging or production, and an unmarked database elsewhere refused (the old
+  flag `--yes-load-into-a-database-that-is-not-on-this-computer` is still
+  accepted, says it is no longer needed, and changes nothing); `--as` must be an
   active admin (the audit row says it was the owner's local tool).
 
 **Who may.** Admin, manager and payroll admin see the list
@@ -1371,6 +1375,13 @@ Read from the code and the platforms' documentation, not yet tried on a phone:
 
 ## History
 
+- **Dec 10, 2026 (card K5): the old purchase list's import says which database it writes.**
+  The same rule as the Sheet import: it prints `this database says it is: …`
+  before writing, writes a database that says staging or production only with
+  `--environment` naming it, and refuses an unmarked database on another
+  computer. Its old flag for a database elsewhere is no longer needed (kept
+  accepted, with one line saying so, so a command written with it still works).
+  Tests in `ops/test/hosted-restore.test.ts`.
 - **Dec 2026 (card R11, Dec 7): archiving is off by default; the storage rule costs more than it saves.**
   No ADR recorded the archive decision (card P5-12c was a plan of Nov 28 and a
   setting), so this is where its change is written. On Dec 6 Cloudflare billed

@@ -39,7 +39,7 @@ Then [the first week](#the-first-week) and [the way back](#the-way-back).
 | The old app | live | still there, **frozen**: read-only, a line at the top pointing at the new address, for 30 days |
 | Hosted staging (`storeops-ops-staging`) | the fictional store | **gone**: paused and deleted in part 3 |
 | Staging | hosted | **local Docker on your computer** ([the dry-run guide](cutover-dry-run.md), section 7) |
-| The backup | Google's version history | the nightly copy in the bucket `storeops-backups`, and a restore you have tried |
+| The backup | Google's version history | the nightly copy in the bucket `storeops-backups`, and a restore you have tried. If the hosted database is ever lost: [a real recovery](restore-a-nightly-copy.md#if-the-hosted-database-is-lost-a-real-recovery) loads the newest copy into a new one; what is lost is what was entered since that copy, at most a day |
 
 ## Part 1: get ready
 

@@ -2887,3 +2887,26 @@ records cards K1 to K5 and corrects four stale statuses. The line at the top of 
 nothing here is kept": it said "invented data", which is false once the rehearsal has imported the real Sheet.
 `ops/test/environment-marker.test.ts` gains an assertion that neither line calls the data invented, seen failing
 on the old words. Nothing changes inside Apps Script or on production.
+
+**A nightly copy can be restored into a new hosted database: a real recovery (card K5).** The hosted database's
+plan has no backups of its own, so the app's nightly copy is the backup; but since card K4 the restore tool could
+only load a copy on the owner's computer, so the store had a backup it could verify and not use. Now
+`restore:nightly` loads a copy into a database elsewhere under exactly the Sheet import's rules, through the same
+helpers: TLS with the certificate checked against `OPS_DB_CA_CERT_FILE` (or `OPS_DB_CA_CERT`; none given: refused
+before anything is sent), the line `this database says it is: …` before anything is written, `--environment
+production` (or `staging`) required and equal to the mark, and an unmarked database elsewhere refused. Everything
+the restore already insisted on holds there too (empty tables, migrations at least the copy's, every file checked
+before the first row, one transaction, every table compared and kept only if all match). It signs in as
+`ops_owner`, which the owner already has (no grant widened); another login is refused in words. The restore adds
+no row to the staff change log, so the "changed outside the app" count is the copy's. Its last lines say it cannot
+check `PIN_PEPPER`. On the owner's computer the rehearsal's commands and output are unchanged; the old flag stays
+refused and now says what to give instead. `import:purchases` gets the same "which database" rule; its old flag is
+still accepted, says it is no longer needed, and changes nothing. The recovery is written down, in order, with the
+commands for bash and Command Prompt, in `docs/guides/restore-a-nightly-copy.md`, "If the hosted database is lost:
+a real recovery" (a row for a replacement Supabase project added to the cost table). Proved by the new
+`ops/test/hosted-restore.test.ts` against a real database behind a TLS front (each rule with nothing written, the
+role, the grants unchanged, and a round trip through the real router: restore, sign in, close a till, pay a shift,
+copy, restore into a third database, equal). Changed tests: `backup-restore.test.ts` (the refusal words for a marked
+database and one elsewhere; `--environment` in the arguments; the old flag's new sentence) and
+`legacy-purchases.test.ts` (a database elsewhere is refused for want of a CA, with or without the old flag). New
+tests written first and seen failing against the code at 2ddff63. Nothing changes inside Apps Script.
