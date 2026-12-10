@@ -114,7 +114,7 @@ export function preflight(env: Env, toml: string): Outcome {
     lines.push(error(hd));
   }
   lines.push(
-    `::notice::Not checked by this run: the production Hyperdrive config must sign in as ops_app and have query caching OFF (${STEP(1)}); the account must have room for four more schedules (${STEP(3)}).`,
+    `::notice::Not checked by this run: the production Hyperdrive config must sign in as ops_app and have query caching OFF (${STEP(1)}); the account must have room for one more schedule (the Free plan allows 5 for the whole account; ${STEP(3)}).`,
   );
   if (ok) lines.push("preflight: main, every production setting present (values not shown), the Hyperdrive id is real");
   return { ok, lines };

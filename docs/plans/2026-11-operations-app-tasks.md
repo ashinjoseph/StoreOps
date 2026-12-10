@@ -879,6 +879,18 @@ as before (a normal day of use still to pass). 1.2, step 1: the production Hyper
 staging's link, user `ops_app`, caching off). The app role's password was set again first, because no copy of
 the first one had been kept.
 
+**Part 1.2 tried (Dec 10).** The id commit was merged to `main` (34390f9) with production paused: the
+production run was green and said so. The owner then set the three database passwords again (no copy of the
+first ones had been kept), updated staging's link and `OPS_DB_OWNER_URL` (staging deploys again: both
+passwords proved), made the Worker `storeops-ops`, the GitHub environment `production` with a required
+reviewer, and its settings. One production run was then made on purpose with the pause lifted (run
+48470913918): it waited for the owner's approval, passed the preflight (four settings, the id), the tests and
+the `PIN_PEPPER` check by name, and stopped at the environment check with "says it is staging, not production:
+nothing was migrated or deployed", which is the guard doing its work on the real setup. It counted 3 secrets
+on the Worker where the runbook lists 4 (`PIN_PEPPER`, WhatsApp, two Clover): one is still to add. Not proved
+by that run: the WhatsApp and Clover keys themselves, the bucket rules, and the production link's password
+(first used at the real deploy's health gate).
+
 **A number that changes at the switch:** the first real dry run (P4-04) left 4 settings rows out on purpose.
 Once the Sheet's `config` tab has the two freeze settings (`app_read_only`, `app_moved_to_url`: card K1), the
 import leaves 6 out, and the check lists the two new ones as "old-app setting …". The runbook compares against

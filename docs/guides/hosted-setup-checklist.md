@@ -167,9 +167,12 @@ store's records today is about 4 MB; receipt photos are a few MB each).
   guide](hosted-deploy.md), "Production"). Still yours before its first run, in
   that guide's order: the production Hyperdrive config (its id committed in
   `ops/wrangler.toml`), the Worker `storeops-ops` with its own `PIN_PEPPER`,
-  room for four more schedules (the Free plan allows 5 in all: delete
-  staging's, or the Paid plan), the GitHub environment and its secrets, and the
-  pause variable `OPS_STAGING_DEPLOY` = `off`.
+  room for one more schedule (each Worker has one since card K3; the Free plan
+  allows 5 for the whole account), the GitHub environment and its secrets, and
+  the pause variable `OPS_STAGING_DEPLOY` = `off`. **All but the last were done
+  by the owner on Dec 10** and tried by one production run on purpose: it
+  passed its settings, the tests and the `PIN_PEPPER` check, and stopped where
+  it should, at the environment check, because the database says staging.
 - ~~A way to tell the databases apart (card K2).~~ Built: every database says
   which it is (staging, production or local, ADR-0045); the workflows, the
   seed and the Worker's schedules check it before acting.

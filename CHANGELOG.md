@@ -2925,3 +2925,8 @@ Read back from Cloudflare: the same database as staging's link, user `ops_app`, 
 until the switch: the production workflow is paused by `OPS_PROD_DEPLOY`. `ops/test/production-config.test.ts` and
 `staging-config.test.ts` now pin both ids, that they differ and that each is written once; the preflight still
 refuses the placeholder and staging's id. The changed tests were seen failing against the placeholder first.
+
+**The production workflow's reminder says one schedule, not four (Dec 10).** Its "not checked by this run" notice
+and the setup checklist still spoke of room for four more schedules; since card K3 each Worker has one. Seen in
+the owner's first production run, made on purpose to try the settings: it stopped, as it should, at the
+environment check (the database says staging), with nothing migrated or deployed. The ledger records the run.
