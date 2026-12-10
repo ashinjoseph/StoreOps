@@ -824,8 +824,25 @@ that holds money loaded whole except the rows below.
 **Make:** `docs/guides/cutover.md`: the steps of plan section 6 with the
 exact commands, who does each, how long each takes, and the way back. The
 Supabase project has been staging until now: the runbook empties schema
-`ops` before the real import, and moves staging to a new `ops_staging`
-schema with its own role and fictional data only.
+`ops` before the real import, and it becomes production.
+**Where staging lives afterwards (the owner, Dec 10): in local Docker on the
+owner's own computer** ([the dry-run guide](../guides/cutover-dry-run.md),
+section 7), as chosen on Nov 26. Hosted staging is paused at the switch. The
+earlier idea, a second schema `ops_staging` beside production, is dropped:
+every query names schema `ops` (37 files and every migration), so it meant
+changing all of them just before the switch, and emptying staging would have
+been one mistyped `drop schema` from the real records. A second hosted
+database was not free: the Supabase allowance is two active projects and
+both are in use (the till's and this one). What is lost: trying a change on
+the hosted address before it reaches the real one. What covers it: every
+test runs on each push, and the local copy is reachable from a phone on the
+same Wi-Fi.
+**Before the runbook, three things it needs (Dec 10):** K1, the old app can
+be frozen (one setting: read-only, no messages, no weekly job, a line
+pointing at the new address); K2, a production deploy on `main` and a
+database that says which environment it is, so staging and production cannot
+act on each other's data; and the Monday schedule fix (above, "Two of the
+hosted checks").
 **Done when:** staff are on the new URL and the first close reconciles.
 
 ### P4-06 · Nightly export to a Google Sheet · T2
