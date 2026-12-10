@@ -2,8 +2,9 @@
 //
 //   GET|HEAD /?v=recon, /?v=sales   the two public pages (public/pages.ts): no session, the payload
 //                                   built in one read-only transaction and inlined (ADR-0003)
-//   /health                         the service and one database query: is the link signed in as the app's
-//                                   own role (db/role-check.ts; card P2-10)? 503 with the reason if not
+//   /health                         the service and two database queries: is the link signed in as the app's
+//                                   own role (db/role-check.ts; card P2-10)? does the database say the same
+//                                   environment as the Worker (environment.ts; card K2)? 503 with the reason if not
 //   /rpc/*                          the RPC router (contract, handlers, a real database connection)
 //   /mcp                            the door for AI assistants (mcp/server.ts; ADR-0025): off unless the
 //                                   setting assistants_enabled is true; a key, not a session
@@ -31,6 +32,7 @@ import { connect } from "./db/client";
 import { connectionString, DbNotConfiguredError } from "./db/connection";
 import { EXPORT_PREFIX, handleExport } from "./exports/route";
 import { checkRole } from "./db/role-check";
+import { healthProblem, markPage, readMark, scheduledMayRun, workerEnvironment, type Environment } from "./environment";
 import { handleMcp } from "./mcp/server";
 import { handlePublic, publicView } from "./public/pages";
 import { handleTicketUpload, handleUpload, handleView, UPLOAD_PATH, VIEW_CSP, VIEW_PREFIX, type ReceiptRouteDeps } from "./receipts/routes";
@@ -49,6 +51,8 @@ export interface Env {
   /** A direct connection string (local development, tests). */
   OPS_DB_APP_URL?: string;
   PIN_PEPPER?: string;
+  /** Which environment this Worker is: "production" or "staging" (wrangler.toml [vars]; environment.ts; card K2). */
+  OPS_ENVIRONMENT?: string;
   /** Cloudflare R2: the bucket receipt originals are kept in (wrangler.toml [[r2_buckets]]). */
   RECEIPTS?: unknown;
   /** Cloudflare R2: the bucket the nightly copy is written to (wrangler.toml [[r2_buckets]]; card P4-06a). */
@@ -90,17 +94,25 @@ function rpcRouter(env: Env): RpcHandle {
 
 const HEALTH_TIMEOUT_MS = 2000;
 
+type DbState = { ok: true; environment: Environment | null } | "down" | { reason: string; kind: "wrong_role" | "wrong_environment" };
+
 /**
- * "ok" when the role check (db/role-check.ts: one statement) answers within the timeout and the database link
- * signs in as the app's own role; the reason, in words, when it signs in as anything else (card P2-10); "down"
- * when the database cannot be reached or does not answer in time. Never throws; says nothing about why the
- * database is down, and the reason never says where the database is or who signed in.
+ * ok when the role check (db/role-check.ts: one statement) answers within the timeout and the database link
+ * signs in as the app's own role, and the database's environment (environment.ts: one more statement, on the same
+ * connection; card K2) does not contradict the Worker's; the reason, in words, when either is wrong; "down" when
+ * the database cannot be reached or does not answer in time. Never throws; says nothing about why the database is
+ * down, and the reason never says where the database is or who signed in.
  */
-async function databaseState(env: Env): Promise<"ok" | "down" | { reason: string }> {
+async function databaseState(env: Env): Promise<DbState> {
   let conn: Awaited<ReturnType<typeof connect>> | undefined;
-  const attempt = (async () => {
+  const attempt = (async (): Promise<DbState> => {
     conn = await connect(connectionString(env));
-    return checkRole(conn);
+    const problem = await checkRole(conn);
+    if (problem !== null) return { reason: problem, kind: "wrong_role" };
+    const mark = await readMark(conn);
+    const wrong = healthProblem(workerEnvironment(env), mark);
+    if (wrong !== null) return { reason: wrong, kind: "wrong_environment" };
+    return { ok: true, environment: mark === "unmarked" ? null : mark };
   })();
   // A connection that finishes opening after the timeout must still be closed.
   const settled = attempt.finally(() => conn?.close().catch(() => undefined));
@@ -110,8 +122,7 @@ async function databaseState(env: Env): Promise<"ok" | "down" | { reason: string
     timer = setTimeout(() => reject(new Error("timeout")), HEALTH_TIMEOUT_MS);
   });
   try {
-    const problem = await Promise.race([settled, timeout]);
-    return problem === null ? "ok" : { reason: problem };
+    return await Promise.race([settled, timeout]);
   } catch {
     return "down";
   } finally {
@@ -128,9 +139,13 @@ function json(body: unknown, status: number): Response {
 
 async function health(env: Env): Promise<Response> {
   const state = await databaseState(env);
-  if (state === "ok") return json({ ok: true, service: "storeops-ops", db: "ok" }, 200);
   if (state === "down") return json({ ok: false, service: "storeops-ops", db: "down" }, 503);
-  return json({ ok: false, service: "storeops-ops", db: "wrong_role", reason: state.reason }, 503);
+  if ("ok" in state) {
+    // `environment` only when the database is marked (and so agrees): an unmarked database answers exactly as before.
+    const body = state.environment === null ? { ok: true, service: "storeops-ops", db: "ok" } : { ok: true, service: "storeops-ops", db: "ok", environment: state.environment };
+    return json(body, 200);
+  }
+  return json({ ok: false, service: "storeops-ops", db: state.kind, reason: state.reason }, 503);
 }
 
 const SECURITY_HEADERS: ReadonlyArray<readonly [string, string]> = [
@@ -191,7 +206,8 @@ async function route(request: Request, env: Env): Promise<Response> {
   }
   if (pathname === "/health") return health(env);
   if (env.ASSETS === undefined) return notFound();
-  return env.ASSETS.fetch(request);
+  // A staging Worker marks the app page so it shows "Staging: invented data" (environment.ts; card K2).
+  return markPage(await env.ASSETS.fetch(request), env, request.method);
 }
 
 /**
@@ -224,6 +240,8 @@ export default {
   },
   /**
    * The scheduled jobs (wrangler.toml [triggers]). Each is independent of the other.
+   *   FIRST, for every firing (card K2): the Worker's OPS_ENVIRONMENT against the database's ops.environment, one
+   *     statement (environment.ts scheduledMayRun). Unless the two say the same, nothing below runs: one log line.
    *   The nightly copy's two crons (src/backup/nightly.ts): scheduled for both UTC hours that can be 03:00 in
    *     Toronto; the copy is made only at the one that is 03:00 there, and the other makes one trivial read
    *     (the keep-awake, card P2-10). A failed copy is audited and logged and is never thrown, so it cannot
@@ -233,6 +251,7 @@ export default {
    *     fails, so Cloudflare records the failure.
    */
   async scheduled(controller: { scheduledTime: number; cron?: string }, env: Env, _ctx?: unknown): Promise<void> {
+    if (!(await scheduledMayRun(async () => connect(connectionString(env)), env, controller.cron, (entry) => console.error(entry)))) return;
     if (isBackupCron(controller.cron)) {
       // The scheduled time plus the time that has passed since (performance.now only moves forward), so the audit row can say how long the copy took.
       const t0 = performance.now();

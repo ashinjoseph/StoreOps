@@ -9,3 +9,6 @@ OPS_DB_APP_URL=postgres://ops_app:local-only-app@127.0.0.1:54329/ops
 # TILL_API_KEY=
 # wrangler dev gives the Worker its HYPERDRIVE binding from this variable.
 CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgres://ops_app:local-only-app@127.0.0.1:54329/ops
+# Which environment this Worker is (card K2): wrangler.toml already says "local" for `npm run dev`; written here
+# so it is plain. Never "production" on a computer: the page then shows "Local copy: not the live app".
+OPS_ENVIRONMENT=local

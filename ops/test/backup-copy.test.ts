@@ -291,7 +291,7 @@ describe("the table list", () => {
   });
 
   it("the exceptions are the throwaway ones, and the hashes of PINs and of assistants' keys ARE copied", async () => {
-    expect(Object.keys(EXCLUDED).sort()).toEqual(["assistant_calls", "device_tokens", "login_failures", "receipt_upload_tickets", "schema_migrations", "sessions", "signin_passes", "signin_refusals"]); // card R1 added three
+    expect(Object.keys(EXCLUDED).sort()).toEqual(["assistant_calls", "device_tokens", "environment", "login_failures", "receipt_upload_tickets", "schema_migrations", "sessions", "signin_passes", "signin_refusals"]); // card R1 added three
     const { bucket, folder } = await theFirstCopy();
     const files = filesOf(bucket, folder);
     expect(Object.keys(files).some((f) => f.startsWith("staff."))).toBe(true);

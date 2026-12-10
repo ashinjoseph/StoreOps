@@ -26,6 +26,7 @@
     "db:down": "docker compose --env-file .env -f db/compose.yml down",
     "db:reset": "docker compose --env-file .env -f db/compose.yml down -v && npm run db:up && npm run db:migrate && npm run db:seed",
     "db:migrate": "node --env-file-if-exists=.env --experimental-strip-types tools/db-migrate.ts",
+    "environment:set": "node --env-file-if-exists=.env --import ./tools/ts-resolve.mjs --experimental-strip-types tools/environment.ts set",
     "db:psql": "docker compose --env-file .env -f db/compose.yml exec db sh -c \"PGPASSWORD=\\\"\\$OPS_APP_PASSWORD\\\" psql -U ops_app -d ops\"",
     "db:seed": "echo \"no seed data yet (a later card adds it)\""
   },

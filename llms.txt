@@ -91,6 +91,7 @@ Server code is `src/*.gs` (one module object per file, one global scope); the UI
 - [0041. Reconcile reports each cashier, by the close's own thresholds](docs/adr/0041-reconcile-reports-each-cashier-and-uses-the-closes-thresholds.md)
 - [0042. An assistant's key sees what its person sees](docs/adr/0042-an-assistants-key-sees-what-its-person-sees.md)
 - [0043. Exports are plain CSV, made by the server and fetched once with a ticket](docs/adr/0043-exports-are-plain-csv-through-single-use-tickets.md)
+- [0045. The database says which environment it is, and the Worker checks it before acting](docs/adr/0045-the-database-says-which-environment-it-is.md)
 
 ## Guides
 

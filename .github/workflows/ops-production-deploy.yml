@@ -1,0 +1,144 @@
+name: Operations app to production
+
+# Card K2 (ADR-0045); the owner's guide is docs/guides/hosted-deploy.md, "Production".
+#
+# On a push to main that changes the Worker (ops/, a page under src/ the app is built from, or this file), or by
+# hand from the Actions tab (Run workflow, branch main): check the app, check that the database
+# OPS_PROD_DB_OWNER_URL points at is production (or not marked yet) and holds no fictional store, run the
+# migrations as ops_owner (marking an unmarked database production), deploy the top level of ops/wrangler.toml as
+# the Worker storeops-ops with OPS_ENVIRONMENT=production, then ask the deployed /health until it is healthy AND
+# says production, then print one line of timings that needs no sign-in. The logic of every step that decides
+# anything is in ops/tools/production.ts and ops/tools/environment.ts, which have tests; this file's shape is
+# pinned by ops/test/production-config.test.ts.
+#
+# It runs in the GitHub environment `production`: its secrets live there (names OPS_PROD_..., never staging's), and
+# the owner can require their own approval of every run there (Settings, Environments, production, Required
+# reviewers). Paused without editing this file: the repository variable OPS_PROD_DEPLOY = off (one green line).
+#
+# Never: a branch other than main (the trigger, the job's condition and the preflight all say so); a trigger on
+# pull requests; the fictional store, the seed or its PIN; a sign-in; a secret in a command line, an echo, a file
+# that is uploaded, or a step that traces its commands. Nothing is uploaded.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ops/**'
+      - 'src/*.html'
+      - '.github/workflows/ops-production-deploy.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One production run at a time, and never cancelled part-way (a migration or a deploy is never cut in two). A push
+# while one runs waits for it.
+concurrency:
+  group: ops-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  # Paused: one green line in the run's summary, and nothing else.
+  paused:
+    if: ${{ vars.OPS_PROD_DEPLOY == 'off' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Paused (OPS_PROD_DEPLOY is off)
+        run: |
+          echo "Production deploys are paused: the repository variable OPS_PROD_DEPLOY is off. Nothing was checked, migrated or deployed." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  production:
+    if: ${{ github.ref == 'refs/heads/main' && vars.OPS_PROD_DEPLOY != 'off' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: ops
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-throwaway-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ops"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: ops/package-lock.json
+
+      # main only; every production setting present (names said, values never); the Hyperdrive id committed in
+      # ops/wrangler.toml is real and is not staging's.
+      - name: Preflight (main, settings present, the Hyperdrive id real; nothing printed)
+        run: node --experimental-strip-types ops/tools/production.ts preflight
+        env:
+          OPS_PROD_CLOUDFLARE_API_TOKEN: ${{ secrets.OPS_PROD_CLOUDFLARE_API_TOKEN }}
+          OPS_PROD_CLOUDFLARE_ACCOUNT_ID: ${{ secrets.OPS_PROD_CLOUDFLARE_ACCOUNT_ID }}
+          OPS_PROD_DB_OWNER_URL: ${{ secrets.OPS_PROD_DB_OWNER_URL }}
+          OPS_PROD_DB_CA_CERT: ${{ vars.OPS_PROD_DB_CA_CERT || secrets.OPS_PROD_DB_CA_CERT }}
+
+      - name: Install (from the lockfile)
+        run: npm ci
+        working-directory: ops
+
+      - name: Typecheck
+        run: npm --prefix ops run typecheck
+
+      - name: Test (the ops suite, against Postgres 17)
+        run: npm --prefix ops test
+        env:
+          OPS_DB_SUPERUSER_URL: postgres://postgres:ci-throwaway-password@127.0.0.1:5432/ops
+
+      # The Worker storeops-ops must already have PIN_PEPPER (names only, never a value). If the token may not list
+      # names, the step says so plainly and passes: it does not pretend to have checked.
+      - name: Preflight, the Worker's secrets (PIN_PEPPER by name)
+        run: node --experimental-strip-types ops/tools/production.ts secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.OPS_PROD_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.OPS_PROD_CLOUDFLARE_ACCOUNT_ID }}
+
+      # The database must say production (or nothing yet), and must not hold the fictional store (staging.seeded).
+      - name: Environment check (the database is production, or not marked yet, and holds no fictional store)
+        run: node --import ./ops/tools/ts-resolve.mjs --experimental-strip-types ops/tools/environment.ts check production
+        env:
+          OPS_DB_OWNER_URL: ${{ secrets.OPS_PROD_DB_OWNER_URL }}
+          OPS_DB_CA_CERT: ${{ vars.OPS_PROD_DB_CA_CERT || secrets.OPS_PROD_DB_CA_CERT }}
+
+      - name: Migrate the production database (as ops_owner; marks it production if unmarked)
+        run: node --import ./ops/tools/ts-resolve.mjs --experimental-strip-types ops/tools/environment.ts migrate production
+        env:
+          OPS_DB_OWNER_URL: ${{ secrets.OPS_PROD_DB_OWNER_URL }}
+          OPS_DB_CA_CERT: ${{ vars.OPS_PROD_DB_CA_CERT || secrets.OPS_PROD_DB_CA_CERT }}
+
+      # The top level of ops/wrangler.toml (--env="" names it), with the Worker's own word set to production: the
+      # only place anything says production. The repo's own pinned wrangler; its record goes to a file on the runner.
+      - name: Deploy the production Worker
+        run: npx wrangler deploy --env="" --var OPS_ENVIRONMENT:production
+        working-directory: ops
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.OPS_PROD_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.OPS_PROD_CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.ndjson
+
+      - name: Health gate (the deployed /health answers 200, healthy, environment production)
+        run: node --experimental-strip-types ops/tools/production.ts health
+        env:
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.ndjson
+
+      # One line, no sign-in: three /health calls with the runner's stopwatch and the Worker's own figure, and
+      # where the Worker ran. Never fails the run.
+      - name: Timings (one line; three /health calls; never fails the run)
+        run: node --experimental-strip-types ops/tools/production.ts timings
+        env:
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.ndjson

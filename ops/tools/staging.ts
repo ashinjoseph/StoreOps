@@ -78,7 +78,7 @@ function wrongUser(user: string): string {
 }
 
 /** What is wrong with the migration secret, in words that never quote it; null when nothing is. */
-function ownerUrlProblem(value: string): string | null {
+export function ownerUrlProblem(value: string): string | null {
   let url: URL;
   try {
     url = new URL(value.trim());
@@ -219,29 +219,48 @@ export interface HealthDeps {
   sleep: (ms: number) => Promise<void>;
   attempts?: number;
   delayMs?: number;
+  /** Card K2: the environment the database must say (the body's `environment`). Omitted: not asked. */
+  expect?: "staging" | "production";
+  /** The word for the Worker in the messages (default "staging"). */
+  who?: string;
+  /** The GitHub secret the migrations used, named in a message. */
+  ownerSecret?: string;
 }
 
 export async function healthGate(deps: HealthDeps): Promise<Outcome> {
   const attempts = deps.attempts ?? 12;
+  const who = deps.who ?? "staging";
   const url = `${deps.address}/health`;
   const lines: string[] = [];
   let last = "no answer";
   for (let i = 1; i <= attempts; i++) {
     try {
       const res = await deps.fetch(url);
-      let body: { ok?: unknown; db?: unknown; reason?: unknown } = {};
+      let body: { ok?: unknown; db?: unknown; reason?: unknown; environment?: unknown } = {};
       try {
         body = JSON.parse(await res.text()) as typeof body;
       } catch {
         body = {};
       }
       if (res.status === 200 && body.ok === true && body.db === "ok") {
-        lines.push(`health: ${url} answered 200 and healthy (attempt ${i})`);
+        // Card K2: when the gate is told which environment it deploys, the database must say so too (the migrate
+        // step marked it): an answer without it is a Worker or a database that does not say who it is.
+        if (deps.expect !== undefined && body.environment !== deps.expect) {
+          const got = typeof body.environment === "string" ? `says ${body.environment}` : "does not say which environment it is";
+          lines.push(error(`The ${who} Worker answered healthy but its database ${got}, not ${deps.expect}: the deploy is not trusted. Check that the Worker's Hyperdrive config points at the same database as ${deps.ownerSecret ?? "the migration secret"} (${GUIDE}).`));
+          return { ok: false, lines };
+        }
+        lines.push(`health: ${url} answered 200 and healthy (attempt ${i})${deps.expect !== undefined ? `, environment ${deps.expect}` : ""}`);
         return { ok: true, lines };
+      }
+      if (body.db === "wrong_environment") {
+        const reason = typeof body.reason === "string" ? body.reason : "the Worker and its database do not say the same environment";
+        lines.push(error(`The ${who} Worker refuses to call itself healthy: ${reason}. Its Hyperdrive config must point at the ${who} database (${GUIDE}); its scheduled jobs do nothing until this is fixed.`));
+        return { ok: false, lines };
       }
       if (body.db === "wrong_role") {
         const reason = typeof body.reason === "string" ? body.reason : "the database link does not sign in as the app's role";
-        lines.push(error(`The staging Worker refuses to call itself healthy: ${reason}. Edit the Hyperdrive config so it signs in as ops_app with the app's password, then push again or re-run this workflow (${STEP_HYPERDRIVE}).`));
+        lines.push(error(`The ${who} Worker refuses to call itself healthy: ${reason}. Edit the Hyperdrive config so it signs in as ops_app with the app's password, then push again or re-run this workflow (${STEP_HYPERDRIVE}).`));
         return { ok: false, lines };
       }
       last = body.db === "down" ? "down" : `HTTP ${res.status}`;
@@ -253,11 +272,11 @@ export async function healthGate(deps: HealthDeps): Promise<Outcome> {
   if (last === "down") {
     lines.push(
       error(
-        `The staging Worker answers but cannot reach the database (/health says db down after ${attempts} tries). Check the Hyperdrive config: the Session pooler host and port, user ops_app and its password (${STEP_HYPERDRIVE}); and that the Supabase project is not paused.`,
+        `The ${who} Worker answers but cannot reach the database (/health says db down after ${attempts} tries). Check the Hyperdrive config: the Session pooler host and port, user ops_app and its password (${STEP_HYPERDRIVE}); and that the Supabase project is not paused.`,
       ),
     );
   } else {
-    lines.push(error(`The staging address did not answer /health with 200 after ${attempts} tries (last: ${last}). A new workers.dev address can take a minute: re-run the workflow; if it persists, see ${STEP_FIRST_RUN}.`));
+    lines.push(error(`The ${who} address did not answer /health with 200 after ${attempts} tries (last: ${last}). A new workers.dev address can take a minute: re-run the workflow; if it persists, see ${STEP_FIRST_RUN}.`));
   }
   return { ok: false, lines };
 }
@@ -444,6 +463,24 @@ export function fictionalAdminName(): string {
   return admin.name;
 }
 
+/**
+ * Card K2: does the deployed Worker's /health say its database is staging? Null when it does; else why not, in
+ * words. One GET, no sign-in, nothing of the database touched by this tool. An unmarked database, a mismatch and no
+ * answer are all "not staging": the sign-in check signs in only where the database says staging.
+ */
+export async function databaseIsNotStaging(address: string, get: HealthDeps["fetch"]): Promise<string | null> {
+  try {
+    const res = await get(`${address}/health`);
+    const body = JSON.parse(await res.text()) as { environment?: unknown; db?: unknown };
+    if (res.status === 200 && body.environment === "staging") return null;
+    if (typeof body.environment === "string") return `the staging Worker's database says it is ${body.environment}`;
+    if (body.db === "wrong_environment") return "the staging Worker's database says it is another environment (its /health says so)";
+    return "the staging Worker's /health does not say its database is staging";
+  } catch {
+    return "the staging Worker's /health did not answer";
+  }
+}
+
 // ---- main ---------------------------------------------------------------------------------------------------
 
 export interface MainDeps {
@@ -495,7 +532,7 @@ export async function main(argv: readonly string[], deps: MainDeps): Promise<num
       deps.print(error(`Wrangler's output did not name an address for the staging Worker. The account may have no workers.dev subdomain yet, or workers.dev is switched off for the Worker (${STEP_FIRST_RUN}).`));
       return 1;
     }
-    const outcome = await healthGate({ address, fetch: deps.fetch ?? realFetch, sleep: deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))) });
+    const outcome = await healthGate({ address, fetch: deps.fetch ?? realFetch, sleep: deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))), expect: "staging", ownerSecret: "OPS_DB_OWNER_URL" });
     const summary = deps.env["GITHUB_STEP_SUMMARY"];
     if (present(summary)) {
       appendFileSync(summary, `### Staging\n\nAddress: ${address}\n\n/health: ${outcome.ok ? "200, healthy" : "NOT healthy (see the step's log)"}\n`);
@@ -536,6 +573,12 @@ export async function main(argv: readonly string[], deps: MainDeps): Promise<num
       deps.print(error("The sign-in check signs in only to the staging Worker's own address (storeops-ops-staging.<subdomain>.workers.dev), as this run's deploy printed it, and found none."));
       return 1;
     }
+    // Card K2: before anything is sent, the deployed Worker's /health must say its database is staging.
+    const notStaging = await databaseIsNotStaging(address, deps.fetch ?? realFetch);
+    if (notStaging !== null) {
+      deps.print(error(`The sign-in check did not sign in: ${notStaging}. The GitHub secret OPS_DB_OWNER_URL and the staging Hyperdrive config must point at the staging database.`));
+      return 1;
+    }
     const outcome = await signInCheck({ address, name: fictionalAdminName(), pin, post: deps.post ?? realPost });
     const summary = deps.env["GITHUB_STEP_SUMMARY"];
     if (present(summary)) appendFileSync(summary, `\nSign-in check: ${outcome.ok ? "the fictional admin signed in (the peppers match)" : "FAILED (see the step's log)"}\n`);
@@ -562,6 +605,11 @@ export async function main(argv: readonly string[], deps: MainDeps): Promise<num
     const address = deployedAddress(text);
     if ((seeded !== "seeded" && seeded !== "already") || !present(pin) || address === null || !STAGING_HOST.test(new URL(address).hostname)) {
       deps.print("timings: not measured (it needs the fictional store, its PIN and the staging address of this run)");
+      return 0;
+    }
+    const notStaging = await databaseIsNotStaging(address, deps.fetch ?? realFetch);
+    if (notStaging !== null) {
+      deps.print(`timings: not measured (${notStaging})`);
       return 0;
     }
     return report(await timingsLine({ address, name: fictionalAdminName(), pin, post: deps.post ?? realPost, clock: deps.clock ?? (() => performance.now()) }));

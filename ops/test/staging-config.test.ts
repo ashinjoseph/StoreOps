@@ -145,6 +145,8 @@ interface Workflow {
 const workflowText = (): string => readFileSync(WORKFLOW_PATH, "utf8");
 const workflow = (): Workflow => parse(workflowText()) as Workflow;
 const allSteps = (w: Workflow): Step[] => Object.values(w.jobs).flatMap((j) => j.steps);
+/** The work job's steps (card K2 added a second job, `paused`, of one step: test/production-config.test.ts pins it). */
+const stagingSteps = (w: Workflow): Step[] => (w.jobs["staging"] as Job).steps;
 
 /** The index of the first step whose name starts with `prefix` (each stage is named by the word the order uses). */
 function stageIndex(steps: Step[], prefix: string): number {
@@ -204,12 +206,11 @@ describe("the workflow: when it runs and with what rights", () => {
 });
 
 describe("the workflow: the order of its steps", () => {
-  it("preflight, then checks, then buckets, then migrations, then deploy, then the health gate, then the seed, then the sign-in check", () => {
+  it("preflight, then checks, then the environment check (card K2), then buckets, then migrations, then deploy, then the health gate, then the seed, then the sign-in check", () => {
     const w = workflow();
-    const jobs = Object.values(w.jobs);
-    expect(jobs).toHaveLength(1);
-    const steps = (jobs[0] as Job).steps;
-    const order = ["preflight", "typecheck", "test", "buckets", "migrate", "deploy", "health", "seed", "sign-in check"].map((p) => stageIndex(steps, p));
+    expect(Object.keys(w.jobs).sort()).toEqual(["paused", "staging"]);
+    const steps = stagingSteps(w);
+    const order = ["preflight", "typecheck", "test", "environment check", "buckets", "migrate", "deploy", "health", "seed", "sign-in check"].map((p) => stageIndex(steps, p));
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     // Preflight is the first thing after the checkout and Node: before anything is installed.
     expect(stageIndex(steps, "preflight")).toBe(2);
@@ -225,11 +226,14 @@ describe("the workflow: the order of its steps", () => {
     }
   });
 
-  it("the migrations run with the existing runner as the owner, before the deploy", () => {
+  it("the migrations run as the owner, before the deploy, through the environment tool (card K2: it checks again, runs the existing runner, marks an unmarked database staging)", () => {
     const steps = allSteps(workflow());
     const step = steps[stageIndex(steps, "migrate")] as Step;
-    expect(step.run?.trim()).toBe("npm --prefix ops run db:migrate");
+    expect(step.run?.trim()).toBe("node --import ./ops/tools/ts-resolve.mjs --experimental-strip-types ops/tools/environment.ts migrate staging");
     expect(Object.keys(step.env ?? {}).sort()).toEqual(["OPS_DB_CA_CERT", "OPS_DB_OWNER_URL"]);
+    const check = steps[stageIndex(steps, "environment check")] as Step;
+    expect(check.run?.trim()).toBe("node --import ./ops/tools/ts-resolve.mjs --experimental-strip-types ops/tools/environment.ts check staging");
+    expect(check.env).toEqual(step.env);
   });
 
   it("every wrangler deploy names --env staging, and nothing else deploys or touches secrets", () => {
@@ -289,7 +293,7 @@ describe("the workflow: no secret is ever printed or put on a command line", () 
 // ---- card P2-10b: the fictional store, when asked for ----------------------------------------------------
 
 describe("the workflow: the seed and the sign-in check (card P2-10b)", () => {
-  const steps = (): Step[] => allSteps(workflow());
+  const steps = (): Step[] => stagingSteps(workflow());
   const at = (prefix: string): Step => {
     const all = steps();
     return all[stageIndex(all, prefix)] as Step;
@@ -297,7 +301,7 @@ describe("the workflow: the seed and the sign-in check (card P2-10b)", () => {
 
   it("the seed and the sign-in check come right after the health gate, and the timings line (card R8) is the last step", () => {
     const all = steps();
-    expect(all).toHaveLength(13);
+    expect(all).toHaveLength(14);
     expect(all.slice(-4).map((s) => (s.name ?? "").split(" (")[0])).toEqual(["Health gate", "Seed", "Sign-in check", "Timings"]);
     expect(at("seed").name).toBe("Seed (the fictional store, when asked for)");
     expect(stageIndex(all, "sign-in check")).toBe(all.length - 2);

@@ -1382,6 +1382,26 @@
     html.ops-app #opsProgress.show { animation: none; background-size: 100% 100%; background-image: linear-gradient(90deg, #4f8cff, #4f8cff); }
   }
 
+  /* ── Operations app only (card K2): which copy this is ──────────────────────────────────────
+     A Worker that is not production puts data-ops-env="staging" or "local" on <html> as it serves the page
+     (ops/src/environment.ts); production and Apps Script never do, so none of this applies there. One thin line,
+     fixed at the very top on every screen, sign-in included. The page moves down by its height (the body's padding,
+     the sticky header's top, a screen's minimum height), so it never covers a button; it takes no taps. */
+  html.ops-app[data-ops-env] { --ops-env-h: calc(20px + env(safe-area-inset-top, 0px)); }
+  html.ops-app[data-ops-env] body { padding-top: var(--ops-env-h); }
+  html.ops-app[data-ops-env] body::before {
+    position: fixed; left: 0; right: 0; top: 0; height: var(--ops-env-h); z-index: 2500;
+    box-sizing: border-box; padding: env(safe-area-inset-top, 0px) 8px 0; pointer-events: none;
+    font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; letter-spacing: 0.02em;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  html.ops-app[data-ops-env="staging"] body::before { content: 'Staging: invented data'; background: #f5b301; color: #1a1a1a; }
+  html.ops-app[data-ops-env="local"] body::before { content: 'Local copy: not the live app'; background: #0f766e; color: #ffffff; }
+  html.ops-app[data-ops-env] .header { top: var(--ops-env-h); }
+  html.ops-app[data-ops-env] .screen.active { min-height: calc(100vh - var(--ops-env-h)); min-height: calc(100dvh - var(--ops-env-h)); }
+  html.ops-app[data-ops-env] #opsProgress { top: var(--ops-env-h); }
+  /* end of card K2 */
+
   /* Product Master tab */
   .products-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; align-items: center; }
   .products-controls .pm-search { flex: 1 1 220px; min-width: 0; }

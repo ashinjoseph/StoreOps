@@ -107,7 +107,11 @@ describe("failures", () => {
 
 describe("the scheduled handler", () => {
   const crons = [...BACKUP_SCHEDULES];
-  const envWith = (bucket: BackupBucketLike | undefined) => ({ OPS_DB_APP_URL: db.appUrl, PIN_PEPPER: PEPPER, ...(bucket ? { BACKUPS: bucket } : {}) });
+  // Card K2: a scheduled job runs only when the Worker and its database say the same environment.
+  beforeAll(async () => {
+    await owner(db, "insert into ops.environment (only_row, environment, marked_at, marked_commit, marked_by) values (true, 'production', now(), 'unknown', 'owner') on conflict do nothing");
+  });
+  const envWith = (bucket: BackupBucketLike | undefined) => ({ OPS_DB_APP_URL: db.appUrl, PIN_PEPPER: PEPPER, OPS_ENVIRONMENT: "production", ...(bucket ? { BACKUPS: bucket } : {}) });
   const fire = (cron: string, at: string, env: Record<string, unknown>) => worker.scheduled({ scheduledTime: new Date(at).getTime(), cron }, env as never);
 
   it("the two nightly crons are the two UTC hours of 03:00 in Toronto, and wrangler.toml lists them with the Monday ones", async () => {

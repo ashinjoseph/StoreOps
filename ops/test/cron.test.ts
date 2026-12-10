@@ -232,8 +232,10 @@ describe("when it fails", () => {
 
 describe("the Worker's scheduled handler", () => {
   it("is wired: a firing at the right hour runs the week before against the Worker's own database", async () => {
-    const env = { OPS_DB_APP_URL: testDb.appUrl };
-    const scheduled = (worker as unknown as { scheduled: (c: { scheduledTime: number; cron: string }, env: unknown, ctx: unknown) => Promise<void> }).scheduled;
+    // Card K2: the Worker and its database must say the same environment, or no scheduled job runs.
+    await owner.query("insert into ops.environment (only_row, environment, marked_at, marked_commit, marked_by) values (true, 'production', now(), 'unknown', 'owner') on conflict do nothing");
+    const env = { OPS_DB_APP_URL: testDb.appUrl, OPS_ENVIRONMENT: "production" };
+    const scheduled =(worker as unknown as { scheduled: (c: { scheduledTime: number; cron: string }, env: unknown, ctx: unknown) => Promise<void> }).scheduled;
     expect(typeof scheduled).toBe("function");
     await scheduled({ scheduledTime: MONDAY_9.getTime(), cron: "0 13 * * MON" }, env, { waitUntil: () => undefined });
     expect(await runRows()).toHaveLength(1);

@@ -272,7 +272,8 @@ describe("main: the three commands as the workflow runs them", () => {
     const code = await main(["health"], {
       env: { WRANGLER_OUTPUT_FILE_PATH: output, GITHUB_STEP_SUMMARY: summary },
       print: (l) => out.push(l),
-      fetch: async () => ({ status: 200, text: async () => JSON.stringify({ ok: true, service: "storeops-ops", db: "ok" }) }),
+      // Card K2: the staging gate also asks that the database say staging (the migrate step marks it).
+      fetch: async () => ({ status: 200, text: async () => JSON.stringify({ ok: true, service: "storeops-ops", db: "ok", environment: "staging" }) }),
       sleep: async () => undefined,
     });
     expect(code).toBe(0);

@@ -82,12 +82,17 @@ describe("every daily firing makes at least one query to the database", () => {
     try {
       const closed = new URL(db.appUrl);
       closed.port = "1"; // nothing listens: the attempt is seen as a logged failure
-      await worker.scheduled({ scheduledTime: new Date("2026-07-15T08:00:00Z").getTime(), cron: "0 8 * * *" }, { OPS_DB_APP_URL: closed.toString() } as never);
-      expect(JSON.stringify(spy.mock.calls)).toContain("keep_awake.failed");
+      await worker.scheduled({ scheduledTime: new Date("2026-07-15T08:00:00Z").getTime(), cron: "0 8 * * *" }, { OPS_DB_APP_URL: closed.toString(), OPS_ENVIRONMENT: "production" } as never);
+      // Card K2: the firing's first reach for the database is now the environment guard's one read; it failed, so
+      // nothing else ran, and it says so in one line.
+      expect(JSON.stringify(spy.mock.calls)).toContain("scheduled.skipped_wrong_environment");
+      expect(JSON.stringify(spy.mock.calls)).toContain("the database could not be asked which environment it is");
       spy.mockClear();
-      // And with the database there, nothing fails.
-      await worker.scheduled({ scheduledTime: new Date("2026-07-15T08:00:00Z").getTime(), cron: "0 8 * * *" }, { OPS_DB_APP_URL: db.appUrl } as never);
+      // And with the database there (and saying the Worker's environment), nothing fails: the keep-awake read runs.
+      await owner(db, "insert into ops.environment (only_row, environment, marked_at, marked_commit, marked_by) values (true, 'production', now(), 'unknown', 'owner') on conflict do nothing");
+      await worker.scheduled({ scheduledTime: new Date("2026-07-15T08:00:00Z").getTime(), cron: "0 8 * * *" }, { OPS_DB_APP_URL: db.appUrl, OPS_ENVIRONMENT: "production" } as never);
       expect(JSON.stringify(spy.mock.calls)).not.toContain("keep_awake.failed");
+      expect(JSON.stringify(spy.mock.calls)).not.toContain("skipped_wrong_environment");
     } finally {
       spy.mockRestore();
     }

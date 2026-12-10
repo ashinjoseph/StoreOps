@@ -1020,6 +1020,12 @@
       "why": "The database's own record of changes to a person's role, rate, active, tills and PIN (card R9). Written only by the trigger on ops.staff (a SECURITY DEFINER function owned by ops_owner); ops_app may only read it: no INSERT, UPDATE, DELETE or TRUNCATE.",
       "columns": {}
     },
+    "environment": {
+      "grant": "columns",
+      "migration": "0026",
+      "why": "Which environment the database is: staging, production or local (card K2, ADR-0045). Written only as ops_owner (the workflows' tools/environment.ts migrate, the local migrate command, the owner's environment:set); ops_app may only read it (the scheduled jobs' guard and /health): no INSERT, UPDATE, DELETE or TRUNCATE.",
+      "columns": {}
+    },
     "staff_stores": {
       "grant": "columns",
       "migration": "0022",
@@ -1338,6 +1344,12 @@
       "role": "ops_owner",
       "why": "loads the fictional staging data (OPS_DB_OWNER_URL); has no UPDATE of an ops table.",
       "test": "test/seed-staging.test.ts"
+    },
+    {
+      "file": "tools/environment.ts",
+      "role": "ops_owner",
+      "why": "the workflows' environment check and migration, and the owner's environment:set, which changes the one row of ops.environment (an upsert) and writes one audit row; ops_app may not write ops.environment at all.",
+      "test": "test/environment-marker.test.ts"
     }
   ]
 }

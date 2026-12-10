@@ -120,7 +120,9 @@ describe("main: timings", () => {
   const run = async (env: Record<string, string | undefined>, header: string | null = HEADER) => {
     const out: string[] = [];
     const s = scripted(header);
-    const code = await main(["timings"], { env, print: (l) => out.push(l), post: s.post, clock: stopwatch() });
+    // Card K2: the deployed /health says its database is staging, or nothing is measured.
+    const fetch = async () => ({ status: 200, text: async () => JSON.stringify({ ok: true, db: "ok", environment: "staging" }) });
+    const code = await main(["timings"], { env, print: (l) => out.push(l), post: s.post, clock: stopwatch(), fetch });
     return { code, out: out.join("\n"), urls: s.posted.map((p) => p.url) };
   };
 

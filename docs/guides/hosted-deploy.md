@@ -22,14 +22,22 @@ app to staging** on the Actions tab. It runs on a push to the working branch
 itself. One run at a time: a push made while one runs
 waits for it, and a run is never stopped half way.
 
+**Paused** (card K2): while the repository variable `OPS_STAGING_DEPLOY` is
+`off`, every run is green and does one thing: it writes *Staging deploys are
+paused: the repository variable OPS_STAGING_DEPLOY is off* in its summary. Since
+the owner's decision of Dec 10 this is the normal state after the switch (the
+one hosted database becomes production; staging lives on the owner's computer).
+To turn hosted staging back on later, see "Production", "Hosted staging again".
+
 | # | Step | What it does | Stops the run when |
 |---|---|---|---|
 | 1 | Preflight | Checks that the four settings below are there, without showing any of them; checks the migration secret signs in as `ops_owner` through the Session pooler. Reminds you, every run, that the Hyperdrive caching must be off (it cannot see that setting) | one is missing or wrong |
 | 2 | Install, Typecheck, Test | The app's own checks, against a throwaway Postgres 17 inside the run. Only code that passes is deployed | a check fails |
+| 2b | Environment check (card K2) | Asks the database `OPS_DB_OWNER_URL` points at which environment it is (`ops.environment`) | it says **production** (or **local**): *The database that the GitHub secret OPS_DB_OWNER_URL points at says it is production, not staging: the staging workflow stopped before touching it* |
 | 3 | Buckets | Makes the two staging buckets, `storeops-receipts-staging` and `storeops-backups-staging`, if they are not there yet | Cloudflare refuses |
-| 4 | Migrate | Brings the staging database's tables up to date, signed in as `ops_owner`, over an encrypted connection whose certificate is checked against Supabase's own certificate | a migration fails, or the certificate does not check out |
+| 4 | Migrate | The environment check again, then brings the staging database's tables up to date, signed in as `ops_owner`, over an encrypted connection whose certificate is checked against Supabase's own certificate; a database not marked yet is then marked **staging**, and the summary says so in one line | a migration fails, or the certificate does not check out |
 | 5 | Deploy | `wrangler deploy --env staging`: the Worker `storeops-ops-staging`, its page, its four schedules, its database link and its two buckets | Cloudflare refuses |
-| 6 | Health gate | Asks the new address's `/health` for up to a minute | it never answers "healthy" |
+| 6 | Health gate | Asks the new address's `/health` for up to a minute; it must also say its database is **staging** | it never answers "healthy", or the Worker and its database say different environments |
 | 7 | Seed | Only when you set the variable `OPS_STAGING_SEED` to `fictional`: loads the fictional store into the **empty** staging database ("Try it with the fictional store" below). Otherwise says *not asked for* | a setting it needs is missing or too weak, the variable has another value, or the database holds something that is not the fictional store |
 | 8 | Sign-in check | When the seed loaded the store (or found it there): signs in once, as the fictional admin, at the new address, and signs out | the PIN is refused (the two `PIN_PEPPER` values differ) |
 | 9 | Timings | When the sign-in check ran: signs in once more, makes two reads and signs out, and prints one line of how long each took (the runner's stopwatch and the Worker's own figures). No token, PIN or name | never: a slow call is printed, not failed |
@@ -90,9 +98,12 @@ the lowest latency to that region. Cloudflare recommends this form over
 
 - Never runs for a pull request. A fork's code would otherwise run with these
   secrets.
-- Never deploys production. The production part of `ops/wrangler.toml` has a
-  placeholder for its database on purpose, and every deploy in the workflow
-  says `--env staging`. Tests fail if either changes.
+- Never deploys production. Every deploy in the workflow says `--env staging`;
+  production has its own workflow (below, "Production"). Tests fail if either
+  changes.
+- Never touches a database that says it is production (card K2): the
+  environment check, the migrate step and the seed each stop first, and the
+  staging Worker's schedules do nothing over it.
 - Never prints a secret, never puts one in a command, never turns on the
   command tracing that would show one, and uploads nothing.
 - Never touches `main`, the old app or its Sheet.
@@ -345,6 +356,149 @@ and touches nothing. There is no setting that loads real data.
    The two GitHub secrets `OPS_STAGING_PIN_PEPPER` and `OPS_STAGING_SEED_PIN`
    can then be deleted too; nothing uses them while the variable is unset.
 
+## Production (card K2)
+
+The production workflow is `.github/workflows/ops-production-deploy.yml`,
+named **Operations app to production** on the Actions tab. It runs on a push to
+`main` that changes `ops/`, a page under `src/` the app is built from, or the
+workflow itself, and by hand (Actions, **Operations app to production**, **Run
+workflow**, branch `main`). From any other branch it does nothing: the job runs
+only for `main`, and its preflight refuses anything else. It runs in the GitHub
+environment **`production`**, so you can make every run wait for your own
+approval. One run at a time; a run is never stopped half way.
+
+| # | Step | What it does | Stops the run when |
+|---|---|---|---|
+| 1 | Preflight | `main` only; the four production settings are there (names said, values never); the production Hyperdrive id committed in `ops/wrangler.toml` is real, not the placeholder `REPLACE_IN_P2-10`, and not staging's | any of those |
+| 2 | Install, Typecheck, Test | The app's own checks, against a throwaway Postgres 17 inside the run | a check fails |
+| 3 | The Worker's secrets | Lists the secret **names** of the Worker `storeops-ops` and looks for `PIN_PEPPER` (never a value) | `PIN_PEPPER` is not there, or the Worker does not exist yet. If the token may not list names, it says *Not checked* and passes: it does not pretend |
+| 4 | Environment check | The database `OPS_PROD_DB_OWNER_URL` points at must say **production** (or nothing yet) and must not hold the fictional store | it says **staging** or **local**, or its audit log has the row `staging.seeded` |
+| 5 | Migrate | The check again, the migrations as `ops_owner`, then a database not marked yet is marked **production** (one line in the summary) | a migration fails |
+| 6 | Deploy | `wrangler deploy --env="" --var OPS_ENVIRONMENT:production`: the top level of `ops/wrangler.toml` as the Worker `storeops-ops`, saying it is production | Cloudflare refuses |
+| 7 | Health gate | `/health` at the new address must answer 200, healthy, **environment production** | it never does, or the Worker and its database disagree |
+| 8 | Timings | One line: three `/health` calls (no sign-in), the runner's stopwatch and the Worker's own figure, and where it ran | never |
+
+There is no seed, no seed PIN and no sign-in in it, ever. Its settings are its
+own and never staging's names:
+
+| Name | Kind | Where |
+|---|---|---|
+| `OPS_PROD_CLOUDFLARE_API_TOKEN` | secret | the `production` environment |
+| `OPS_PROD_CLOUDFLARE_ACCOUNT_ID` | secret | the `production` environment |
+| `OPS_PROD_DB_OWNER_URL` | secret | the `production` environment: the production database's Session pooler string, user `ops_owner.<project ref>` |
+| `OPS_PROD_DB_CA_CERT` | variable (a secret also works) | the `production` environment |
+| `OPS_PROD_DEPLOY` | repository variable | `off` pauses production deploys (a green run, one line); anything else, or unset, deploys |
+
+### Which environment a database is
+
+Every database carries one fact, `ops.environment`: **staging**, **production**
+or **local**, written only by `ops_owner`
+([ADR-0045](../adr/0045-the-database-says-which-environment-it-is.md)):
+
+- the first workflow that migrates a database marks it as its own environment;
+- `npm --prefix ops run db:migrate` (and so `db:reset`) marks a database **on
+  your computer** `local`, and never marks anything else;
+- after that only you change it, on purpose:
+  `npm --prefix ops run environment:set -- --from staging --to production`
+  (from `ops/.env`'s `OPS_DB_OWNER_URL`; it refuses unless `--from` is what the
+  database says now, and writes an audit row). Because of that audit row, do
+  it **after** a Sheet import, never before: the import refuses a database
+  whose audit log holds anything.
+
+The Worker says its own environment too (`OPS_ENVIRONMENT`: `local` for `npm
+run dev`, `staging` for the staging Worker, `production` only from the
+production workflow's deploy). Before any scheduled job it compares the two:
+unless they agree it does nothing (no nightly copy, no Monday run) and logs one
+line, `scheduled.skipped_wrong_environment`. `/health` answers 503 with the
+words when they disagree. The page shows a thin line at the top on staging
+(*Staging: invented data*) and on a computer (*Local copy: not the live app*);
+production shows nothing.
+
+### Your one-time steps for production, in order
+
+1. **The production Hyperdrive config.** Cloudflare dashboard, **Storage &
+   databases**, **Hyperdrive**, **Create configuration**. Connect it to the
+   production database (at the switch: the same Supabase project), with user
+   `ops_app` and the **app** password, as in Step 1 above, and turn **caching
+   off** (*Disable caching*). Copy its **ID** (32 characters). Then the id goes
+   into `ops/wrangler.toml` in place of `REPLACE_IN_P2-10` under the top-level
+   `[[hyperdrive]]`, committed to `main` (ask for the change; it is not a
+   secret). **Why committed, not a variable:** the deployed configuration is
+   then exactly the reviewed file, a test can check it is not the staging id,
+   and nothing rewrites the file during a deploy. The commit itself starts the
+   first production run.
+2. **The Worker and its `PIN_PEPPER`.** Production gets its own value, made
+   in your password manager (32 characters or more, *StoreOps production
+   PIN_PEPPER*); **keep it for ever** (every PIN, and every restored copy,
+   needs it). The Worker must exist before it can hold a secret: Cloudflare
+   dashboard, **Workers & Pages**, **Create**, **Start with Hello World**, name
+   **`storeops-ops`**, **Deploy**. Then **storeops-ops**, **Settings**,
+   **Variables and Secrets**, **Add**, type **Secret**, name `PIN_PEPPER`, paste,
+   **Deploy**. (The first production run replaces the Hello World code.)
+3. **Room for four more schedules.** The Workers Free plan allows 5 schedules
+   per account; staging's Worker has 4 and production needs 4. Before the first
+   production run, either remove the staging Worker's schedules (**Workers &
+   Pages**, **storeops-ops-staging**, **Settings**, **Trigger events**: delete
+   the four; staging is paused by then) or move to the Workers Paid plan (US$5 a
+   month). Otherwise the deploy is refused. See "What this costs".
+4. **The GitHub environment and its secrets.** GitHub, the repository's
+   **Settings**, **Environments**, **New environment**, name `production`,
+   **Configure environment**:
+   - **Deployment branches and tags**: **Selected branches and tags**, **Add
+     deployment branch or tag rule**, `main`.
+   - **Required reviewers**: tick it and add yourself, if you want to approve
+     every production run (a run then waits on the Actions tab until you press
+     **Review deployments**, **Approve and deploy**).
+   - **Environment secrets**, **Add environment secret**: `OPS_PROD_DB_OWNER_URL`
+     (made as in Step 2 above, from the production project's Session pooler
+     string), `OPS_PROD_CLOUDFLARE_API_TOKEN` and `OPS_PROD_CLOUDFLARE_ACCOUNT_ID`
+     (a token like Step 5's; the same token's value may be pasted again).
+   - **Environment variables**, **Add environment variable**:
+     `OPS_PROD_DB_CA_CERT`, the whole certificate file (Step 2 above).
+5. **The pause variables.** Repository **Settings**, **Secrets and variables**,
+   **Actions**, **Variables**, **New repository variable**:
+   `OPS_STAGING_DEPLOY` = `off` **before** the production database is emptied
+   for the switch (the runbook does this first), and `OPS_PROD_DEPLOY` only when
+   you want to hold production deploys (`off`; delete it to deploy again).
+6. **The first run.** Push to `main` (or **Run workflow**). A green run ends
+   with the address `https://storeops-ops.<your subdomain>.workers.dev` and
+   *environment production* in its summary.
+
+### What each production failure says
+
+| The red line says | What it means | Fix |
+|---|---|---|
+| *production is deployed from main only* | the run was started on another branch | run it on `main` |
+| *the GitHub secret … is missing or empty. Add it in GitHub: … Environments, production* | that setting is not in the `production` environment | step 4 |
+| *the production Hyperdrive id in ops/wrangler.toml is still the placeholder* | step 1 not done | step 1 |
+| *… is the staging one* or *… is not a Hyperdrive id* | the wrong id was committed | step 1: copy it again |
+| *the Worker storeops-ops does not exist yet* or *… has no secret PIN_PEPPER* | step 2 not done | step 2 |
+| *Not checked: … PIN_PEPPER … was NOT checked* | a warning: the token may not list secret names | check it by hand in the dashboard (step 2) |
+| *The database that the GitHub secret OPS_PROD_DB_OWNER_URL points at says it is staging, not production* | the secret points at a staging database, or the owner has not changed the mark | point the secret at the production database; or, at the switch, change the mark after the import (`environment:set`) |
+| *… holds the fictional store (its audit log has the row staging.seeded)* | the fictional store was not emptied out | the cutover runbook: empty it and import the real data |
+| *The production Worker refuses to call itself healthy: the Worker is production but its database says it is staging* | the production Hyperdrive config points at another database | step 1 |
+| *… answered healthy but its database does not say which environment it is* | the migrate step did not mark it, or the Worker's link points elsewhere | re-run; ask if it persists |
+
+### Going back (production)
+
+The code: **Workers & Pages**, **storeops-ops**, **Deployments**, roll back to
+the previous version, and revert the change on `main`. Migrations go forward
+only, as for staging. To stop deploys while you decide: `OPS_PROD_DEPLOY` =
+`off`.
+
+### Hosted staging again, later
+
+Hosted staging stays paused after the switch. Before turning it back on
+(`OPS_STAGING_DEPLOY` deleted or set to anything but `off`), all of this must
+be true, or its first run stops at the environment check:
+
+1. It has **a database of its own**: a new project (or schema) that is empty
+   (unmarked) or already says **staging**. Never the production one.
+2. **Its own secrets**: `OPS_DB_OWNER_URL` and `OPS_DB_CA_CERT` for that
+   database, and the staging Hyperdrive config (`[env.staging]` in
+   `ops/wrangler.toml`) pointed at it.
+3. Its schedules fit the plan again (step 3 above).
+
 ## What each failure message means
 
 | The red line says | What it means | Fix |
@@ -426,6 +580,44 @@ Two things in the app soften a mistake without replacing the setting: the
 keep-awake read uses `now()`, which Hyperdrive never answers from its cache,
 and `/health` checks who the link signs in as on every request.
 
+## Every hosted setting, checked against Cloudflare's own pages (card K2)
+
+Tests here cannot see what the host does with a setting: on Dec 10 the Monday
+schedule was written `* * 1`, every test passed, and Cloudflare (which counts 1
+as Sunday) never ran it. So every line of `ops/wrangler.toml`, and every
+Cloudflare-specific step of the two workflows, is listed here with what we
+assume and the sentence on Cloudflare's own page that says so. Read on Dec 10,
+2026 through Cloudflare's documentation search (the pages' text as it was that
+day); "not checked" means no page was found saying it, and a test pins what we
+rely on instead.
+
+| Setting (where) | What we assume | Cloudflare's page says (Dec 10, 2026) | Pinned by |
+|---|---|---|---|
+| `crons = ["0 13 * * MON", "0 14 * * MON", "0 7 * * *", "0 8 * * *"]` (`[triggers]`, `[env.staging.triggers]`) | five fields, UTC; the weekday by name | [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/): "Days of the week go from 1 = Sunday to 7 = Saturday … To avoid ambiguity you may prefer to use the three-letter abbreviations (e.g. `SUN` rather than 1)." | `test/cron.test.ts`, `test/staging-config.test.ts` |
+| `[triggers]` written again under `[env.staging]` | an environment inherits `triggers`; writing it again changes nothing | [Configuration](https://developers.cloudflare.com/workers/wrangler/configuration/): "The majority of keys are inheritable … Bindings, such as `vars` or `kv_namespaces`, are not inheritable." `triggers` is listed among the inheritable keys. Also: "When deploying a Worker with Wrangler any previous Cron Triggers are replaced with those specified in the `triggers` array" | `test/staging-config.test.ts` (read through wrangler's own reader) |
+| Schedules per account | 5 on the Free plan | [Limits](https://developers.cloudflare.com/workers/platform/limits/): "Number of Cron Triggers per account: 5 (Free), 1,000 (Paid)" | not testable: "Your one-time steps for production", step 3 |
+| `compatibility_date = "2026-11-01"`, `compatibility_flags = ["nodejs_compat"]` | the `pg` driver needs Node compatibility; the flag is harmless | [Hyperdrive, Get started](https://developers.cloudflare.com/hyperdrive/get-started/): "For compatibility dates of `2026-08-04` or later, Workers … enable both `nodejs_compat` and `nodejs_compat_v2` by default … Existing projects do not need to remove them." Our date is later, so the flag is now redundant, not wrong | `test/staging-config.test.ts` (same in both environments) |
+| `main`, `[build] command` | inherited by `[env.staging]` | [Configuration](https://developers.cloudflare.com/workers/wrangler/configuration/), "Inheritable keys": `main`, `build`, `triggers` are inheritable | `test/staging-config.test.ts` |
+| `[assets] directory, binding = "ASSETS", run_worker_first = true` | every request reaches the Worker first (security headers, the staging line) and the page is fetched through `env.ASSETS` | [Static assets, binding](https://developers.cloudflare.com/workers/static-assets/binding/): "`run_worker_first = true` will unconditionally invoke your Worker script" | `test/staging-config.test.ts`, `test/worker.test.ts` |
+| `[placement] region = "aws:us-west-2"` (both) | the Worker runs nearest that cloud region | [Placement](https://developers.cloudflare.com/workers/configuration/placement/): "Placement Hints run your Worker in the data center with the lowest latency to your specified cloud region"; formats `aws:{region}`. Inheritance of `placement` into an environment: not stated on the Workers page (the Pages page lists it as inheritable); we write it in both places | `test/staging-config.test.ts` |
+| `[[hyperdrive]] binding = "HYPERDRIVE", id` (top level placeholder; `[[env.staging.hyperdrive]]`) | a binding is not inherited, so staging lists its own | [Environments](https://developers.cloudflare.com/workers/wrangler/environments/): "bindings and environment variables are non-inheritable, and must be specified per environment" | `test/staging-config.test.ts`, `test/production-config.test.ts` (the placeholder is refused) |
+| `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE` (local) | `wrangler dev` connects there | [Hyperdrive, local development](https://developers.cloudflare.com/hyperdrive/configuration/local-development/): "The environment variable format is `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_<BINDING_NAME>`" | the browser run |
+| `[[r2_buckets]] binding, bucket_name` (both) | not inherited; staging lists its own two | [Configuration](https://developers.cloudflare.com/workers/wrangler/configuration/): `r2_buckets` is a non-inheritable key | `test/staging-config.test.ts` |
+| `[vars] OPS_ENVIRONMENT = "local"`, `[env.staging.vars] OPS_ENVIRONMENT = "staging"` | not inherited, so staging says its own | [Environment variables](https://developers.cloudflare.com/workers/configuration/environment-variables/): "As `vars` is a non-inheritable key, they are not inherited by environments and must be specified for each environment" | `test/production-config.test.ts` (wrangler's reader) |
+| `--var OPS_ENVIRONMENT:production` on the production deploy | wins over `[vars]` | [Wrangler commands, deploy](https://developers.cloudflare.com/workers/wrangler/commands/workers/): "`--var` … This flag is an alternative to defining vars in your Wrangler configuration file. If defined in both places, this flag's values will be used." | `test/production-config.test.ts` |
+| `wrangler deploy --env=""` | the top level, with no warning | wrangler 4.168's own message (read in its code, not a page): "If your intention is to use the top-level environment … pass an empty string to the flag … `--env=\"\"`" | `test/production-config.test.ts` |
+| `workers_dev` (not written) | the Worker gets a `workers.dev` address, which the gates read | [Configuration](https://developers.cloudflare.com/workers/wrangler/configuration/): "`workers_dev` … Defaults to `true` when the configuration has no `route` or `routes`" | the health gates' host check |
+| `WRANGLER_OUTPUT_FILE_PATH` (deploy steps) | one JSON object per line; a `deploy` entry with `targets` holding the https address | [System environment variables](https://developers.cloudflare.com/workers/wrangler/system-environment-variables/): "Wrangler writes one JSON object per line … The `deploy` entry is written when a deployment completes successfully and includes the worker name, version ID, and deployment URLs" (example: `"targets":["https://my-worker.example.workers.dev"]`) | `test/staging-tool.test.ts` |
+| `wrangler secret list --env= --format json` (production preflight) | names and types only, as JSON | [Wrangler commands, secret list](https://developers.cloudflare.com/workers/wrangler/commands/workers/): "`--format` `\"json\" \| \"pretty\"` default: json"; example output `[{"name": "FOO", "type": "secret_text"}]`. The "Worker not found" words are wrangler 4.168's (code 10007), read in its code | `test/production-config.test.ts` |
+| `wrangler r2 bucket create` (staging buckets) | "already exists" is not a failure | not checked on a page (codes 10004 and the words, as before) | `test/staging-tool.test.ts` |
+| A GitHub environment's required reviewers, branch rule | as GitHub's settings page shows them | not checked (no GitHub documentation search here): **not re-checked** | the owner's clicks |
+
+Found while checking, and left alone: Cloudflare now offers a `[secrets]
+required = [...]` setting that makes `wrangler deploy` itself refuse a Worker
+missing a named secret. It also changes which keys `wrangler dev` loads from
+`.dev.vars`, so it is not used here; the production preflight checks
+`PIN_PEPPER` by name instead.
+
 ## What this costs
 
 At this store's size, nothing, if the free plans' limits hold (the next
@@ -458,6 +650,10 @@ relying on them. Only the R2 figures were read from the page itself, on Dec 6.
 | **R2, Infrequent Access** (**nothing here turns it on; it is the class that was billed**) | **none**: "the free tier only applies to Standard storage" | Class A US$9.00 and Class B US$0.90 **per million, one operation billed as a million**; retrieval US$0.01 per GB, rounded up (1.1 GB is 2 GB); minimum storage duration 30 days; a lifecycle transition into the class is itself a Class A operation | **none, and it must stay none** | US$9.90 on Dec 6 for 5 Class A and 5 Class B operations | [R2 pricing](https://developers.cloudflare.com/r2/pricing/): read Dec 6, 2026 |
 | **Supabase** (Free plan, the existing project) | 500 MB database, 5 GB egress; Nano compute (60 direct connections, 200 through the pooler); paused after a week idle | a size limit on the Free plan (paid plans: not recorded here) | a few MB of data | $0 | [billing](https://supabase.com/docs/guides/platform/billing-on-supabase), [compute and disk](https://supabase.com/docs/guides/platform/compute-and-disk), [pausing](https://supabase.com/docs/guides/platform/free-project-pausing): read Dec 5, 2026 (not re-checked on Dec 7) |
 | **GitHub Actions** (the workflows in `.github/workflows/`) | **the repository is public, so its minutes are free** | minutes, rounded up per job on the plans that bill them | about 5 minutes a run (install, checks, deploy) | $0 | [GitHub Actions billing](https://docs.github.com/en/billing/managing-billing-for-your-products/managing-billing-for-github-actions/about-billing-for-github-actions): not read (not re-checked on Dec 7); the repository's visibility is the fact that matters: **if it is ever made private, minutes count against the plan** |
+| **The production Worker** `storeops-ops` (card K2; a second Worker) | 100 Workers per account (Free); requests and processing are counted per account, not per Worker | as the staging Worker's row | the same size as staging | $0 | [Workers limits](https://developers.cloudflare.com/workers/platform/limits/): "Number of Workers: 100 (Free)", read Dec 10, 2026; [pricing](https://developers.cloudflare.com/workers/platform/pricing/): "Requests to static assets are free and unlimited" (but with `run_worker_first` each page request is a Worker request), read Dec 10, 2026 |
+| **A second Hyperdrive config** (production; card K2) | 10 configurations per account (Free), 25 (Paid; 100 since Nov 11 per Cloudflare's changelog) | a count, not a unit of usage; statements as the Hyperdrive row above | 2 configurations | $0 | [Hyperdrive limits](https://developers.cloudflare.com/hyperdrive/platform/limits/): "Maximum configured databases: 10 per account (Free)", read Dec 10, 2026 |
+| **Four more schedules** (production's `[triggers]`; card K2) | **5 per account on the Free plan, in all** | a count of schedules on the account | 4 for production; staging's 4 must be deleted first (step 3), or the Paid plan | $0 if staging's are deleted; otherwise the deploy is refused on Free, or US$5 a month for Paid | [Workers limits](https://developers.cloudflare.com/workers/platform/limits/): "Number of Cron Triggers per account: 5 (Free), 1,000 (Paid)", read Dec 10, 2026 |
+| **The GitHub environment `production`** (required reviewers, environment secrets; card K2) | not recorded | not recorded | one environment | **not re-checked**: GitHub's page on environments was not read (no GitHub documentation search here). Required reviewers on environments are documented by GitHub for public repositories; check the page before relying on it | [GitHub: deployments and environments](https://docs.github.com/en/actions/deployment/targeting-different-environments/using-environments-for-deployment): **not re-checked** |
 
 ### What can make this cost money
 

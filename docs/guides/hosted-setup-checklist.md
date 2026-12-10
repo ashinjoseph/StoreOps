@@ -161,7 +161,18 @@ store's records today is about 4 MB; receipt photos are a few MB each).
 - ~~The weekly request that keeps a free database project awake (P2-10).~~
   Built: the Worker's daily schedule queries the database every day (no
   GitHub schedule: those only run from the default branch).
-- The production deploy (the top level of `ops/wrangler.toml`, its own
-  Hyperdrive config and workflow): at the switch (card P4-05).
+- ~~The production deploy workflow (card K2).~~ Built:
+  `.github/workflows/ops-production-deploy.yml`, main only, in the GitHub
+  environment `production`, with its own `OPS_PROD_…` secrets ([the deploy
+  guide](hosted-deploy.md), "Production"). Still yours before its first run, in
+  that guide's order: the production Hyperdrive config (its id committed in
+  `ops/wrangler.toml`), the Worker `storeops-ops` with its own `PIN_PEPPER`,
+  room for four more schedules (the Free plan allows 5 in all: delete
+  staging's, or the Paid plan), the GitHub environment and its secrets, and the
+  pause variable `OPS_STAGING_DEPLOY` = `off`.
+- ~~A way to tell the databases apart (card K2).~~ Built: every database says
+  which it is (staging, production or local, ADR-0045); the workflows, the
+  seed and the Worker's schedules check it before acting.
+- The switch itself, the runbook (card P4-05).
 - A limit on how often the public pages can be asked for.
 - The readable Google Sheet copy each night (card P4-06b), if still wanted.

@@ -312,6 +312,7 @@ request's limits.
 | `ops/test/backup-restore.test.ts` | the restore refusing (no manifest, a missing, a changed, a shorter and an extra file, a database with rows, an older migration, not local) and leaving the database exactly as it was; a difference reported and nothing kept; a dry run; the tool's exit codes and last line |
 | `ops/test/keep-awake.test.ts` | every daily firing (both crons, every hour of a summer and a winter day; a good bucket, none, a failing one) makes at least one query the database answers; the keep-awake read is never cached by Hyperdrive and never throws; the Worker's scheduled handler goes through it |
 | `ops/test/settings.test.ts`, `ops/test/cron.test.ts` | `lastBackup` in `rpcGetSettings`; `wrangler.toml` lists the Monday and nightly crons |
+| `ops/test/environment-marker.test.ts` | card K2: no scheduled firing does anything unless the Worker and its database say the same environment (a staging Worker over the production database writes nothing to the bucket); the copy leaves `ops.environment` out |
 | `tests/suites/ui-backups.js` | the line and the control on Settings: for an admin only, each state's words, a warning visibly a warning, the button's call, result and refusal, everything escaped |
 
 ## History
@@ -322,3 +323,9 @@ request's limits.
 - **Dec 2026 (card P2-10):** the firing that makes no copy reads the database
   once (the keep-awake for a free hosted project); the staging Worker writes to
   its own bucket, `storeops-backups-staging`.
+- **Dec 10, 2026 (card K2):** every scheduled firing first reads which
+  environment the database is (`ops.environment`) and does nothing, in one log
+  line, unless it is the Worker's own (`OPS_ENVIRONMENT`): a staging Worker left
+  pointing at the production database copies nothing into the staging bucket.
+  The copy leaves the mark out, so a restored copy never claims to be
+  production ([ADR-0045](../adr/0045-the-database-says-which-environment-it-is.md)).

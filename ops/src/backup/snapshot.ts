@@ -35,6 +35,8 @@ export const EXCLUDED: Readonly<Record<string, string>> = {
     "phones people signed in on (card R1): a restore makes every phone a new phone again, which only means one PIN entry each; reviving them could re-trust a phone the owner had meant to drop since the copy",
   signin_refusals: "counts of refused sign-ins of the last day (card R1): a restore starts with no address or phone held back",
   signin_passes: "one-time passes to sign in that last 15 minutes (card R1): nothing to recover",
+  environment:
+    "which environment the database is (card K2): a copy restored into a scratch or local database must not come up claiming to be production (or staging); the database a copy is restored into keeps, or gets, its own mark (the local migrate command marks a database on this computer local)",
   schema_migrations: "the migration tool's own bookkeeping: a restore needs a database that tool has just made (it keeps its own); the manifest records the newest migration instead",
 };
 

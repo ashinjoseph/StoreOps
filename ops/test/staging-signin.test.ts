@@ -140,13 +140,16 @@ describe("main signin: when, and where to", () => {
     writeFileSync(output, address === null ? "" : JSON.stringify({ type: "deploy", targets: [address, "schedule: 0 7 * * *"] }) + "\n");
     return { OPS_SEED_RESULT_PATH: result, WRANGLER_OUTPUT_FILE_PATH: output, OPS_STAGING_SEED_PIN: PIN };
   };
-  const runMain = async (env: Record<string, string | undefined>, pepper: string | undefined = PEPPER) => {
+  // Card K2: the check first asks the deployed /health which environment its database says (here: staging).
+  const healthSays = (environment: string | null) => async () => ({ status: 200, text: async () => JSON.stringify({ ok: true, service: "storeops-ops", db: "ok", ...(environment ? { environment } : {}) }) });
+  const runMain = async (env: Record<string, string | undefined>, pepper: string | undefined = PEPPER, says: string | null = "staging") => {
     const l = local(pepper);
     const out: string[] = [];
     const urls: string[] = [];
     const code = await main(["signin"], {
       env,
       print: (line) => out.push(line),
+      fetch: healthSays(says),
       post: async (url, body) => {
         urls.push(url);
         return l.post(url, body);
@@ -154,6 +157,16 @@ describe("main signin: when, and where to", () => {
     });
     return { code, out: out.join("\n"), urls, tokens: l.tokens };
   };
+
+  it("card K2: the deployed /health says its database is production, or does not say: refused in words, nothing sent", async () => {
+    for (const says of ["production", null]) {
+      const r = await runMain(files("seeded", ADDRESS), PEPPER, says);
+      expect(r.code, String(says)).toBe(1);
+      expect(r.urls).toEqual([]);
+      expect(r.out).toMatch(/^::error::The sign-in check did not sign in: the staging Worker's/);
+      expect(r.out).toContain("OPS_DB_OWNER_URL");
+    }
+  });
 
   it("the seed was not asked for: skipped, nothing sent", async () => {
     const r = await runMain(files("not-asked", ADDRESS));

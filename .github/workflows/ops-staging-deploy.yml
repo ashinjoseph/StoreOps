@@ -9,6 +9,12 @@ name: Operations app to staging
 # run in plain words; the logic of the steps that decide anything is in ops/tools/staging.ts, which has
 # tests (ops/test/staging-tool.test.ts; this file's shape is pinned by ops/test/staging-config.test.ts).
 #
+# Card K2 (ADR-0045): the staging database must say it is staging (or nothing yet). The "Environment check" step
+# stops the run, before buckets, migrations, seed or deploy, when the database OPS_DB_OWNER_URL points at says it is
+# production (or local); the migrate step marks an unmarked database staging. Paused (the normal state after the
+# switch, when the one hosted database is production and staging lives on the owner's computer): the repository
+# variable OPS_STAGING_DEPLOY = off. A paused run is green and says so in one line; nothing is checked or touched.
+#
 # Never: a trigger on pull requests (a fork's code would run with these secrets); a production deploy (the top
 # level of ops/wrangler.toml has a placeholder database on purpose); `main`; a secret in a command line, an
 # echo, a file that is uploaded, or a step that traces its commands. Secrets reach only the steps that need
@@ -32,7 +38,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Paused: one green line in the run's summary, and nothing else (no checkout, no secret, no database, no deploy).
+  paused:
+    if: ${{ vars.OPS_STAGING_DEPLOY == 'off' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Paused (OPS_STAGING_DEPLOY is off)
+        run: |
+          echo "Staging deploys are paused: the repository variable OPS_STAGING_DEPLOY is off. Nothing was checked, migrated or deployed." | tee -a "$GITHUB_STEP_SUMMARY"
+
   staging:
+    if: ${{ vars.OPS_STAGING_DEPLOY != 'off' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -84,15 +101,24 @@ jobs:
         env:
           OPS_DB_SUPERUSER_URL: postgres://postgres:ci-throwaway-password@127.0.0.1:5432/ops
 
+      # Card K2: the database OPS_DB_OWNER_URL points at must say it is staging, or nothing yet. Production (or a
+      # computer's local database) stops the run here, in one sentence, before anything is touched.
+      - name: Environment check (the database is staging, or not marked yet)
+        run: node --import ./ops/tools/ts-resolve.mjs --experimental-strip-types ops/tools/environment.ts check staging
+        env:
+          OPS_DB_OWNER_URL: ${{ secrets.OPS_DB_OWNER_URL }}
+          OPS_DB_CA_CERT: ${{ vars.OPS_DB_CA_CERT || secrets.OPS_DB_CA_CERT }}
+
       - name: Buckets (the two staging buckets exist)
         run: node --experimental-strip-types ops/tools/staging.ts buckets
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-      # As ops_owner, over TLS with the server's certificate verified against Supabase's CA.
-      - name: Migrate the staging database (as ops_owner)
-        run: npm --prefix ops run db:migrate
+      # As ops_owner, over TLS with the server's certificate verified against Supabase's CA. The environment check
+      # again, then the migrations, then an unmarked database is marked staging (one line in the summary).
+      - name: Migrate the staging database (as ops_owner; marks it staging if unmarked)
+        run: node --import ./ops/tools/ts-resolve.mjs --experimental-strip-types ops/tools/environment.ts migrate staging
         env:
           OPS_DB_OWNER_URL: ${{ secrets.OPS_DB_OWNER_URL }}
           OPS_DB_CA_CERT: ${{ vars.OPS_DB_CA_CERT || secrets.OPS_DB_CA_CERT }}
@@ -128,7 +154,8 @@ jobs:
           OPS_STAGING_SEED_PIN: ${{ secrets.OPS_STAGING_SEED_PIN }}
           OPS_SEED_RESULT_PATH: ${{ runner.temp }}/seed-result.txt
 
-      # When the seed loaded the store or found its own load: sign in ONCE, at the address this run's deploy
+      # When the seed loaded the store or found its own load, and the deployed /health says its database is
+      # staging (card K2): sign in ONCE, at the address this run's deploy
       # printed, as the fictional admin with OPS_STAGING_SEED_PIN, then sign out. The only way to learn that the
       # GitHub pepper is the Worker's. Prints no token and no PIN.
       - name: Sign-in check (the fictional admin, once)

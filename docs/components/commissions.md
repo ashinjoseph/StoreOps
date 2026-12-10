@@ -303,6 +303,7 @@ payroll admin recalculates the week ([above](#recalculating-a-week-operations-ap
 
 | Suite | Holds down |
 |---|---|
+| `ops/test/environment-marker.test.ts` (the environment) | card K2: the Monday run does nothing unless the Worker and its database say the same environment; a staging Worker over the production database writes no row |
 | `ops/test/cron.test.ts` (the pause) | paused: no run, no bonus, exactly one `commissions.run_skipped` row and a result that says it was skipped; not paused (unset, false, blank, any other word): identical to before; paused then un-paused runs the week; the manual Run engine still works while paused; the setting accepts only true or false through `rpcUpdateSetting`; the small read answers an admin and a payroll admin and refuses the rest |
 | `ops/test/manager-own-day.test.ts` (who sees) | card R5: the runs, the rules and the paused line answer an admin and a payroll admin and refuse a manager (router and handler, the current role mid-session) and an employee; no other answer a manager can get holds a run total, a percentage or another person's bonus; their own commission on My Pay |
 | `ops-ui-build` (the drawer) | card R5: in the Operations app no Commissions entry and no commission warm-up for a manager; inside Apps Script the drawer is the frozen one for every role; the three reads named only by their own screens |
@@ -317,6 +318,11 @@ payroll admin recalculates the week ([above](#recalculating-a-week-operations-ap
 
 ## History
 
+- **Dec 10, 2026 (card K2):** the Monday run (like every scheduled job) runs
+  only when the Worker and its database say the same environment; otherwise it
+  does nothing and logs one line, so a staging Worker left pointing at the
+  production database can never make a second run
+  ([ADR-0045](../adr/0045-the-database-says-which-environment-it-is.md)).
 - **Dec 6, 2026 (card S4, review B5):** in the Operations app Approve asks
   first (who, how much, that it becomes payable), and Cancel, Force re-run and
   Deactivate ask in the app's own sheet with a reason, kept in the audit rows.

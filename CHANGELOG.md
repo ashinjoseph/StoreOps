@@ -2774,3 +2774,33 @@ week of Nov 30 got none. They are now `0 13 * * MON` and `0 14 * * MON` in `ops/
 `ops/wrangler.toml`, and `ops/test/cron.test.ts` fails if any schedule writes its weekday as a number. The same
 check of staging showed the nightly copy has run every night since Dec 6 on the free plan (14 to 44 seconds).
 Nothing changes inside Apps Script (its trigger is its own). New test written first and seen failing.
+
+
+### A production deploy, and a database that says which environment it is (card K2, Dec 10)
+
+The one hosted database is staging now and becomes production at the switch, while the staging Worker's settings
+may still point at it; since the owner's decision of Dec 10, staging then lives on the owner's computer. Now every
+database carries one fact, `ops.environment` (migration 0026): **staging**, **production** or **local**, written
+only by `ops_owner` (`ops_app` can read it and nothing else). The first workflow that migrates a database marks it
+as its own; `npm --prefix ops run db:migrate` marks a database on this computer **local**; after that only the
+owner's `npm --prefix ops run environment:set -- --from <now> --to <new>` changes it (refuses without the current
+value; audited). The staging workflow and the seed stop before touching a database that says production (one
+sentence naming the secret); the new production workflow (`.github/workflows/ops-production-deploy.yml`: main
+only, the GitHub environment `production`, its own `OPS_PROD_…` secrets, one run at a time, never cancelled)
+stops on staging, local or the fictional store's `staging.seeded` row, refuses while the production Hyperdrive id
+is the placeholder, checks `PIN_PEPPER` on `storeops-ops` by name, and deploys with
+`--var OPS_ENVIRONMENT:production`. The Worker says its own environment (`OPS_ENVIRONMENT`: local at the top level
+of `wrangler.toml`, staging for staging): before any scheduled job it compares the two and does nothing (one log
+line) unless they agree; `/health` answers 503 `wrong_environment` in words. A staging Worker's page shows a thin
+line "Staging: invented data", a local one "Local copy: not the live app"; production and Apps Script show nothing.
+Each workflow can be paused by a repository variable (`OPS_STAGING_DEPLOY`, `OPS_PROD_DEPLOY` = `off`): a green
+run of one line. Every hosted setting is now listed in `docs/guides/hosted-deploy.md` with Cloudflare's own
+sentence for it, and the cost table has rows for the second Worker, the second Hyperdrive config, the four more
+schedules (the Free plan allows 5 in all) and the GitHub environment (not re-checked).
+[ADR-0045](docs/adr/0045-the-database-says-which-environment-it-is.md).
+
+Changed tests: `backup-copy` (the table list), `backup-run`, `cron`, `keep-awake` (their databases are marked and
+their Worker says its environment before a schedule fires), `staging-config` (two jobs, the environment check, the
+migrate step through the tool), `staging-tool`, `staging-signin`, `staging-timings` (the deployed /health says
+staging first). New tests (`ops/test/environment-marker.test.ts`, `ops/test/production-config.test.ts`) written
+first and seen failing against the code at fa13f4e. Nothing changes inside Apps Script.

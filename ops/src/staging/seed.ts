@@ -36,6 +36,7 @@ import { readContract } from "../import/load";
 import { MIN_PEPPER_LENGTH } from "../import/rules";
 import { importTabs, sheetTables } from "../import/run";
 import type { SheetTab } from "../import/sheet-to-db";
+import { ownerReadMark } from "../db/environment-owner";
 import { describeConnectFailure, migrationClientConfig, TlsSettingError } from "../db/tls";
 import { FIXTURE_FILE, type BootedFixture } from "./fictional-store";
 
@@ -274,6 +275,13 @@ export async function seedStaging(deps: SeedDeps): Promise<SeedRun> {
     return { code: 1, outcome: "refused" };
   }
   try {
+    // Card K2 (ADR-0045): before anything else, the database must not say it is production (or a computer's own,
+    // local): the fictional store is never loaded there, whatever else is true.
+    const mark = await ownerReadMark(client);
+    if (mark === "production" || mark === "local") {
+      deps.print(error(`the database that the GitHub secret OPS_DB_OWNER_URL points at says it is ${mark}, not staging: nothing was loaded. Point OPS_DB_OWNER_URL at the staging database, or unset the variable OPS_STAGING_SEED (${GUIDE_SECTION}).`));
+      return { code: 1, outcome: "refused" };
+    }
     // The import's own test, before anything is booted or written. It runs again inside the load's transaction.
     try {
       await checkEmpty(client, tables);
