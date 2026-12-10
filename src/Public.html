@@ -130,6 +130,7 @@
   @media (max-width: 420px) {
     .rec-grid { grid-template-columns: 1fr; }
   }
+  .frozen { background: #fef3c7; color: #78350f; border-radius: 8px; padding: 10px 12px; font-size: 13px; font-weight: 600; margin: 12px 0; }
 </style>
 </head>
 <body>
@@ -155,6 +156,15 @@ function esc(s) {
   return String(s == null ? '' : s)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+// While the old app is frozen after the move (ADR-0044) the payload carries
+// `frozen`: these figures stopped then. Only the day of the last shift, never
+// the new app's address (its report needs a secret link).
+function frozenLine(d) {
+  if (!d || !d.frozen) return '';
+  return '<div class="frozen">These figures stopped' +
+    (d.frozen.lastDay ? ' on ' + esc(d.frozen.lastDay) : '') +
+    ', when StoreOps moved to a new app. The current report is linked in the newest message.</div>';
 }
 function money(n) {
   var v = Number(n) || 0;
@@ -332,7 +342,7 @@ function reconcileHtml(s) {
       '<h1>Last ' + d.days + ' days</h1>' +
       '<div class="sub">' + esc(d.fromStr) + ' → ' + esc(d.toStr) +
         ' · generated ' + esc(d.generatedAt) + '</div>' +
-    '</header>' +
+    '</header>' + frozenLine(d) +
 
     '<section><div class="sec-title">Cash in hands</div>' + cashHtml(d.cash) + '</section>' +
     '<section><div class="sec-title">Lotto reserve</div>' + reserveHtml(d.reserve) + '</section>' +

@@ -39,6 +39,9 @@ function setupDefaults(): Map<string, string> {
 /** Keys in Setup.gs that belong only to areas that are not moved (plan: "Not migrated: deprecated areas"). */
 const LEFT_OUT: Readonly<Record<string, string>> = {
   whatsapp_template_shopping_list: "shopping-list WhatsApp message; the shopping list is not migrated",
+  // card K1 (ADR-0044): the old app's freeze; the import leaves them out and this app never reads them
+  app_read_only: "freezes the old Apps Script app after the move; the import leaves it out",
+  app_moved_to_url: "the old app's link to the new one while frozen; the import leaves it out",
 };
 /**
  * Keys that exist only in the Operations app: Setup.gs has no row for them because the Sheet never had

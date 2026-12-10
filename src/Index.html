@@ -1549,6 +1549,33 @@
   function _ckey(method, args) { return method + ':' + JSON.stringify(args || []); }
   function isReadMethod_(method) { return method.indexOf('rpcGet') === 0; }
 
+  // ── Read-only: the old app frozen after the move (ADR-0044) ──
+  // Apps Script only. While the config tab's app_read_only is TRUE, the sign-in list and the boot answer
+  // carry `readOnly: { movedTo }` (and only then); the sign-in screen and the boot hand them here, which puts
+  // one fixed line at the top of the page, above every screen, with a link to the new app when its address
+  // is set. The line stays for the life of the page. Buttons stay as they are: the server
+  // refuses every write with one plain sentence, which the screen's usual error path shows. The Operations
+  // app never shows it, whatever an answer holds.
+  function readOnlyLineHtml_(ro) {
+    const url = ro && typeof ro.movedTo === 'string' && /^https?:\/\/[^\s"'<>]+$/i.test(ro.movedTo) ? ro.movedTo : '';
+    return '🔒 This copy of StoreOps is read-only since the move: nothing can be saved here.' +
+      (url ? ' Use the new app: <a href="' + esc(url) + '" target="_top" rel="noopener" style="color:inherit;font-weight:800">' + esc(url) + '</a>' : '');
+  }
+  function noteReadOnly_(res) {
+    if (isOpsApp_() || !res || typeof res !== 'object' || !res.readOnly) return;
+    let el = document.getElementById('readOnlyLine');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'readOnlyLine';
+      el.setAttribute('role', 'status');
+      el.style.cssText = 'background:#fef3c7;color:#78350f;border-bottom:1px solid #f59e0b;padding:8px 16px;' +
+        'padding-top:calc(8px + env(safe-area-inset-top, 0px));font-size:13px;font-weight:600;line-height:1.35;' +
+        'overflow-wrap:anywhere;user-select:text';
+      document.body.insertBefore(el, document.body.firstChild);
+    }
+    el.innerHTML = readOnlyLineHtml_(res.readOnly);
+  }
+
   // Promise wrapper around google.script.run. A successful non-read RPC
   // (a write) clears the read cache so own changes show immediately.
   function call(method, ...args) {
@@ -2337,6 +2364,7 @@
     try {
       const res = await call('rpcGetActiveStaffForLogin');
       if (!res.success) throw new Error(res.error);
+      noteReadOnly_(res);
       const sel = $('loginName');
       sel.innerHTML = '';
       // Remember last name in localStorage
@@ -12571,6 +12599,7 @@
         state.me = JSON.parse(savedMe);
         // One round-trip: validate token + fetch the landing shift state.
         const boot = await call('rpcGetBootstrap', savedToken);
+        noteReadOnly_(boot);
         state.me = boot.me;
         // Pre-seed the shift cache so the landing tab renders instantly
         // (no second round-trip on boot).

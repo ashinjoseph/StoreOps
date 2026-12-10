@@ -837,6 +837,10 @@ both are in use (the till's and this one). What is lost: trying a change on
 the hosted address before it reaches the real one. What covers it: every
 test runs on each push, and the local copy is reachable from a phone on the
 same Wi-Fi.
+**A number that changes at the switch:** the first real dry run (P4-04) left 4 settings rows out on purpose.
+Once the Sheet's `config` tab has the two freeze settings (`app_read_only`, `app_moved_to_url`: card K1), the
+import leaves 6 out, and the check lists the two new ones as "old-app setting …". The runbook compares against
+6.
 **Before the runbook, three things it needs (Dec 10):** K1, the old app can
 be frozen (one setting: read-only, no messages, no weekly job, a line
 pointing at the new address); K2, a production deploy on `main` and a

@@ -237,8 +237,8 @@ describe("the fictional fixture, taken through the real path and reconciled", ()
     // the tables only the new app has are counted, not compared; the checks are all ok
     expect((r.json() as { opsOnlyTables: { table: string }[] }).opsOnlyTables.map((o) => o.table).sort()).toEqual([...OPS_ONLY_TABLES].sort());
     expect((r.json() as { checks: { ok: boolean }[] }).checks.every((c) => c.ok)).toBe(true);
-    // the four config secrets were not loaded, and the report lists them under "not loaded"
-    expect(r.md()).toMatch(/Not loaded, per the import report[\s\S]*### config[\s\S]*4 left-out rows/);
+    // the four config secrets and the old app's two freeze settings (card K1) were not loaded, and the report lists them under "not loaded"
+    expect(r.md()).toMatch(/Not loaded, per the import report[\s\S]*### config[\s\S]*6 left-out rows/);
     // the deprecated tabs
     expect((r.json() as { deprecatedTabs: unknown[] }).deprecatedTabs).toHaveLength(13);
   }, 120_000);
@@ -482,7 +482,7 @@ describe("what the import report explains", () => {
     expect(t.rows).toMatchObject({ withId: 360, inDatabase: 359, rejected: 1 });
     expect(r.md()).toMatch(/### sales[\s\S]*1 rejected row: row 7 \(cash_sales: not a number\)[\s\S]*The Sheet money in those rows: .*credit_card_sales/);
     expect(r.md()).toMatch(/1 unreadable|1 cell in those rows cannot be read as a figure/);
-    expect(r.out).toMatch(/not loaded, per the import report: 1 rejected row, 4 left-out rows/);
+    expect(r.out).toMatch(/not loaded, per the import report: 1 rejected row, 6 left-out rows/);
     expect(r.all()).not.toContain("BROKEN-77");
     void cashAt;
   }, 120_000);
@@ -514,7 +514,7 @@ describe("what the import report explains", () => {
     const j = r.json() as { tables: { table: string; notLoaded: { leftOut: { row: number; why: string }[] } }[] };
     expect(j.tables.find((t) => t.table === "commission_rules")!.notLoaded.leftOut).toEqual([{ row: 3, why: "placeholder CR_001" }]);
     expect(j.tables.find((t) => t.table === "config")!.notLoaded.leftOut.map((x) => x.why).sort()).toEqual(
-      ["secret key clover_cstore_token", "secret key clover_vape_token", "secret key whatsapp_api_token", "secret key whatsapp_template_shopping_list"].sort(),
+      ["secret key clover_cstore_token", "secret key clover_vape_token", "secret key whatsapp_api_token", "secret key whatsapp_template_shopping_list", "old-app setting app_read_only", "old-app setting app_moved_to_url"].sort(),
     );
   }, 120_000);
 

@@ -59,6 +59,7 @@ flowchart LR
 | Assistants (Operations app only) | admin (keys); AI assistants (the MCP door) | `mcp/` (in `ops/`) | [assistants.md](assistants.md) |
 | Costs and price rises (Operations app only) | admin, manager (see and act); payroll admin (read) | `receipts/costs.ts` (in `ops/`) | [costs.md](costs.md) |
 | Receipts and businesses (Operations app only) | everyone (add a receipt); admin, manager, payroll admin (the list, the businesses) | `receipts/` (in `ops/`) | [receipts.md](receipts.md) |
+| Read-only mode (the old app, after the move) | owner (freezes it); everyone (sees the line) | `WebApp`, `Util`, `Notifier`, `Commissions`, `Index.html`, the public pages | [read-only-mode.md](read-only-mode.md) |
 | Backups (Operations app only) | admin (the line on Settings, "Make a copy now"); the owner (the restore) | `backup/` (in `ops/`) | [backups.md](backups.md) |
 
 Writing a new page? Start from [_template.md](_template.md). When a phase

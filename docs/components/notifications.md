@@ -156,6 +156,8 @@ Then, in order of likelihood:
 
 ## History
 
+- **Dec 2026 (card K1):** while the old app is frozen (`app_read_only`) no message leaves it from any path (`reason: 'read_only'`), and *Check WhatsApp setup* names the freeze first without asking Meta ([read-only mode](read-only-mode.md), [ADR-0044](../adr/0044-the-old-app-is-frozen-by-one-setting.md)).
+
 - **Dec 6, 2026 (card S5, review functional 5):** a message that was not sent is
   told in plain words in the Operations app (the close, the open, *Reconcile
   today*); the server's answers and the audit rows are unchanged.

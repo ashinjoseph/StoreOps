@@ -76,6 +76,17 @@ export const NOT_SHOWN: Readonly<Record<string, string>> = {
 };
 
 /**
+ * The old app's own freeze settings (card K1, ADR-0044). The import leaves them out, but a row typed into the
+ * table by hand must still never be offered here: this app never reads either, and a "read-only" switch that
+ * did nothing would mislead. Not listed (not even under Other), and a save is refused.
+ */
+export const OLD_APP_ONLY: Readonly<Record<string, string>> = {
+  app_read_only: "freezes the old Apps Script app after the move; the Operations app never reads it",
+  app_moved_to_url: "the old app's link to this one; the Operations app never reads it",
+};
+const isOldAppOnly = (key: string): boolean => Object.prototype.hasOwnProperty.call(OLD_APP_ONLY, key.trim().toLowerCase());
+
+/**
  * What the screen says about each key (card S5, review B6 and B11): written from the code that reads it, in the owner's
  * words (short, no key names in the sentence). It is the text shown whatever the table row holds: a row imported from the
  * Sheet carries the developer's old wording. The same text is stored in a row made by the first edit of a key.
@@ -437,7 +448,7 @@ export async function list(db: Db, env: Readonly<Record<string, unknown>>, now?:
     if (row) row.shown = person ? (person.active ? person.name : `${person.name} (no longer active)`) : "not on the staff list";
   }
   const other: OtherRow[] = rows
-    .filter((r) => configKeySpec(r.key) === undefined && !looksLikeCredential(r.key))
+    .filter((r) => configKeySpec(r.key) === undefined && !looksLikeCredential(r.key) && !isOldAppOnly(r.key))
     .map((r) => ({ key: r.key, value: present(r.value), description: (r.description ?? "").trim() }));
   const secrets: SecretRow[] = SECRET_KEYS.map((key) => ({ key, binding: key.toUpperCase(), isSet: maybeSecret(env, key) !== null }));
   const link = reportLink.status(config);
@@ -548,6 +559,7 @@ export async function update(db: Tx, input: UpdateInput, deps: { now: Date }): P
   if (spec !== undefined && spec.kind === "secret") throw new Error(`${key} is kept by Cloudflare, not in settings`);
   if (spec !== undefined && spec.kind === "stored") throw new Error(`${key} is made by Make a new report link, never typed`);
   if (key !== "" && spec === undefined && looksLikeCredential(key)) throw new Error(`${key} is kept by Cloudflare, not in settings`);
+  if (key !== "" && spec === undefined && isOldAppOnly(key)) throw new Error(`${key} is a setting of the old app only: this app never reads it`);
   let known = spec !== undefined;
   if (!known && key !== "") known = (await db.maybeOne("select 1 as found from ops.config where key = $1", [key])) !== null;
   if (!known) throw new Error(`Unknown setting: ${typeof input.key === "string" ? input.key : String(input.key)}`);

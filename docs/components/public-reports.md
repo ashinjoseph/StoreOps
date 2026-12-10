@@ -142,6 +142,8 @@ Reads `sales`, `validation_results`, `till_sessions`, `cash_handovers`,
 
 ## History
 
+- **Dec 2026 (card K1):** while the old app is frozen (`app_read_only`) both of its public pages say near the top that the figures stopped on the day of the last shift, and that the current report is linked in the newest message; no address of the new app is put on them ([read-only mode](read-only-mode.md), [ADR-0044](../adr/0044-the-old-app-is-frozen-by-one-setting.md)).
+
 - **Dec 2026 (card S1, review B1):** in the Operations app the 7-day report shows
   a day's latest reconcile result for each till once, says when it was run
   again, gives each cashier's figure under a till's net, and shows *minor*

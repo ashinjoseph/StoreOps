@@ -2804,3 +2804,27 @@ their Worker says its environment before a schedule fires), `staging-config` (tw
 migrate step through the tool), `staging-tool`, `staging-signin`, `staging-timings` (the deployed /health says
 staging first). New tests (`ops/test/environment-marker.test.ts`, `ops/test/production-config.test.ts`) written
 first and seen failing against the code at fa13f4e. Nothing changes inside Apps Script.
+
+**The old app can be frozen after the move: one cell, nothing saved, nothing sent (card K1, ADR-0044).** On the
+morning of the switch the owner sets `app_read_only` to `TRUE` in the old Sheet's `config` tab (and
+`app_moved_to_url` to the new app's address) before downloading it. From the next call the old Apps Script app
+changes no tab and sends nothing: every `rpc*` is listed once in `RPC_ACCESS_` in `WebApp.gs` as a read or a write,
+and each of the 31 writes starts with a guard that refuses, before its session or any module, with one sentence
+("StoreOps has moved to https://… This copy is read-only now, so nothing was saved."); signing in and out still
+work and leave no audit row while frozen; the Notifier sends nothing from any path and its check names the freeze
+without asking Meta; the Monday commission trigger does nothing; every screen shows one line at the top linking the
+new app; both public pages say their figures stopped on the day of the last shift and that the current report is
+in the newest message (no new address on them). Setting the cell back to `FALSE` undoes it, with nothing to repair.
+No answer gains a field while not frozen, so the RPC contract and the 1,020 parity cases are unchanged. The owner's
+own Sheet-menu items are not frozen; the commission run, the product imports and Reset say so in their prompt. The
+Operations app never reads either key: the import leaves both rows out (counted with the left-out config rows: 6 on
+the fixture, was 4), the Sheet-against-database check expects them left out by its own rule, and Settings does not
+offer them. Proved by `ops/test/old-app-frozen.test.ts`: the whole old app booted over the fixture and frozen, every
+`rpc*` called as each role with every parity case's arguments, plus the trigger, `onOpen` and the three pages, and
+every tab equal to its snapshot cell for cell with nothing fetched (no read was found that writes). New suites
+`tests/suites/read-only.js` and `ops/test/old-app-freeze-keys.test.ts`; new component page
+`docs/components/read-only-mode.md`.
+
+Changed: `ops/test/cutover-tool.test.ts` (the fixture's config tab now has the two rows, so 6 left-out config rows,
+not 4, and the "not loaded" list names them), `ops/test/config.test.ts` (the two keys listed as left out of the
+registry). New tests written first and seen failing against the code at fa13f4e.

@@ -382,6 +382,9 @@ const Commissions = (() => {
 //  (Apps Script can't trigger module IIFE methods directly)
 // ============================================================
 function commissionsTriggerHandler() {
+  // Frozen after the move (app_read_only, ADR-0044): the Monday run does
+  // nothing at all — no run, no bonus, no audit row, no message.
+  if (Util.readOnly()) return;
   try {
     Commissions.runForPreviousWeek('SYSTEM_TRIGGER', false);
   } catch (e) {

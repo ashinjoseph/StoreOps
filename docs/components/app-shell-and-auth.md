@@ -229,6 +229,8 @@ table.
 
 ## History
 
+- **Dec 2026 (card K1):** the old app can be frozen after the move (`app_read_only`): every `rpc*` is listed once as a read or a write in `RPC_ACCESS_`, a write refuses first with one sentence, signing in and out still work and leave no audit row then, and every screen shows a read-only line ([read-only mode](read-only-mode.md), [ADR-0044](../adr/0044-the-old-app-is-frozen-by-one-setting.md)).
+
 - **Dec 6, 2026 (card S4, review B5):** one confirm sheet, `confirmSheet_`, replaces
   every `confirm(` of the page in the Operations app (pay, undo, void, cancel, force
   re-run, deactivate, the shopping list) and asks before commission Approve; reasons

@@ -148,6 +148,44 @@ module.exports = [
       await shot('public-recon');
   } },
 
+  // ── The old app frozen after the move (ADR-0044) ──────────
+  // The config cell is set for this one screen and put back after, so no
+  // other screenshot sees a frozen app. The run executes in Node, beside the
+  // runtime, so it reaches the in-memory Sheet directly.
+  { name: 'read-only', token: 'tok-S_003', also: ['read-only-refused'],
+    run: async ({ page, settle, shot }) => {
+      const setConfig = (key, value) => {
+        const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('config');
+        const keys = sh.getRange(3, 1, sh.getLastRow() - 2, 1).getValues().map(r => r[0]);
+        sh.getRange(3 + keys.indexOf(key), 2).setValue(value);
+      };
+      setConfig('app_read_only', 'TRUE');
+      setConfig('app_moved_to_url', 'https://ops.example.test/');
+      try {
+        await page.reload();
+        await settle(page);
+        await tab(page, settle, 'shift');
+        await scrollTop(page);
+        await shot('read-only');
+        // A close is refused by the server, in one sentence.
+        await page.click('[data-action="close"]');
+        await settle(page);
+        await page.fill('#closeCash', '420');
+        await page.dispatchEvent('#closeCash', 'input');
+        await page.fill('#closeCard', '310.25');
+        await page.fill('#closeLotto', '500');
+        await page.dispatchEvent('#closeLotto', 'input');
+        await page.fill('#closeCount', '670');
+        await page.dispatchEvent('#closeCount', 'input');
+        await page.click('#closeSubmit');
+        await page.waitForTimeout(700);
+        await shot('read-only-refused');
+      } finally {
+        setConfig('app_read_only', 'false');
+        setConfig('app_moved_to_url', '');
+      }
+  } },
+
   // ── Desktop, for the README ───────────────────────────────
   { name: 'desktop-sales', token: 'tok-S_001', desktop: true,
     viewport: { width: 1280, height: 860 },

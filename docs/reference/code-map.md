@@ -26,13 +26,13 @@ Apps Script loads every file into one global scope.
 |---|---:|---|---|---|---|
 | [`Attendance`](#attendance) | 550 | per-day workday records (payroll source of truth) | `attendance` | Payments, Staff, TillSessions | ui-pay-sheet |
 | [`AuditLog`](#auditlog) | 93 | append-only event log | `audit_log` | — | import-perf, ui-pay-sheet |
-| [`Auth`](#auth) | 237 | login, session tokens, role guards | `config` | Staff | **none** |
-| [`Bonuses`](#bonuses) | 382 | bonuses, commissions, adjustments | `bonuses` | Payments, Staff | commission-fixed, ui-pay-sheet |
+| [`Auth`](#auth) | 245 | login, session tokens, role guards | `config` | Staff | **none** |
+| [`Bonuses`](#bonuses) | 382 | bonuses, commissions, adjustments | `bonuses` | Payments, Staff | commission-fixed, read-only, ui-pay-sheet |
 | [`CashHandling`](#cashhandling) | 554 | cash in a cashier's hands, until it isn't | `cash_handover_items`, `cash_handovers`, `config` | Staff, TillSessions | cash-handling |
 | [`Clover`](#clover) | 128 | Clover REST API client (card totals for a day) | `config` | — | **none** |
-| [`CommissionRules`](#commissionrules) | 316 | CRUD for commission_rules tab | `commission_rules` | Staff | commission-fixed |
-| [`Commissions`](#commissions) | 398 | weekly commission engine + Monday trigger | `commission_runs`, `config` | Bonuses, CommissionRules, Notifier, Sales, Staff | commission-fixed |
-| [`Notifier`](#notifier) | 335 | WhatsApp Cloud API sends + internal event log | `config` | — | notifier |
+| [`CommissionRules`](#commissionrules) | 316 | CRUD for commission_rules tab | `commission_rules` | Staff | commission-fixed, read-only |
+| [`Commissions`](#commissions) | 401 | weekly commission engine + Monday trigger | `commission_runs`, `config` | Bonuses, CommissionRules, Notifier, Sales, Staff | commission-fixed, read-only |
+| [`Notifier`](#notifier) | 345 | WhatsApp Cloud API sends + internal event log | `config` | — | notifier, read-only |
 | [`OrderCatalog`](#ordercatalog) | 148 | master list of orderable items | `order_catalog` | — | **none** |
 | [`Payments`](#payments) | 616 | payment recording, two distinct flows | `payment_items`, `payments` | Attendance, Bonuses, Notifier, Staff | ui-pay-sheet |
 | [`ProductMaster`](#productmaster) | 1087 | thin CORE catalog of products | `_pm_beer_staging`, `_pm_cig_staging`, `_pm_other_staging`, `_pm_vape_staging`, `product_master` | ProductTypes, Setup | import-perf, shopping-gate |
@@ -40,13 +40,13 @@ Apps Script loads every file into one global scope.
 | [`PublicReport`](#publicreport) | 244 | the 7-day report served outside the app | — | CashHandling, Reconcile, Sales, TillSessions | public-report, reconcile |
 | [`Reconcile`](#reconcile) | 764 | per-shift cashier vs Clover reconciliation | `config`, `validation_results` | CashHandling, Clover, Notifier, Sales, Staff, TillSessions | link, reconcile |
 | [`Sales`](#sales) | 694 | sales rows (one per till_session) | `config`, `sales` | Setup, Staff, TillSessions | parity, perf, sales-cards, sales-insights |
-| [`Setup`](#setup) | 1598 | first-time schema creation + menu + placeholders | `_pm_beer_staging`, `_pm_cig_staging`, `_pm_import_staging`, `_pm_other_staging`, `_pm_vape_staging`, `attendance`, `audit_log`, `bonuses`, `cash_handover_items`, `cash_handovers`, `clover_batches`, `commission_rules`, `commission_runs`, `config`, `order_catalog`, `payment_items`, `payments`, `pos_extracted`, `product_beer_detail`, `product_cigarettes_detail`, `product_master`, `product_vape_detail`, `sales`, `shopping_list`, `staff`, `suppliers`, `till_sessions`, `validation_results` | CashHandling, Commissions, Notifier, ProductMaster, ProductTypes | ui-pay-sheet |
+| [`Setup`](#setup) | 1615 | first-time schema creation + menu + placeholders | `_pm_beer_staging`, `_pm_cig_staging`, `_pm_import_staging`, `_pm_other_staging`, `_pm_vape_staging`, `attendance`, `audit_log`, `bonuses`, `cash_handover_items`, `cash_handovers`, `clover_batches`, `commission_rules`, `commission_runs`, `config`, `order_catalog`, `payment_items`, `payments`, `pos_extracted`, `product_beer_detail`, `product_cigarettes_detail`, `product_master`, `product_vape_detail`, `sales`, `shopping_list`, `staff`, `suppliers`, `till_sessions`, `validation_results` | CashHandling, Commissions, Notifier, ProductMaster, ProductTypes | ui-pay-sheet |
 | [`ShoppingList`](#shoppinglist) | 368 | shared "to order" list + generation | `shopping_list` | Notifier, ProductMaster, Staff | shopping-gate |
 | [`Staff`](#staff) | 172 | staff roster operations | `staff` | — | ui-pay-sheet |
 | [`Suppliers`](#suppliers) | 65 | supplier reference (read-only in app) | `suppliers` | — | **none** |
 | [`TillSessions`](#tillsessions) | 793 | per-company cash reconciliation | `config`, `till_sessions` | Attendance, Notifier, Sales, Staff | cash-handling, link, lotto-payout, reconcile |
-| [`Util`](#util) | 190 | date/ID/money/parsing helpers (no sheet access) | — | — | cash-handling, commission-fixed, import-perf, link, lotto-payout, notifier, parity, perf, public-inline, public-report, reconcile, routing, rpc-guards, sales-cards, sales-insights, shopping-gate, ui-pay-sheet, wiring |
-| [`WebApp`](#webapp) | 1534 | HTTP entry point + RPC layer | `commission_rules` | Attendance, Auth, Bonuses, CashHandling, CommissionRules, Commissions, Notifier, OrderCatalog, Payments, ProductMaster, ProductTypes, PublicReport, Reconcile, Sales, ShoppingList, Staff, Suppliers, TillSessions | public-inline, routing, rpc-guards, template-guard, ui-settings-s5, wiring |
+| [`Util`](#util) | 223 | date/ID/money/parsing helpers (no sheet access, except the | — | — | cash-handling, commission-fixed, import-perf, link, lotto-payout, notifier, parity, perf, public-inline, public-report, read-only, reconcile, routing, rpc-guards, sales-cards, sales-insights, shopping-gate, ui-pay-sheet, wiring |
+| [`WebApp`](#webapp) | 1634 | HTTP entry point + RPC layer | `commission_rules` | Attendance, Auth, Bonuses, CashHandling, CommissionRules, Commissions, Notifier, OrderCatalog, Payments, ProductMaster, ProductTypes, PublicReport, Reconcile, Sales, ShoppingList, Staff, Suppliers, TillSessions | public-inline, read-only, routing, rpc-guards, template-guard, ui-settings-s5, wiring |
 
 ## RPC endpoints
 
@@ -126,9 +126,9 @@ Roles: `admin`, `manager`, `payroll_admin`, `employee`.
 
 | File | Lines | Served by | Client functions |
 |---|---:|---|---:|
-| `src/Index.html` | 12592 | `doGet` (no `?v`) | 466 |
-| `src/Public.html` | 352 | `doGet` `?v=recon` | 10 |
-| `src/PublicSales.html` | 357 | `doGet` `?v=sales` | 9 |
+| `src/Index.html` | 12621 | `doGet` (no `?v`) | 468 |
+| `src/Public.html` | 362 | `doGet` `?v=recon` | 11 |
+| `src/PublicSales.html` | 367 | `doGet` `?v=sales` | 10 |
 
 ## Vocabulary
 
@@ -147,6 +147,7 @@ sheet must be one of these.
 | `PAYMENT_METHODS` | `cash`, `bank`, `etransfer`, `other` |
 | `PRODUCT_CATEGORIES` | `vape`, `cigarettes`, `beer`, `grocery`, `other` |
 | `ROLES` | `admin`, `manager`, `employee`, `payroll_admin` |
+| `RPC_ACCESS_` | `rpcGetActiveStaffForLogin,rpcLogin,rpcLogout,rpcGetMe,rpcGetBootstrap,rpcGetStaffDirectory,rpcGetMyOwedSummary,rpcGetMyShiftState,rpcCheckWhatsApp,rpcGetWeekSchedule,rpcGetPayrollOverview,rpcGetOwedSummary,rpcGetProposedBonuses,rpcGetSalesDashboard,rpcGetReconciliation,rpcGetCashPosition,rpcGetCashOutstandingFor,rpcGetCashHandoverHistory,rpcGetPaymentHistory,rpcGetCommissionRuns,rpcGetCommissionRules,rpcGetAllStaff,rpcGetSuppliers,rpcGetOrderCatalog,rpcGetShoppingList,rpcGetProductMaster,rpcGetProductsForPicker,rpcSearchProducts,rpcGetProduct,rpcGetProductCategories,rpcGetProductTypeSchema`, `rpcOpenShift,rpcNotifyShiftOpen,rpcCloseShift,rpcScheduleShift,rpcCancelScheduledShift,rpcAdjustAttendanceHours,rpcEditAttendanceTimes,rpcPayShifts,rpcPayBonus,rpcUndoPayment,rpcApproveBonus,rpcCancelBonus,rpcCreateBonus,rpcReconcileDay,rpcRecordCashHandover,rpcVoidCashHandover,rpcRunCommissionEngine,rpcCreateCommissionRule,rpcUpdateCommissionRule,rpcAddCatalogItem,rpcSetShoppingItemBought,rpcClearShoppingList,rpcAddToShoppingList,rpcRemoveShoppingListEntry,rpcEditShoppingListEntry,rpcGenerateShoppingList,rpcCreateProduct,rpcUpdateProduct,rpcDeactivateProduct,rpcReactivateProduct,rpcImportProductMasterFromStaging` |
 | `RULE_APPLIES` | `all_staff`, `specific_staff` |
 | `RULE_TYPES` | `percentage`, `fixed` |
 | `SHOPPING_STATUSES` | `pending`, `bought`, `cleared`, `removed` |
@@ -257,7 +258,7 @@ Tab names are `SHEETS.*`; their columns are in the [schema reference](schema.md)
 
 `src/Setup.gs` · first-time schema creation + menu + placeholders
 
-`onOpen()` · `menu_checkWhatsApp()` · `menu_importBeer()` · `menu_importCigarettes()` · `menu_importVape()` · `menu_importOther()` · `menu_importProductType_(type, label)` · `menu_refreshStagingHeaders()` · `menu_diagnoseVapeStaging()` · `diagnoseStaging_(type)` · `menu_migrateFixedCommissionRules()` · `menu_migrateProductMasterNeedsDetail()` · `menu_migrateProductMasterV2()` · `menu_runCommissionEngine()` · `menu_installCommissionTrigger()` · `menu_removeCommissionTrigger()` · `firstTimeSetup()` · `configDefaults_()` · `setupConfigSheet_()` · `syncConfigKeys_()` · `menu_syncConfigKeys()` · `setupStaffSheet_()` · `setupAttendanceSheet_()` · `setupTillSessionsSheet_()` · `setupSalesSheet_()` · `setupPaymentsSheet_()` · `setupPaymentItemsSheet_()` · `setupBonusesSheet_()` · `setupCommissionRulesSheet_()` · `setupCommissionRunsSheet_()` · `setupAuditLogSheet_()` · `setupPosExtractedSheet_()` · `setupCloverBatchesSheet_()` · `setupValidationResultsSheet_()` · `setupSuppliersSheet_()` · `setupOrderCatalogSheet_()` · `setupProductMasterSheet_()` · `setupProductDetailSheet_(category, sheetName, title)` · `setupProductBeerDetailSheet_()` · `setupProductCigDetailSheet_()` · `setupProductVapeDetailSheet_()` · `setupTypeStagingSheet_(type, sheetName, title)` · `setupBeerStagingSheet_()` · `setupCigStagingSheet_()` · `setupVapeStagingSheet_()` · `setupOtherStagingSheet_()` · `setupShoppingListSheet_()` · `menu_migrateShoppingListProductId()` · `setupCashHandoversSheet_()` · `setupCashHandoverItemsSheet_()` · `menu_migrateCashHandling()` · `menu_migrateTillSessionsLottoReserve()` · `menu_migrateSalesCardTotal()` · `writeHeader_(sh, title, cols)` · `writeColumnHeaders_(sh, names)` · `applyEnumValidation_(sh, col, options)` · `applyBoolValidation_(sh, col)` · `setColWidths_(sh, widths)` · `resetDataTables()`
+`onOpen()` · `frozenMenuWarning_()` · `menu_checkWhatsApp()` · `menu_importBeer()` · `menu_importCigarettes()` · `menu_importVape()` · `menu_importOther()` · `menu_importProductType_(type, label)` · `menu_refreshStagingHeaders()` · `menu_diagnoseVapeStaging()` · `diagnoseStaging_(type)` · `menu_migrateFixedCommissionRules()` · `menu_migrateProductMasterNeedsDetail()` · `menu_migrateProductMasterV2()` · `menu_runCommissionEngine()` · `menu_installCommissionTrigger()` · `menu_removeCommissionTrigger()` · `firstTimeSetup()` · `configDefaults_()` · `setupConfigSheet_()` · `syncConfigKeys_()` · `menu_syncConfigKeys()` · `setupStaffSheet_()` · `setupAttendanceSheet_()` · `setupTillSessionsSheet_()` · `setupSalesSheet_()` · `setupPaymentsSheet_()` · `setupPaymentItemsSheet_()` · `setupBonusesSheet_()` · `setupCommissionRulesSheet_()` · `setupCommissionRunsSheet_()` · `setupAuditLogSheet_()` · `setupPosExtractedSheet_()` · `setupCloverBatchesSheet_()` · `setupValidationResultsSheet_()` · `setupSuppliersSheet_()` · `setupOrderCatalogSheet_()` · `setupProductMasterSheet_()` · `setupProductDetailSheet_(category, sheetName, title)` · `setupProductBeerDetailSheet_()` · `setupProductCigDetailSheet_()` · `setupProductVapeDetailSheet_()` · `setupTypeStagingSheet_(type, sheetName, title)` · `setupBeerStagingSheet_()` · `setupCigStagingSheet_()` · `setupVapeStagingSheet_()` · `setupOtherStagingSheet_()` · `setupShoppingListSheet_()` · `menu_migrateShoppingListProductId()` · `setupCashHandoversSheet_()` · `setupCashHandoverItemsSheet_()` · `menu_migrateCashHandling()` · `menu_migrateTillSessionsLottoReserve()` · `menu_migrateSalesCardTotal()` · `writeHeader_(sh, title, cols)` · `writeColumnHeaders_(sh, names)` · `applyEnumValidation_(sh, col, options)` · `applyBoolValidation_(sh, col)` · `setColWidths_(sh, widths)` · `resetDataTables()`
 
 ### ShoppingList
 
@@ -285,12 +286,12 @@ Tab names are `SHEETS.*`; their columns are in the [schema reference](schema.md)
 
 ### Util
 
-`src/Util.gs` · date/ID/money/parsing helpers (no sheet access)
+`src/Util.gs` · date/ID/money/parsing helpers (no sheet access, except the
 
-`todayMidnight()` · `endOfDay(d)` · `formatDate(d)` · `formatDateTime(d)` · `parseDate(yyyyMmDd)` · `addDays(d, days)` · `getMondayOf(d)` · `getPreviousWeekRange(now)` · `diffHours(start, end)` · `newId(prefix)` · `attendanceId(dateObj, staffId)` · `tillSessionId(dateObj, staffId, company)` · `newToken()` · `newLoginCode(digits)` · `roundMoney(n)` · `moneyEquals(a, b, tolerance)` · `formatMoney(n)` · `parseTimeRange(value)` · `formatTimeHHMM(hour, min)`
+`readOnly()` · `readOnlyRefusal(ro)` · `todayMidnight()` · `endOfDay(d)` · `formatDate(d)` · `formatDateTime(d)` · `parseDate(yyyyMmDd)` · `addDays(d, days)` · `getMondayOf(d)` · `getPreviousWeekRange(now)` · `diffHours(start, end)` · `newId(prefix)` · `attendanceId(dateObj, staffId)` · `tillSessionId(dateObj, staffId, company)` · `newToken()` · `newLoginCode(digits)` · `roundMoney(n)` · `moneyEquals(a, b, tolerance)` · `formatMoney(n)` · `parseTimeRange(value)` · `formatTimeHHMM(hour, min)`
 
 ### WebApp
 
 `src/WebApp.gs` · HTTP entry point + RPC layer
 
-`doGet(e)` · `inlineJson_(obj)` · `publicReconPage_(e)` · `publicSalesPage_(e)` · `_session(token)` · `_staffNameMap()` · `_enrichStaffNames(rows)` · `_rpcGetMyShiftState(token)` · `num_(v)` · `_isCashPrivileged(session)` · `debugCommissionRules()` · `serializeProduct_(r)` · `serializeDetail_(d)` · `debugProductMasterCache()` · `debugProductMaster()`
+`_refuseWhileReadOnly()` · `_frozenNotice()` · `doGet(e)` · `inlineJson_(obj)` · `publicReconPage_(e)` · `publicSalesPage_(e)` · `_session(token)` · `_staffNameMap()` · `_enrichStaffNames(rows)` · `_rpcGetMyShiftState(token)` · `num_(v)` · `_isCashPrivileged(session)` · `debugCommissionRules()` · `serializeProduct_(r)` · `serializeDetail_(d)` · `debugProductMasterCache()` · `debugProductMaster()`

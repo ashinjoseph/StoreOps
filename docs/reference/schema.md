@@ -582,6 +582,8 @@ deliberately not listed — they are per-install and some are secrets.
 
 | Key | What it controls |
 |---|---|
+| `app_moved_to_url` | The new app's address (https://...). While frozen, every screen of this app links to it. Never shown on the public report pages. Blank = no link |
+| `app_read_only` | TRUE freezes this app after the move to the new one: nothing can be saved, no WhatsApp message is sent, the Monday commission run does nothing. Signing in and looking things up still work. FALSE or blank = works as normal |
 | `card_variance_threshold` | Card mismatch under this = OK (dollars). Only tills with card_split AND Clover are checked |
 | `cash_handover_stale_days` | Flag cash still out with a cashier after this many days |
 | `cash_manager_staff_id` | Staff who holds the business cash; shift takings are handed over to them. Blank = cash handling not configured |

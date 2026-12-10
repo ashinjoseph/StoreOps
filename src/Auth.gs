@@ -41,6 +41,14 @@ const Auth = (() => {
     return (val !== undefined && val !== '') ? val : defaultValue;
   }
 
+  // Sign-in and sign-out still work while the app is frozen (app_read_only,
+  // ADR-0044), but leave no audit row then: a frozen app changes no tab. The
+  // session and the wrong-PIN count live in script properties, not the Sheet.
+  function audit_(entry) {
+    if (Util.readOnly()) return;
+    AuditLog.write(entry);
+  }
+
   // ── Login ───────────────────────────────────────────────
   function login_(name, code) {
     const trimmedName = (name || '').toString().trim();
@@ -49,7 +57,7 @@ const Auth = (() => {
     // Rate limit check
     const lockoutCheck = checkLockout_(trimmedName);
     if (lockoutCheck.lockedOut) {
-      AuditLog.write({
+      audit_({
         actorId: 'SYSTEM',
         action: 'login.fail',
         targetType: 'staff',
@@ -66,7 +74,7 @@ const Auth = (() => {
     const staff = Staff.getByName(trimmedName);
     if (!staff) {
       recordFailure_(trimmedName);
-      AuditLog.write({
+      audit_({
         actorId: 'SYSTEM', action: 'login.fail',
         targetType: 'staff', targetId: trimmedName,
         details: 'unknown_name'
@@ -74,7 +82,7 @@ const Auth = (() => {
       return { success: false, error: 'Invalid name or code' };
     }
     if (!staff.active) {
-      AuditLog.write({
+      audit_({
         actorId: 'SYSTEM', action: 'login.fail',
         targetType: 'staff', targetId: staff.staffId,
         details: 'inactive'
@@ -84,7 +92,7 @@ const Auth = (() => {
 
     if (!Staff.verifyLoginCode(staff.staffId, code)) {
       recordFailure_(trimmedName);
-      AuditLog.write({
+      audit_({
         actorId: 'SYSTEM', action: 'login.fail',
         targetType: 'staff', targetId: staff.staffId,
         details: 'wrong_code'
@@ -105,7 +113,7 @@ const Auth = (() => {
     };
     props_().setProperty(SESSION_KEY_PREFIX + token, JSON.stringify(session));
 
-    AuditLog.write({
+    audit_({
       actorId: staff.staffId,
       action: 'login.success',
       targetType: 'staff',
@@ -128,7 +136,7 @@ const Auth = (() => {
     const session = peek_(token);
     props_().deleteProperty(SESSION_KEY_PREFIX + token);
     if (session) {
-      AuditLog.write({
+      audit_({
         actorId: session.staffId,
         action: 'login.logout',
         targetType: 'session',

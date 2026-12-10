@@ -95,6 +95,17 @@ function onOpen() {
     .addToUi();
 }
 
+// ── Frozen after the move (ADR-0044) ────────────────────────
+// The menu functions are run by the owner by hand and are NOT frozen (the
+// owner needs them to prepare the Sheet). The ones that write business data
+// say so in their prompt while app_read_only is TRUE.
+function frozenMenuWarning_() {
+  return Util.readOnly()
+    ? '\n\n⚠️ This app is frozen (app_read_only is TRUE): StoreOps has moved. ' +
+      'This still writes to the Sheet, and nothing written here reaches the new app.'
+    : '';
+}
+
 // ── WhatsApp diagnostics ────────────────────────────────────
 // The same check as the 💬 button on the Reconcile tab: every setting in
 // order, then Meta's own answer about the token and phone number. Sends
@@ -129,7 +140,7 @@ function menu_importProductType_(type, label) {
     label.toLowerCase() + ' detail sheet?\n\n' +
     'SKU is the primary key — matching rows are UPDATED in place, new rows are inserted.\n' +
     'Pricing is recomputed from the staged inputs.\n\n' +
-    'A summary is shown when done.',
+    'A summary is shown when done.' + frozenMenuWarning_(),
     ui.ButtonSet.YES_NO);
   if (resp !== ui.Button.YES) return;
   try {
@@ -459,6 +470,10 @@ function menu_migrateProductMasterV2() {
 function menu_runCommissionEngine() {
   const ui = SpreadsheetApp.getUi();
   const range = Util.getPreviousWeekRange(new Date());
+  const frozen = frozenMenuWarning_();
+  if (frozen && ui.alert('Run the commission engine?', 'Propose bonuses for the week of ' +
+      Util.formatDate(range.start) + ' → ' + Util.formatDate(range.end) + '?' + frozen,
+      ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
   const existing = Commissions.findRunForWeek(range.start);
   let force = false;
   if (existing) {
@@ -674,6 +689,8 @@ function configDefaults_() {
     ['cash_handover_stale_days',     '7',              'Flag cash still out with a cashier after this many days'],
     ['public_report_url',            '',               'Deployed web app /exec URL. The reconcile message links to <url>?v=recon (7-day read-only report, no login). Blank = no link sent'],
     ['timezone',                     Session.getScriptTimeZone(), 'Default timezone (script setting overrides)'],
+    ['app_read_only',                'false',          'TRUE freezes this app after the move to the new one: nothing can be saved, no WhatsApp message is sent, the Monday commission run does nothing. Signing in and looking things up still work. FALSE or blank = works as normal'],
+    ['app_moved_to_url',             '',               'The new app\'s address (https://...). While frozen, every screen of this app links to it. Never shown on the public report pages. Blank = no link'],
   ];
 }
 
@@ -1574,7 +1591,7 @@ function resetDataTables() {
     '  • bonuses, commission_runs\n' +
     '  • audit_log\n\n' +
     'Staff, config, and commission_rules are LEFT ALONE.\n\n' +
-    'Cannot be undone. Continue?',
+    'Cannot be undone. Continue?' + frozenMenuWarning_(),
     ui.ButtonSet.YES_NO);
   if (resp !== ui.Button.YES) return;
 

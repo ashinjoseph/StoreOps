@@ -233,12 +233,14 @@ const BLANK_IS_FALSE = new Set(["staff.active", "commission_rules.active"]);
 
 /**
  * Config rows the contract does not import: secrets (by name, and every key the config
- * registry marks as a credential), and the shopping list's template (the shopping list is
- * deprecated).
+ * registry marks as a credential), the shopping list's template (the shopping list is
+ * deprecated), and the old app's freeze settings (card K1, ADR-0044): the owner sets
+ * app_read_only to TRUE before downloading the Sheet, and the new app must not inherit it.
  */
+const OLD_APP_FREEZE_KEYS: readonly string[] = ["app_read_only", "app_moved_to_url"];
 export function configKeyLeftOut(key: string): boolean {
   const k = key.trim().toLowerCase();
-  return /_token$|_secret$|_api_key$|password/.test(k) || configKeySpec(k)?.kind === "secret" || k === "whatsapp_template_shopping_list";
+  return /_token$|_secret$|_api_key$|password/.test(k) || configKeySpec(k)?.kind === "secret" || k === "whatsapp_template_shopping_list" || OLD_APP_FREEZE_KEYS.includes(k);
 }
 
 /** An id: a primary key, a *_id column, or an actor column (*_by). Trimmed of surrounding spaces, nothing else. */

@@ -323,6 +323,8 @@ payroll admin recalculates the week ([above](#recalculating-a-week-operations-ap
   does nothing and logs one line, so a staging Worker left pointing at the
   production database can never make a second run
   ([ADR-0045](../adr/0045-the-database-says-which-environment-it-is.md)).
+- **Dec 2026 (card K1):** while the old app is frozen (`app_read_only`) its Monday trigger does nothing: no run, no bonus, no audit row; *Run Commission Engine* in the Sheet menu asks first, saying the app is frozen ([read-only mode](read-only-mode.md), [ADR-0044](../adr/0044-the-old-app-is-frozen-by-one-setting.md)).
+
 - **Dec 6, 2026 (card S4, review B5):** in the Operations app Approve asks
   first (who, how much, that it becomes payable), and Cancel, Force re-run and
   Deactivate ask in the app's own sheet with a reason, kept in the audit rows.

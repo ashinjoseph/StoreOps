@@ -623,6 +623,21 @@ function configKeyIsSecret(key: string): boolean {
   return /token|secret|password|api_key|_key$|credential/.test(k) || (SECRET_KEYS as readonly string[]).includes(k) || k === "whatsapp_template_shopping_list";
 }
 
+/**
+ * The old app's own freeze settings (card K1, ADR-0044). The owner sets app_read_only to TRUE before
+ * downloading the Sheet, so the export carries both rows; they belong to the old app only and must not
+ * be loaded. Stated here on its own, not taken from the importer.
+ */
+const OLD_APP_ONLY_KEYS: readonly string[] = ["app_read_only", "app_moved_to_url"];
+function configKeyIsOldAppOnly(key: string): boolean {
+  return OLD_APP_ONLY_KEYS.includes(key.trim().toLowerCase());
+}
+
+/** A config row the import must leave out: a secret, or one of the old app's own settings. */
+function configKeyLeftOutOnPurpose(key: string): boolean {
+  return configKeyIsSecret(key) || configKeyIsOldAppOnly(key);
+}
+
 interface TableOutput {
   result: TableResult;
   pins?: PinRow[];
@@ -707,7 +722,7 @@ function compareTable(contract: Contract, table: Table, tab: SheetTabIn | undefi
   }
   const leftOutHere = new Map<number, string>();
   for (const p of ev.leftOutRows) if (p.table === name) leftOutHere.set(p.row, `placeholder ${p.id}`);
-  if (name === "config") for (const k of ev.configKeysLeftOut) leftOutHere.set(k.row, `secret key ${k.key}`);
+  if (name === "config") for (const k of ev.configKeysLeftOut) leftOutHere.set(k.row, configKeyIsOldAppOnly(k.key) ? `old-app setting ${k.key}` : `secret key ${k.key}`);
   const rekeyHere = new Map<number, string>();
   for (const k of ev.rekeyed) if (k.table === name) rekeyHere.set(k.row, k.newId);
 
@@ -810,7 +825,7 @@ function compareTable(contract: Contract, table: Table, tab: SheetTabIn | undefi
       const own = i >= 0 && i < nRows ? rowKey(i) : null;
       if (own === null) continue;
       if (k.key !== "(unusual name)" && own !== k.key) add({ kind: "report_integrity", row: k.row, keyColumn: pk.name, message: `the import report leaves out config row ${k.row} as secret key ${k.key}, but that row's key is not that name` });
-      else if (!configKeyIsSecret(own)) add({ kind: "report_integrity", row: k.row, keyColumn: pk.name, message: `the import report leaves out config row ${k.row} as a secret, but its key does not look like one` });
+      else if (!configKeyLeftOutOnPurpose(own)) add({ kind: "report_integrity", row: k.row, keyColumn: pk.name, message: `the import report leaves out config row ${k.row} as a secret, but its key does not look like one` });
     }
   }
 
@@ -1108,6 +1123,9 @@ export function compareExportToDatabase(input: CompareInput): ReconcileResult {
   const secretKeys = configRows.map((r) => String(r["key"])).filter(configKeyIsSecret);
   checks.push({ name: "no secret config key was loaded", ok: secretKeys.length === 0, detail: secretKeys.length === 0 ? "none of the config keys looks like a secret" : `${secretKeys.length} secret-looking key(s) are in ops.config` });
   for (const k of secretKeys) other.push({ table: "config", kind: "secret_config", column: "key", message: `ops.config holds the secret-looking key ${k.slice(0, 60)}` });
+  const oldAppKeys = configRows.map((r) => String(r["key"])).filter(configKeyIsOldAppOnly);
+  checks.push({ name: "the old app's freeze settings were not loaded", ok: oldAppKeys.length === 0, detail: oldAppKeys.length === 0 ? "neither app_read_only nor app_moved_to_url is in ops.config" : `${oldAppKeys.length} of the old app's own settings are in ops.config` });
+  for (const k of oldAppKeys) other.push({ table: "config", kind: "secret_config", column: "key", message: `ops.config holds ${k}, a setting of the old app only` });
 
   // PIN hashes.
   const hashedInDb = pins.filter((p) => p.pinHash !== null).length;

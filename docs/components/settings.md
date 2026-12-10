@@ -198,6 +198,8 @@ letting "default: No" stand for something the app does not do.
 
 ## History
 
+- **Dec 2026 (card K1):** the old app's two freeze settings (`app_read_only`, `app_moved_to_url`) are never listed, not even under *Other*, and a save of either is refused: this app never reads them (`OLD_APP_ONLY` in `modules/settings.ts`; [read-only mode](read-only-mode.md)).
+
 - **Dec 7, 2026 (card R11):** `receipt_archive_after_days` is **off unless a
   number is stored**: the default is 3650 (the off value), so a blank, a bad
   stored value and 3650 archive nothing, and a stored 1 to 3649 behaves as

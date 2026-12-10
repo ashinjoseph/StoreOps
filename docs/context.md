@@ -80,6 +80,7 @@ record of who did what:
 | **Top-up** | Cash moved from the drawer into the pot at close |
 | **Card split** | Whether a till reports credit and debit separately (vape) or one card total (cstore on ePOS) |
 | **Reconcile** | Comparing what the cashier entered against an independent measure: the cash count, and Clover for cards |
+| **Frozen / read-only** | The old Apps Script app after the move to the Operations app: `app_read_only` is TRUE in its `config` tab, so it saves nothing and sends nothing, but people can still sign in and look things up ([read-only mode](components/read-only-mode.md)) |
 | **Not verified** | No independent measure exists. Not the same as "matched", and never shown as $0. |
 | **Handover** | Cash a cashier gives the cash manager, settling their oldest shifts first |
 | **Cash in hand** | Takings a cashier removed at close and hasn't handed over yet |

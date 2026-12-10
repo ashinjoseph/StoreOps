@@ -90,6 +90,7 @@
   .note { background: #fff7ed; color: #92400e; border-radius: 8px; padding: 10px 12px; font-size: 12.5px; margin: 12px 14px; }
   .empty { padding: 18px 14px; color: var(--ink-3); font-size: 13px; text-align: center; }
   footer { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 26px; font-size: 11.5px; color: var(--ink-3); }
+  .frozen { background: #fef3c7; color: #78350f; border-radius: 8px; padding: 10px 12px; font-size: 13px; font-weight: 600; margin: 12px 0; }
 </style>
 </head>
 <body>
@@ -108,6 +109,15 @@ function esc(s) {
   return String(s == null ? '' : s)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+// While the old app is frozen after the move (ADR-0044) the payload carries
+// `frozen`: these figures stopped then. Only the day of the last shift, never
+// the new app's address (its report needs a secret link).
+function frozenLine(d) {
+  if (!d || !d.frozen) return '';
+  return '<div class="frozen">These figures stopped' +
+    (d.frozen.lastDay ? ' on ' + esc(d.frozen.lastDay) : '') +
+    ', when StoreOps moved to a new app. The current report is linked in the newest message.</div>';
 }
 function money(n) {
   var v = Number(n) || 0;
@@ -216,7 +226,7 @@ function render() {
   var d = DATA || {};
   if (d.unavailable) {
     document.getElementById('app').innerHTML =
-      '<header><h1>Sales</h1></header><div class="card"><div class="note">' +
+      '<header><h1>Sales</h1></header>' + frozenLine(d) + '<div class="card"><div class="note">' +
       esc(d.unavailable) + '</div></div>';
     return;
   }
@@ -229,7 +239,7 @@ function render() {
   var html =
     '<header><h1>Sales · last ' + (d.days || 0) + ' days</h1>' +
       '<div class="sub">' + esc(d.fromStr || '') + ' → ' + esc(d.toStr || '') +
-        ' · generated ' + esc(d.generatedAt || '') + '</div></header>';
+        ' · generated ' + esc(d.generatedAt || '') + '</div></header>' + frozenLine(d);
 
   // Headline
   html += '<section><div class="card">' +

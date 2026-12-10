@@ -1,5 +1,6 @@
 // ============================================================
-//  Util.gs — date/ID/money/parsing helpers (no sheet access)
+//  Util.gs — date/ID/money/parsing helpers (no sheet access, except the
+//  one read-only switch at the end, which every module may need)
 // ============================================================
 
 const Util = (() => {
@@ -165,7 +166,39 @@ const Util = (() => {
     return h + ':' + m;
   }
 
+  // ── Read-only: the old app frozen after the move (ADR-0044) ──
+  // The config tab's app_read_only, read from the Sheet on every call (no
+  // cache: the owner's change is obeyed by the very next call). Only a true
+  // value freezes: TRUE in any case, or a ticked checkbox; blank or anything
+  // else is not frozen. Returns null when not frozen, else { movedTo }: the
+  // config tab's app_moved_to_url when it is a web address, '' otherwise.
+  // A config tab that cannot be read is not frozen (as every config read here).
+  function readOnly_() {
+    try {
+      const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('config');
+      if (!sh || sh.getLastRow() < 3) return null;
+      let on = false, movedTo = '';
+      sh.getRange(3, 1, sh.getLastRow() - 2, 2).getValues().forEach(r => {
+        const key = String(r[0] == null ? '' : r[0]).trim();
+        if (key === 'app_read_only') on = r[1] === true || String(r[1]).trim().toLowerCase() === 'true';
+        else if (key === 'app_moved_to_url') movedTo = String(r[1] == null ? '' : r[1]).trim();
+      });
+      if (!on) return null;
+      return { movedTo: /^https?:\/\/[^\s"'<>]+$/i.test(movedTo) ? movedTo : '' };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /** The one sentence a refused write answers while frozen: plain words, no code in front. */
+  function readOnlyRefusal_(ro) {
+    return 'StoreOps has moved to ' + (ro && ro.movedTo ? ro.movedTo : 'its new app.') +
+      ' This copy is read-only now, so nothing was saved.';
+  }
+
   return {
+    readOnly: readOnly_,
+    readOnlyRefusal: readOnlyRefusal_,
     todayMidnight: todayMidnight_,
     endOfDay: endOfDay_,
     formatDate: formatDate_,

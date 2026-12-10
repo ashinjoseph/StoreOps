@@ -42,6 +42,7 @@ shared globals, which hid at least one ordering-dependent pass.
 | `public-inline` | a cashier's note can't close the public page's inline script |
 | `public-render` | the whole PublicSales page rendering rather than going blank |
 | `public-report` | what a no-login payload may carry, and sections that fail politely |
+| `read-only` | card K1 (ADR-0044): the old app frozen by `app_read_only`: every `rpc*` in exactly one list (read or write) in `WebApp.gs`; each write's first statement is the guard, and frozen it throws the one sentence without touching any module or the session; only a true value freezes; no answer gains a field while not frozen; no WhatsApp send and the check names the freeze without asking Meta; the Monday trigger does nothing; the public pages' stopped line (escaped, one scriptlet, no new address); the page's line in Apps Script only, never in the Operations app |
 | `reconcile` | not-configured vs outage, no fictional variance, shape follows the template |
 | `routing` | what each `?v=` serves, the clamped window, and a degraded report |
 | `rpc-guards` | privilege read from the session, never from the payload |

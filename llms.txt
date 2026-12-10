@@ -35,6 +35,7 @@ Server code is `src/*.gs` (one module object per file, one global scope); the UI
 - [Payroll](docs/components/payroll.md): Pay people for the days they worked, oldest first, and let each person check the arithmetic for themselves
 - [Product master](docs/components/product-master.md): One catalogue of everything the store sells, with cost, price and margin worked out from the inputs each kind of product actually has
 - [Public reports](docs/components/public-reports.md): Two read-only pages for owners and partners who need the numbers but shouldn't need a PIN
+- [Read-only mode (the old app, frozen after the move)](docs/components/read-only-mode.md): On the morning of the switch the owner changes one cell of the Sheet, and the old Apps Script app stops changing anything
 - [Receipts and businesses](docs/components/receipts.md): Take a photo of a purchase receipt, or pick its PDF, and the app keeps it exactly as it was received, for the books and for a tax audit
 - [Reconcile](docs/components/reconcile.md): After every close, compare what the cashier entered against something that measured it independently, and say plainly what was checked and what wasn't
 - [Sales dashboard](docs/components/sales-dashboard.md): How trade is going, in the four questions a corner store acts on
@@ -91,6 +92,7 @@ Server code is `src/*.gs` (one module object per file, one global scope); the UI
 - [0041. Reconcile reports each cashier, by the close's own thresholds](docs/adr/0041-reconcile-reports-each-cashier-and-uses-the-closes-thresholds.md)
 - [0042. An assistant's key sees what its person sees](docs/adr/0042-an-assistants-key-sees-what-its-person-sees.md)
 - [0043. Exports are plain CSV, made by the server and fetched once with a ticket](docs/adr/0043-exports-are-plain-csv-through-single-use-tickets.md)
+- [0044. The old app is frozen by one setting, refused call by call, and proved by a whole-app snapshot](docs/adr/0044-the-old-app-is-frozen-by-one-setting.md)
 - [0045. The database says which environment it is, and the Worker checks it before acting](docs/adr/0045-the-database-says-which-environment-it-is.md)
 
 ## Guides

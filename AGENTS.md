@@ -138,7 +138,7 @@ reasoning.
 
 | Task | Do |
 |---|---|
-| Add an RPC | Function in `WebApp.gs` following the pattern above; call it from `Index.html` via `call`/`cachedCall`; add a guard assertion in `tests/suites/rpc-guards.js` if it is role-restricted; `npm run docs:codemap`. |
+| Add an RPC | Function in `WebApp.gs` following the pattern above; list it in `RPC_ACCESS_` as a read or a write, and start a write with `_refuseWhileReadOnly()` (the `read-only` suite fails otherwise: [read-only mode](docs/components/read-only-mode.md)); call it from `Index.html` via `call`/`cachedCall`; add a guard assertion in `tests/suites/rpc-guards.js` if it is role-restricted; `npm run docs:codemap`. |
 | Add a column | Append to the `COL` map of the owning module; add a `menu_migrate…` in `Setup.gs` (idempotent: check the header first) and a menu item in `onOpen`; make readers tolerate the column being absent; `npm run docs:schema`. |
 | Add a config key | Add `[key, default, description]` to the defaults list in `Setup.gs` (`menu_syncConfigKeys` adds it to existing sheets); read via `configValue_`; `npm run docs:schema`. |
 | Add a screen / tab | Render in `Index.html`; add to `MORE_ITEMS` with roles if it lives in the drawer; add an entry to `scripts/docs/screens.js`; screenshot; reference it from the component page. |

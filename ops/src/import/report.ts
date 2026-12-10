@@ -100,7 +100,7 @@ export function summaryLines(run: RunResult, reportDir: string): string[] {
   }
   const r = run.rules;
   lines.push(`PINs: ${r.pins.hashed} hashed, ${r.pins.blank.length} blank (cannot sign in until a PIN is set)${r.pins.notFourToEightDigits > 0 ? `, ${r.pins.notFourToEightDigits} not 4 to 8 digits` : ""}`);
-  lines.push(`config keys left out as secrets: ${r.configKeysLeftOut.length}`);
+  lines.push(`config keys left out (secrets, and the old app's own freeze settings): ${r.configKeysLeftOut.length}`);
   lines.push(`placeholders left out: ${r.leftOut.length}`);
   lines.push(`ids re-keyed: ${r.rekeyed.length}`);
   const retyped = Object.entries(r.retypedBySheets);

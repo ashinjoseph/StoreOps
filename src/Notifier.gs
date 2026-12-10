@@ -168,6 +168,8 @@ const Notifier = (() => {
   // one recipient; we POST to each. Never throws — returns
   // { sent, sentCount, total, results } (or a { sent:false, reason } guard).
   function dispatch_(buildPayload) {
+    // Frozen after the move (app_read_only, ADR-0044): no message leaves, from any path.
+    if (Util.readOnly()) return { sent: false, reason: 'read_only' };
     if (!isEnabled_()) return { sent: false, reason: 'disabled' };
     const url = configValue_('whatsapp_api_url', '');
     const token = configValue_('whatsapp_api_token', '');
@@ -268,6 +270,14 @@ const Notifier = (() => {
     const add = (name, label, ok, detail, fix) =>
       checks.push({ name: name, label: label, ok: !!ok, detail: detail || '', fix: ok ? '' : (fix || '') });
 
+    // Frozen first: while it is, nothing below matters and Meta is not asked.
+    const frozen = Util.readOnly();
+    if (frozen) {
+      add('read_only', 'This copy is frozen (read-only since the move)', false,
+          'app_read_only is TRUE: StoreOps has moved, and this copy sends no message',
+          'Nothing to fix here. Only if you are going back to this copy: set app_read_only to FALSE in the config tab.');
+    }
+
     const enabled = isEnabled_();
     add('enabled', 'Notifications switched on', enabled,
         enabled ? 'notifier_enabled is TRUE' : 'notifier_enabled is not TRUE — nothing is sent',
@@ -296,7 +306,7 @@ const Notifier = (() => {
         (unset.length ? ' · not set: ' + unset.join(', ') + ' (those send plain text, which Meta only delivers inside a 24h chat window)' : ''),
         'Set whatsapp_template_<op> to the approved template name for each message.');
 
-    if (m && token) {
+    if (m && token && !frozen) {
       try {
         const resp = UrlFetchApp.fetch(m[1] + m[2] + '?fields=verified_name,display_phone_number,quality_rating', {
           method: 'get', headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true,

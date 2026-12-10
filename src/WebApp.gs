@@ -12,6 +12,64 @@
 //  All write RPCs go through audit log via their respective modules.
 // ============================================================
 
+// ── Read-only: the old app frozen after the move (ADR-0044) ─────
+//  While the config tab's app_read_only is TRUE, no call changes any tab
+//  and no message leaves (docs/components/read-only-mode.md). Every rpc* is
+//  in exactly ONE of these two lists; tests/suites/read-only.js fails when
+//  one is in neither, or in both. A read works as always and must not write
+//  while frozen (ops/test/old-app-frozen.test.ts calls every rpc* frozen and
+//  compares every tab cell for cell). A write's FIRST statement is
+//  _refuseWhileReadOnly(), before its session, its role check and its try,
+//  so it refuses before anything is read or written. Signing in and out are
+//  reads: they still work, and while frozen they write only the sign-in
+//  itself (script properties), never an audit row.
+const RPC_ACCESS_ = {
+  read: [
+    'rpcGetActiveStaffForLogin', 'rpcLogin', 'rpcLogout', 'rpcGetMe', 'rpcGetBootstrap',
+    'rpcGetStaffDirectory', 'rpcGetMyOwedSummary', 'rpcGetMyShiftState', 'rpcCheckWhatsApp',
+    'rpcGetWeekSchedule', 'rpcGetPayrollOverview', 'rpcGetOwedSummary', 'rpcGetProposedBonuses',
+    'rpcGetSalesDashboard', 'rpcGetReconciliation', 'rpcGetCashPosition', 'rpcGetCashOutstandingFor',
+    'rpcGetCashHandoverHistory', 'rpcGetPaymentHistory', 'rpcGetCommissionRuns', 'rpcGetCommissionRules',
+    'rpcGetAllStaff', 'rpcGetSuppliers', 'rpcGetOrderCatalog', 'rpcGetShoppingList', 'rpcGetProductMaster',
+    'rpcGetProductsForPicker', 'rpcSearchProducts', 'rpcGetProduct', 'rpcGetProductCategories',
+    'rpcGetProductTypeSchema',
+  ],
+  write: [
+    'rpcOpenShift', 'rpcNotifyShiftOpen', 'rpcCloseShift', 'rpcScheduleShift', 'rpcCancelScheduledShift',
+    'rpcAdjustAttendanceHours', 'rpcEditAttendanceTimes', 'rpcPayShifts', 'rpcPayBonus', 'rpcUndoPayment',
+    'rpcApproveBonus', 'rpcCancelBonus', 'rpcCreateBonus', 'rpcReconcileDay', 'rpcRecordCashHandover',
+    'rpcVoidCashHandover', 'rpcRunCommissionEngine', 'rpcCreateCommissionRule', 'rpcUpdateCommissionRule',
+    'rpcAddCatalogItem', 'rpcSetShoppingItemBought', 'rpcClearShoppingList', 'rpcAddToShoppingList',
+    'rpcRemoveShoppingListEntry', 'rpcEditShoppingListEntry', 'rpcGenerateShoppingList', 'rpcCreateProduct',
+    'rpcUpdateProduct', 'rpcDeactivateProduct', 'rpcReactivateProduct', 'rpcImportProductMasterFromStaging',
+  ],
+};
+
+/** Throws the one plain sentence while frozen (a write's first statement). */
+function _refuseWhileReadOnly() {
+  const ro = Util.readOnly();
+  if (ro) throw new Error(Util.readOnlyRefusal(ro));
+}
+
+/**
+ * While frozen, the day of the last shift on record, for the public pages'
+ * "stopped" line. Never the new app's address: that is not for a no-login page.
+ */
+function _frozenNotice() {
+  let lastDay = '';
+  try {
+    (TillSessions.getAll() || []).forEach(s => {
+      if (s && s.date instanceof Date && !isNaN(s.date.getTime())) {
+        const day = Util.formatDate(s.date);
+        if (day > lastDay) lastDay = day;
+      }
+    });
+  } catch (e) {
+    console.error('frozen notice: ' + e.message);
+  }
+  return { lastDay: lastDay };
+}
+
 // ── Web app entry point ────────────────────────────────────
 function doGet(e) {
   // ?v=recon → the public read-only report, no session required. Anything
@@ -68,6 +126,8 @@ function publicReconPage_(e) {
       reconcile: { unavailable: 'Report temporarily unavailable.' },
     };
   }
+  // While frozen only (ADR-0044): the page says its figures stopped.
+  if (Util.readOnly()) payload.frozen = _frozenNotice();
   const t = HtmlService.createTemplateFromFile('Public');
   t.payload = inlineJson_(payload);
   return t.evaluate()
@@ -95,6 +155,7 @@ function publicSalesPage_(e) {
     console.error('public sales report failed: ' + err.message);
     payload = { days: days, unavailable: 'Report temporarily unavailable.' };
   }
+  if (Util.readOnly()) payload.frozen = _frozenNotice();
   const t = HtmlService.createTemplateFromFile('PublicSales');
   t.payload = inlineJson_(payload);
   return t.evaluate()
@@ -111,10 +172,14 @@ function publicSalesPage_(e) {
  */
 function rpcGetActiveStaffForLogin() {
   try {
-    return {
+    const out = {
       success: true,
       staff: Staff.getActive().map(s => ({ staffId: s.staffId, name: s.name })),
     };
+    // While frozen only (ADR-0044): the sign-in screen shows the read-only line.
+    const ro = Util.readOnly();
+    if (ro) out.readOnly = ro;
+    return out;
   } catch (e) {
     return { success: false, error: e.message };
   }
@@ -170,7 +235,7 @@ function rpcGetBootstrap(token) {
   try { shift = _rpcGetMyShiftState(token); } catch (e) {
     console.error('rpcGetBootstrap shift failed: ' + e.message);
   }
-  return {
+  const out = {
     me: {
       staffId: session.staffId,
       name: session.name,
@@ -179,6 +244,10 @@ function rpcGetBootstrap(token) {
     },
     shift: shift,
   };
+  // While frozen only (ADR-0044): every screen shows the read-only line.
+  const ro = Util.readOnly();
+  if (ro) out.readOnly = ro;
+  return out;
 }
 
 /**
@@ -377,6 +446,7 @@ function _rpcGetMyShiftState(token) {
 }
 
 function rpcOpenShift(token, input) {
+  _refuseWhileReadOnly();
   try {
     const session = _session(token);
     // Cashier opens their OWN shift. Admin can technically open on
@@ -414,6 +484,7 @@ function rpcOpenShift(token, input) {
  * list several recipients).
  */
 function rpcNotifyShiftOpen(token, company) {
+  _refuseWhileReadOnly();
   const session = _session(token);
   const label = company === 'vape' ? 'Vape' : (company === 'cstore' ? 'Cstore' : String(company || ''));
   const when = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'EEE d MMM, HH:mm');
@@ -451,6 +522,7 @@ function rpcCheckWhatsApp(token) {
 }
 
 function rpcCloseShift(token, input) {
+  _refuseWhileReadOnly();
   try {
     const session = _session(token);
     // Cashier closes own shift; manager/admin can close any
@@ -556,6 +628,7 @@ function rpcGetWeekSchedule(token, weekStartStr) {
 }
 
 function rpcScheduleShift(token, input) {
+  _refuseWhileReadOnly();
   const session = _session(token);
   Auth.require(session, ['admin', 'manager']);
   return Attendance.schedule({
@@ -568,6 +641,7 @@ function rpcScheduleShift(token, input) {
 }
 
 function rpcCancelScheduledShift(token, attendanceId, reason) {
+  _refuseWhileReadOnly();
   const session = _session(token);
   Auth.require(session, ['admin', 'manager']);
   return Attendance.cancel(attendanceId, session.staffId, reason || '');
@@ -578,12 +652,14 @@ function rpcCancelScheduledShift(token, attendanceId, reason) {
  * when they differ. admin / manager. basis = 'scheduled' | 'actual'.
  */
 function rpcAdjustAttendanceHours(token, attendanceId, basis) {
+  _refuseWhileReadOnly();
   const session = _session(token);
   Auth.require(session, ['admin', 'manager']);
   return Attendance.adjustHours(attendanceId, basis, session.staffId);
 }
 
 function rpcEditAttendanceTimes(token, input) {
+  _refuseWhileReadOnly();
   const session = _session(token);
   Auth.require(session, ['admin']);   // admin only for actual-time edits
   return Attendance.editActualTimes(
@@ -654,6 +730,7 @@ function rpcGetOwedSummary(token, staffId) {
 }
 
 function rpcPayShifts(token, input) {
+  _refuseWhileReadOnly();
   try {
     const session = _session(token);
     Auth.require(session, ['admin', 'payroll_admin']);
@@ -691,6 +768,7 @@ function rpcPayShifts(token, input) {
 }
 
 function rpcPayBonus(token, input) {
+  _refuseWhileReadOnly();
   try {
     const session = _session(token);
     Auth.require(session, ['admin', 'payroll_admin']);
@@ -717,6 +795,7 @@ function rpcPayBonus(token, input) {
 }
 
 function rpcUndoPayment(token, paymentId) {
+  _refuseWhileReadOnly();
   const session = _session(token);
   Auth.require(session, ['admin', 'payroll_admin']);
   return Payments.undo(paymentId, session.staffId);
@@ -751,18 +830,21 @@ function rpcGetProposedBonuses(token) {
 }
 
 function rpcApproveBonus(token, bonusId) {
+  _refuseWhileReadOnly();
   const session = _session(token);
   Auth.require(session, ['admin', 'payroll_admin']);
   return Bonuses.approve(bonusId, session.staffId);
 }
 
 function rpcCancelBonus(token, bonusId, reason) {
+  _refuseWhileReadOnly();
   const session = _session(token);
   Auth.require(session, ['admin', 'payroll_admin']);
   return Bonuses.cancel(bonusId, session.staffId, reason || '');
 }
 
 function rpcCreateBonus(token, input) {
+  _refuseWhileReadOnly();
   const session = _session(token);
   Auth.require(session, ['admin']);
   return Bonuses.create({
@@ -819,6 +901,7 @@ function num_(v) {
  * force=true (manual button) runs even if tills are still open.
  */
 function rpcReconcileDay(token, force) {
+  _refuseWhileReadOnly();
   const session = _session(token);
   const r = Reconcile.reconcileDay(session.staffId, force === true ? 'manual' : 'auto');
   // JSON round-trip: the raw result carries Date objects (merchants[].window
@@ -856,6 +939,7 @@ function rpcGetCashPosition(token) {
 }
 
 function rpcRecordCashHandover(token, input) {
+  _refuseWhileReadOnly();
   const session = _session(token);
   input = input || {};
   // record_ re-checks this against the resolved recipient; the point of
@@ -876,6 +960,7 @@ function rpcRecordCashHandover(token, input) {
 }
 
 function rpcVoidCashHandover(token, handoverId) {
+  _refuseWhileReadOnly();
   const session = _session(token);
   if (!_isCashPrivileged(session)) {
     throw new Error('FORBIDDEN: only the cash manager or an admin can void a handover');
@@ -982,6 +1067,7 @@ function rpcGetCommissionRuns(token, limit) {
 }
 
 function rpcRunCommissionEngine(token, force) {
+  _refuseWhileReadOnly();
   const session = _session(token);
   Auth.require(session, ['admin', 'payroll_admin']);
   const range = Util.getPreviousWeekRange(new Date());
@@ -1049,6 +1135,7 @@ function debugCommissionRules() {
 }
 
 function rpcCreateCommissionRule(token, input) {
+  _refuseWhileReadOnly();
   const session = _session(token);
   Auth.require(session, ['admin', 'payroll_admin']);
   return CommissionRules.create({
@@ -1069,6 +1156,7 @@ function rpcCreateCommissionRule(token, input) {
 }
 
 function rpcUpdateCommissionRule(token, input) {
+  _refuseWhileReadOnly();
   const session = _session(token);
   Auth.require(session, ['admin', 'payroll_admin']);
   return CommissionRules.update({
@@ -1138,6 +1226,7 @@ function rpcGetOrderCatalog(token) {
  * catalog as they discover items to order).
  */
 function rpcAddCatalogItem(token, input) {
+  _refuseWhileReadOnly();
   const session = _session(token);
   const item = OrderCatalog.create({
     name: input.name,
@@ -1183,6 +1272,7 @@ function rpcGetShoppingList(token) {
  * Check / uncheck an item (mark bought or back to to-buy). Any user.
  */
 function rpcSetShoppingItemBought(token, entryId, bought) {
+  _refuseWhileReadOnly();
   const session = _session(token);
   const entry = ShoppingList.setBought(entryId, bought === true, session.staffId);
   return { entryId: entry.entryId, bought: entry.status === 'bought' };
@@ -1192,6 +1282,7 @@ function rpcSetShoppingItemBought(token, entryId, bought) {
  * Clear the whole list (start fresh). Manager / payroll_admin / admin.
  */
 function rpcClearShoppingList(token) {
+  _refuseWhileReadOnly();
   const session = _session(token);
   Auth.require(session, ['manager', 'admin', 'payroll_admin']);
   return ShoppingList.clearAll(session.staffId);
@@ -1203,6 +1294,7 @@ function rpcClearShoppingList(token) {
  * server-side from the product.
  */
 function rpcAddToShoppingList(token, input) {
+  _refuseWhileReadOnly();
   const session = _session(token);
   if (!input || !input.productId) throw new Error('productId required');
   const entry = ShoppingList.add({
@@ -1222,6 +1314,7 @@ function rpcAddToShoppingList(token, input) {
  * payroll_admin/admin.
  */
 function rpcRemoveShoppingListEntry(token, entryId) {
+  _refuseWhileReadOnly();
   const session = _session(token);
   const entry = ShoppingList.getById(entryId);
   if (!entry) throw new Error('Entry not found: ' + entryId);
@@ -1237,6 +1330,7 @@ function rpcRemoveShoppingListEntry(token, entryId) {
  * a manager/payroll_admin/admin (mirrors remove).
  */
 function rpcEditShoppingListEntry(token, entryId, patch) {
+  _refuseWhileReadOnly();
   const session = _session(token);
   const entry = ShoppingList.getById(entryId);
   if (!entry) throw new Error('Entry not found: ' + entryId);
@@ -1259,6 +1353,7 @@ function rpcEditShoppingListEntry(token, entryId, patch) {
  * Manager / payroll_admin / admin only.
  */
 function rpcGenerateShoppingList(token) {
+  _refuseWhileReadOnly();
   const session = _session(token);
   Auth.require(session, ['manager', 'admin', 'payroll_admin']);
   return ShoppingList.generate(session.staffId);
@@ -1400,6 +1495,7 @@ function rpcGetProductTypeSchema(token, category) {
  * product is still manager+.
  */
 function rpcCreateProduct(token, input) {
+  _refuseWhileReadOnly();
   try {
     const session = _session(token);
     if (!input || !input.productName) throw new Error('productName required');
@@ -1437,6 +1533,7 @@ function rpcCreateProduct(token, input) {
  * it. Deactivation stays manager+: correcting a record is not removing one.
  */
 function rpcUpdateProduct(token, productId, patch) {
+  _refuseWhileReadOnly();
   try {
     const session = _session(token);
     if (!productId) throw new Error('productId required');
@@ -1449,6 +1546,7 @@ function rpcUpdateProduct(token, productId, patch) {
 }
 
 function rpcDeactivateProduct(token, productId) {
+  _refuseWhileReadOnly();
   try {
     const session = _session(token);
     Auth.require(session, ['admin', 'manager']);
@@ -1461,6 +1559,7 @@ function rpcDeactivateProduct(token, productId) {
 }
 
 function rpcReactivateProduct(token, productId) {
+  _refuseWhileReadOnly();
   try {
     const session = _session(token);
     Auth.require(session, ['admin', 'manager']);
@@ -1475,6 +1574,7 @@ function rpcReactivateProduct(token, productId) {
 // Bulk import — admin only. Reads from the _pm_<type>_staging tab.
 //   opts: { type: 'beer'|'cigarettes'|'vape'|'other' }
 function rpcImportProductMasterFromStaging(token, opts) {
+  _refuseWhileReadOnly();
   try {
     const session = _session(token);
     Auth.require(session, ['admin']);

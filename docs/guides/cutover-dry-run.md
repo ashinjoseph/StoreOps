@@ -89,6 +89,14 @@ Read the last lines it prints:
 - **`PINs: N hashed, M blank`**: the blank ones cannot sign in until a PIN is
   set.
 - **`open till sessions`**: how many tills were open at download time.
+- **`config keys left out`**: settings rows left out on purpose, never
+  loaded: the three secret tokens, the shopping list's template, and the old
+  app's own two freeze settings, `app_read_only` and `app_moved_to_url`, once
+  the Sheet has them (*🔑 Sync config keys* adds them). That is 4 on the first
+  real run (Nov 27) and **6** from now on. On the day of the switch the owner
+  sets `app_read_only` to `TRUE` before downloading
+  ([read-only mode](../components/read-only-mode.md)); the import leaves it out,
+  so the new app is never frozen by it.
 
 For each reject, decide one of three things: fix the cell in the Sheet and
 start again from step 2; accept losing that row; or ask for the import rule
@@ -130,7 +138,11 @@ The last line is the answer:
 
 Read the "not loaded" list in the report even when the result is clean: it
 shows the rows that were rejected or left out on purpose, with the money they
-carry. That list is the part a person has to judge.
+carry. That list is the part a person has to judge. Under `config` it lists
+the settings rows left out on purpose (6 once the Sheet has the old app's two
+freeze settings: `secret key …` for the three tokens and the shopping list's
+template, `old-app setting …` for `app_read_only` and `app_moved_to_url`); the
+check states that rule on its own and fails if either was loaded.
 
 ## 6. Look at it in the app (optional)
 
