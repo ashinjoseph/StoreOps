@@ -17,6 +17,8 @@ const PROD_PATH = new URL("../../.github/workflows/ops-production-deploy.yml", i
 const STAGING_PATH = new URL("../../.github/workflows/ops-staging-deploy.yml", import.meta.url);
 const STAGING_HYPERDRIVE_ID = "9060c89d95c34fbd99782321b434107c";
 const REAL_ID = "0123456789abcdef0123456789abcdef";
+/** The production Hyperdrive config, "operations-production" (the owner, Dec 10): committed at the top level of ops/wrangler.toml. */
+const PRODUCTION_HYPERDRIVE_ID = "05e5d9ec5a614a7194b5d7fd1ccb4793";
 
 interface Step {
   name?: string;
@@ -168,7 +170,12 @@ const goodEnv = (): Record<string, string> => ({
   OPS_PROD_DB_OWNER_URL: "postgresql://ops_owner.abcdefghijklmnopqrst:pw-MARKER-ccc@aws-0-us-west-2.pooler.example.test:5432/postgres",
   OPS_PROD_DB_CA_CERT: "-----BEGIN CERTIFICATE-----\nMIIBfake\n-----END CERTIFICATE-----\n",
 });
-const tomlWith = (id: string): string => text(new URL("wrangler.toml", OPS)).replace(`id = "${PLACEHOLDER_HYPERDRIVE_ID}"`, `id = "${id}"`);
+const tomlWith = (id: string): string => {
+  const toml = text(new URL("wrangler.toml", OPS));
+  const out = toml.replace(`id = "${PRODUCTION_HYPERDRIVE_ID}"`, `id = "${id}"`);
+  if (id !== PRODUCTION_HYPERDRIVE_ID && out === toml) throw new Error("the committed production Hyperdrive id is not in ops/wrangler.toml");
+  return out;
+};
 const MAIN = { GITHUB_REF: "refs/heads/main" };
 
 describe("the preflight", () => {
@@ -177,12 +184,15 @@ describe("the preflight", () => {
     const top = unstable_readConfig({ config: new URL("wrangler.toml", OPS).pathname });
     const stg = unstable_readConfig({ config: new URL("wrangler.toml", OPS).pathname, env: "staging" });
     expect(hyperdriveIds(toml)).toEqual({ top: top.hyperdrive[0]?.id, staging: stg.hyperdrive[0]?.id });
-    expect(hyperdriveIds(toml)).toEqual({ top: PLACEHOLDER_HYPERDRIVE_ID, staging: STAGING_HYPERDRIVE_ID });
+    expect(hyperdriveIds(toml)).toEqual({ top: PRODUCTION_HYPERDRIVE_ID, staging: STAGING_HYPERDRIVE_ID });
   });
 
   it("refuses while the production Hyperdrive id is the placeholder, in words, and refuses the staging id and a malformed one", () => {
-    const placeholder = preflight({ ...MAIN, ...goodEnv() }, text(new URL("wrangler.toml", OPS)));
+    const placeholder = preflight({ ...MAIN, ...goodEnv() }, tomlWith(PLACEHOLDER_HYPERDRIVE_ID));
     expect(placeholder.ok).toBe(false);
+    // The file as committed (Dec 10): the production config's own id, which the preflight accepts.
+    expect(hyperdriveProblem(text(new URL("wrangler.toml", OPS)))).toBeNull();
+    expect(PRODUCTION_HYPERDRIVE_ID).not.toBe(STAGING_HYPERDRIVE_ID);
     expect(placeholder.lines.join("\n")).toContain(`the production Hyperdrive id in ops/wrangler.toml is still the placeholder ${PLACEHOLDER_HYPERDRIVE_ID}`);
     expect(hyperdriveProblem(tomlWith(STAGING_HYPERDRIVE_ID))).toContain("is the staging one");
     expect(hyperdriveProblem(tomlWith("not-an-id"))).toContain("is not a Hyperdrive id");

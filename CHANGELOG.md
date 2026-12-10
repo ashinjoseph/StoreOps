@@ -2918,3 +2918,10 @@ cost table (Cloudflare's bucket-locks page, read Dec 10: a lock outranks the 90-
 its lock ends). `ops/test/signin-limits.test.ts`: the band of sign-in times is taken from the lower quartile of
 twelve rounds (it was the median of eight, which a shared CI runner pushed to 1.52 against the limit of 1.5 once);
 the limit and the exact count of PIN checks are unchanged. The ledger records the owner's answers of Dec 10.
+
+**The production database link has its id (Dec 10).** The owner made the production Hyperdrive config,
+`operations-production`; its id replaces the placeholder at the top level of `ops/wrangler.toml` (runbook step 1.2).
+Read back from Cloudflare: the same database as staging's link, user `ops_app`, caching off. Nothing deploys it
+until the switch: the production workflow is paused by `OPS_PROD_DEPLOY`. `ops/test/production-config.test.ts` and
+`staging-config.test.ts` now pin both ids, that they differ and that each is written once; the preflight still
+refuses the placeholder and staging's id. The changed tests were seen failing against the placeholder first.

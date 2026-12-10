@@ -17,7 +17,8 @@ const OPS = new URL("../", import.meta.url);
 const WORKFLOW_PATH = new URL("../../.github/workflows/ops-staging-deploy.yml", import.meta.url);
 const WORKING_BRANCH = "claude/branch-divergence-merge-analysis-p4lsfm";
 const STAGING_HYPERDRIVE_ID = "9060c89d95c34fbd99782321b434107c";
-const PLACEHOLDER = "REPLACE_IN_P2-10";
+/** The production Hyperdrive config, "operations-production", committed by the owner's word on Dec 10 (card K2, step 1). */
+const PRODUCTION_HYPERDRIVE_ID = "05e5d9ec5a614a7194b5d7fd1ccb4793";
 const SECRET_NAMES = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "OPS_DB_OWNER_URL", "OPS_STAGING_PIN_PEPPER", "OPS_STAGING_SEED_PIN"] as const;
 
 type Config = ReturnType<typeof unstable_readConfig>;
@@ -101,18 +102,21 @@ describe("wrangler.toml: the staging environment", () => {
   });
 
   it("the placement change left the Hyperdrive ids as they were; the crons are the one expression of card K3", () => {
-    expect(top.hyperdrive).toEqual([{ binding: "HYPERDRIVE", id: PLACEHOLDER }]);
+    expect(top.hyperdrive).toEqual([{ binding: "HYPERDRIVE", id: PRODUCTION_HYPERDRIVE_ID }]);
     expect(staging.hyperdrive).toEqual([{ binding: "HYPERDRIVE", id: STAGING_HYPERDRIVE_ID }]);
     const crons = ["0 7,8,13,14 * * *"];
     expect(top.triggers.crons).toEqual(crons);
     expect(staging.triggers.crons).toEqual(crons);
   });
 
-  it("the top level (production) Hyperdrive id is still the placeholder, so a deploy without --env cannot reach a database", () => {
-    expect(top.hyperdrive).toEqual([{ binding: "HYPERDRIVE", id: PLACEHOLDER }]);
+  it("the top level (production) has its own Hyperdrive config, never staging's; each id is written once", () => {
+    expect(top.hyperdrive).toEqual([{ binding: "HYPERDRIVE", id: PRODUCTION_HYPERDRIVE_ID }]);
     const toml = readFileSync(new URL("wrangler.toml", OPS), "utf8");
-    // The real id appears once only: in the staging environment.
+    // Each id appears once only: staging's in [env.staging], production's at the top level.
     expect(toml.split(STAGING_HYPERDRIVE_ID).length - 1).toBe(1);
+    expect(toml.split(PRODUCTION_HYPERDRIVE_ID).length - 1).toBe(1);
+    expect(PRODUCTION_HYPERDRIVE_ID).not.toBe(STAGING_HYPERDRIVE_ID);
+    expect(toml).not.toContain("REPLACE_IN_P2-10\"");
   });
 });
 

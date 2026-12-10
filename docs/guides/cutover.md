@@ -80,9 +80,9 @@ These are the one-time steps of
 [the deploy guide, "Production"](hosted-deploy.md#your-one-time-steps-for-production-in-order).
 Do its steps 1 to 4 now:
 
-1. **The production Hyperdrive config**, and send its id to be committed in
-   place of the placeholder. (It points at the same database staging uses
-   today. Nothing uses it until part 3.)
+1. **The production Hyperdrive config.** Done on Dec 10: it is
+   `operations-production`, and its id is committed. (It points at the same
+   database staging uses today. Nothing uses it until part 3.)
 2. **The Worker `storeops-ops` and its `PIN_PEPPER`**: a new value of 32
    characters or more, in the password manager as *StoreOps production
    PIN_PEPPER*, kept for ever.

@@ -872,6 +872,13 @@ band", measured 1.52 against its limit of 1.5 on a shared runner, on code that m
 takes the lower quartile of twelve rounds instead of the median of eight (noise only adds time); the limit is
 unchanged, and the exact count of PIN checks is still asserted first.
 
+**The runbook, part 1, as the owner does it (from Dec 10).** 1.1: merged to `main` (5bc03d5), the live app
+deployed, *Sync config keys* run, `OPS_PROD_DEPLOY` set to `off`; the owner looked at the live app and it was
+as before (a normal day of use still to pass). 1.2, step 1: the production Hyperdrive config
+`operations-production` made by the owner and its id committed; read back from Cloudflare (same database as
+staging's link, user `ops_app`, caching off). The app role's password was set again first, because no copy of
+the first one had been kept.
+
 **A number that changes at the switch:** the first real dry run (P4-04) left 4 settings rows out on purpose.
 Once the Sheet's `config` tab has the two freeze settings (`app_read_only`, `app_moved_to_url`: card K1), the
 import leaves 6 out, and the check lists the two new ones as "old-app setting …". The runbook compares against

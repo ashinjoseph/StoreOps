@@ -39,18 +39,20 @@ region = "aws:us-west-2"
 [vars]
 OPS_ENVIRONMENT = "local"
 
-# The database connection. The id here (the top level, which is production) is a
-# placeholder until the owner commits the production Hyperdrive config's id (card K2; docs/guides/hosted-deploy.md,
-# "Production", step 1): while it is the placeholder, the production workflow's preflight refuses in words, and
-# `wrangler deploy` without `--env staging` cannot reach a database (a test pins it). It must never be the staging
-# id. The staging Worker's real id is in [env.staging] below (card P2-10). Locally, wrangler reads the
+# The database connection. The id here (the top level, which is production) is the production Hyperdrive
+# config, "operations-production", committed on the owner's word on Dec 10 (card K2; docs/guides/hosted-deploy.md,
+# "Production", step 1). It signs in as ops_app with caching off, like staging's, and it must never be the
+# staging id (the production workflow's preflight refuses that in words, and refuses the old placeholder
+# REPLACE_IN_P2-10 if it ever comes back; tests pin both ids). Nothing deploys the top level but the production
+# workflow, on main, and only while the repository variable OPS_PROD_DEPLOY is not "off". The staging Worker's id
+# is in [env.staging] below (card P2-10). Locally, wrangler reads the
 # connection string from the environment variable
 # CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE
 # (WRANGLER_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE is the deprecated
 # spelling of the same thing). Nothing secret belongs in this file.
 [[hyperdrive]]
 binding = "HYPERDRIVE"
-id = "REPLACE_IN_P2-10"
+id = "05e5d9ec5a614a7194b5d7fd1ccb4793"
 
 # Receipt originals (card P5-12a, ADR-0026): photos and PDFs kept byte for byte, never deleted by the
 # app (src/receipts/storage.ts has no delete). The hosted setup creates this bucket (and puts a

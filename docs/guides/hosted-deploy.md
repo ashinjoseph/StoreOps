@@ -425,8 +425,11 @@ production shows nothing.
    `[[hyperdrive]]`, committed to `main` (ask for the change; it is not a
    secret). **Why committed, not a variable:** the deployed configuration is
    then exactly the reviewed file, a test can check it is not the staging id,
-   and nothing rewrites the file during a deploy. The commit itself starts the
-   first production run.
+   and nothing rewrites the file during a deploy. **Done on Dec 10:** the config
+   is `operations-production`, its id is committed, and it was read back from
+   Cloudflare: the same database as staging's link, user `ops_app`, caching
+   off. A commit that reaches `main` starts a production run unless
+   `OPS_PROD_DEPLOY` is `off`, which it is until the switch.
 2. **The Worker and its `PIN_PEPPER`.** Production gets its own value, made
    in your password manager (32 characters or more, *StoreOps production
    PIN_PEPPER*); **keep it for ever** (every PIN, and every restored copy,
@@ -716,7 +719,7 @@ rely on instead.
 | `main`, `[build] command` | inherited by `[env.staging]` | [Configuration](https://developers.cloudflare.com/workers/wrangler/configuration/), "Inheritable keys": `main`, `build`, `triggers` are inheritable | `test/staging-config.test.ts` |
 | `[assets] directory, binding = "ASSETS", run_worker_first = true` | every request reaches the Worker first (security headers, the staging line) and the page is fetched through `env.ASSETS` | [Static assets, binding](https://developers.cloudflare.com/workers/static-assets/binding/): "`run_worker_first = true` will unconditionally invoke your Worker script" | `test/staging-config.test.ts`, `test/worker.test.ts` |
 | `[placement] region = "aws:us-west-2"` (both) | the Worker runs nearest that cloud region | [Placement](https://developers.cloudflare.com/workers/configuration/placement/): "Placement Hints run your Worker in the data center with the lowest latency to your specified cloud region"; formats `aws:{region}`. Inheritance of `placement` into an environment: not stated on the Workers page (the Pages page lists it as inheritable); we write it in both places | `test/staging-config.test.ts` |
-| `[[hyperdrive]] binding = "HYPERDRIVE", id` (top level placeholder; `[[env.staging.hyperdrive]]`) | a binding is not inherited, so staging lists its own | [Environments](https://developers.cloudflare.com/workers/wrangler/environments/): "bindings and environment variables are non-inheritable, and must be specified per environment" | `test/staging-config.test.ts`, `test/production-config.test.ts` (the placeholder is refused) |
+| `[[hyperdrive]] binding = "HYPERDRIVE", id` (the production config at the top level; `[[env.staging.hyperdrive]]`) | a binding is not inherited, so staging lists its own | [Environments](https://developers.cloudflare.com/workers/wrangler/environments/): "bindings and environment variables are non-inheritable, and must be specified per environment" | `test/staging-config.test.ts`, `test/production-config.test.ts` (the placeholder is refused) |
 | `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE` (local) | `wrangler dev` connects there | [Hyperdrive, local development](https://developers.cloudflare.com/hyperdrive/configuration/local-development/): "The environment variable format is `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_<BINDING_NAME>`" | the browser run |
 | `[[r2_buckets]] binding, bucket_name` (both) | not inherited; staging lists its own two | [Configuration](https://developers.cloudflare.com/workers/wrangler/configuration/): `r2_buckets` is a non-inheritable key | `test/staging-config.test.ts` |
 | `[vars] OPS_ENVIRONMENT = "local"`, `[env.staging.vars] OPS_ENVIRONMENT = "staging"` | not inherited, so staging says its own | [Environment variables](https://developers.cloudflare.com/workers/configuration/environment-variables/): "As `vars` is a non-inheritable key, they are not inherited by environments and must be specified for each environment" | `test/production-config.test.ts` (wrangler's reader) |
