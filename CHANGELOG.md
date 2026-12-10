@@ -2765,3 +2765,12 @@ archived-file tests turn it on at 30 first; a new "off by default" group), `ops/
 three archive warnings are now one). Nothing changes inside Apps Script, in the contracts or in any migration. No
 ADR (the archive decision had none: the change is written in `docs/components/receipts.md`, History).
 New tests written first and seen failing against the code at 29f1b9d.
+
+**The Monday commission run now fires on Monday on the hosted app (found on staging, Dec 7).** The two weekly
+schedules were written `0 13 * * 1` and `0 14 * * 1`. Cloudflare counts weekdays from 1 = Sunday (its cron page,
+read Dec 10: "Days of the week go from 1 = Sunday to 7 = Saturday"), so both fired on Sunday; the handler checks
+that it is Monday 09:00 in Toronto, saw Sunday, and did nothing. No error, no audit row, no run: on staging the
+week of Nov 30 got none. They are now `0 13 * * MON` and `0 14 * * MON` in `ops/src/cron.ts` and both sections of
+`ops/wrangler.toml`, and `ops/test/cron.test.ts` fails if any schedule writes its weekday as a number. The same
+check of staging showed the nightly copy has run every night since Dec 6 on the free plan (14 to 44 seconds).
+Nothing changes inside Apps Script (its trigger is its own). New test written first and seen failing.

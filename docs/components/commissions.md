@@ -341,3 +341,6 @@ payroll admin recalculates the week ([above](#recalculating-a-week-operations-ap
   line on the Commissions screen (Operations app only; nothing to port).
 - **#23 (Sep 2026):** fixed-amount rules, for a weekly management fee.
 - **Batch 3:** weekly engine, rules, proposed → approved bonuses.
+- **Dec 10 (Operations app):** the weekly schedule names its day (`MON`). Written as `1` it fired on Sundays on
+  Cloudflare, where 1 is Sunday, and the handler (which checks for Monday 09:00 in Toronto) did nothing: hosted
+  staging got no run on Monday Dec 7. A test now refuses a numbered weekday in any schedule.

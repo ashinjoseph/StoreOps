@@ -35,8 +35,12 @@ import { loadConfig } from "./lib/config";
 import { formatDate, getPreviousWeekRange, wallClock } from "./lib/dates";
 import * as commissions from "./modules/commissions";
 
-/** The two UTC hours of a Monday that can be 09:00 in Toronto (summer time, winter time). Must match wrangler.toml. */
-export const CRON_SCHEDULES: readonly string[] = ["0 13 * * 1", "0 14 * * 1"];
+/**
+ * The two UTC hours of a Monday that can be 09:00 in Toronto (summer time, winter time). Must match wrangler.toml.
+ * The weekday is the name, never a number: Cloudflare counts 1 as Sunday, so "* * 1" fired on Sundays and the
+ * run never happened (found on hosted staging, Dec 7).
+ */
+export const CRON_SCHEDULES: readonly string[] = ["0 13 * * MON", "0 14 * * MON"];
 /** Monday, as Date.getDay numbers it. */
 export const RUN_DAY = 1;
 /** The Toronto hour the old trigger ran at (config commission_run_hour's default and the shop's value). */

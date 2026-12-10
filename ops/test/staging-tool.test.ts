@@ -185,7 +185,7 @@ describe("the deployed address", () => {
   it("is read from wrangler's own output file (the deploy record's targets), not from a hard-coded subdomain", () => {
     const text = [
       JSON.stringify({ type: "wrangler-session", version: 1 }),
-      JSON.stringify({ type: "deploy", version: 1, worker_name: "storeops-ops-staging", targets: ["https://storeops-ops-staging.someone.workers.dev", "schedule: 0 13 * * 1"] }),
+      JSON.stringify({ type: "deploy", version: 1, worker_name: "storeops-ops-staging", targets: ["https://storeops-ops-staging.someone.workers.dev", "schedule: 0 13 * * MON"] }),
     ].join("\n");
     expect(deployedAddress(text)).toBe("https://storeops-ops-staging.someone.workers.dev");
   });

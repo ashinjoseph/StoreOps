@@ -1944,6 +1944,14 @@ opened in a browser at phone size after each wave with no page error.
   last four digits; the iPhone download flow was reasoned, not tried.
 - `AGENTS.md` still says the page is about 6k lines (it is about 12k).
 
+**Two of the hosted checks, read off staging (Dec 10).** The audit log of the fictional store on staging
+was read (counts and times only). (1) The nightly copy has run every night since Dec 6 at 03:00 Toronto, 34
+tables and about 1 MB in 14 to 44 seconds, on the Workers Free plan: the scheduled job's limits hold at this
+size. (2) **The Monday commission run did not happen on Dec 7.** Cause: the schedules were written with weekday
+`1`, which Cloudflare reads as Sunday, so the job fired a day early and its own "is it Monday 09:00 in Toronto"
+check stopped it, silently. Fixed the same day (`MON`, with a test that refuses a numbered weekday). Still to
+see: a run made by the schedule on a real Monday (Dec 14), before the switch.
+
 **A cost found on the owner's Cloudflare bill (Dec 6), and what was done.**
 US$9.90 of metered usage in the period from Nov 27: 5 R2 "infrequent access"
 writes (US$9.00) and 5 reads (US$0.90), billed by the million and rounded up,

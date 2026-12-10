@@ -101,7 +101,7 @@ describe("wrangler.toml: the staging environment", () => {
   it("the placement change left the Hyperdrive ids and the crons exactly as they were", () => {
     expect(top.hyperdrive).toEqual([{ binding: "HYPERDRIVE", id: PLACEHOLDER }]);
     expect(staging.hyperdrive).toEqual([{ binding: "HYPERDRIVE", id: STAGING_HYPERDRIVE_ID }]);
-    const crons = ["0 13 * * 1", "0 14 * * 1", "0 7 * * *", "0 8 * * *"];
+    const crons = ["0 13 * * MON", "0 14 * * MON", "0 7 * * *", "0 8 * * *"];
     expect(top.triggers.crons).toEqual(crons);
     expect(staging.triggers.crons).toEqual(crons);
   });

@@ -91,8 +91,22 @@ describe("when it runs", () => {
     const listed = [...(m?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((x) => x[1]);
     // The Monday ones first, then the nightly copy's two (src/backup/nightly.ts; card P4-06a).
     expect(listed).toEqual([...CRON_SCHEDULES, ...BACKUP_SCHEDULES]);
-    expect(CRON_SCHEDULES).toEqual(["0 13 * * 1", "0 14 * * 1"]);
+    expect(CRON_SCHEDULES).toEqual(["0 13 * * MON", "0 14 * * MON"]);
     expect(RUN_HOUR).toBe(9);
+  });
+
+  it("no schedule writes its weekday as a number: Cloudflare counts 1 as Sunday, so a numbered Monday would fire on Sunday and the run would never happen", () => {
+    // Found on hosted staging (Dec 7, a Monday): "0 14 * * 1" fired on Sunday Dec 6, the handler saw
+    // "not Monday in Toronto" and did nothing, and no run was made for the week. Cloudflare's cron page:
+    // "Days of the week go from 1 = Sunday to 7 = Saturday" (read Dec 10). A name cannot be misread.
+    const toml = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
+    const lists = [...toml.matchAll(/^crons\s*=\s*\[([^\]]*)\]/gm)].map((m) => [...(m[1] ?? "").matchAll(/"([^"]+)"/g)].map((x) => x[1] as string));
+    expect(lists.length).toBe(2); // production and staging
+    for (const cron of [...CRON_SCHEDULES, ...BACKUP_SCHEDULES, ...lists.flat()]) {
+      const weekday = cron.split(" ")[4];
+      expect(weekday === "*" || /^[A-Z]{3}$/.test(weekday ?? ""), `weekday of "${cron}"`).toBe(true);
+    }
+    for (const cron of CRON_SCHEDULES) expect(cron.split(" ")[4]).toBe("MON");
   });
 
   it("every Monday of the year: exactly one of the two firings is the Toronto hour, and it is 09:00 there", async () => {
@@ -221,9 +235,9 @@ describe("the Worker's scheduled handler", () => {
     const env = { OPS_DB_APP_URL: testDb.appUrl };
     const scheduled = (worker as unknown as { scheduled: (c: { scheduledTime: number; cron: string }, env: unknown, ctx: unknown) => Promise<void> }).scheduled;
     expect(typeof scheduled).toBe("function");
-    await scheduled({ scheduledTime: MONDAY_9.getTime(), cron: "0 13 * * 1" }, env, { waitUntil: () => undefined });
+    await scheduled({ scheduledTime: MONDAY_9.getTime(), cron: "0 13 * * MON" }, env, { waitUntil: () => undefined });
     expect(await runRows()).toHaveLength(1);
-    await scheduled({ scheduledTime: MONDAY_9.getTime() + 3_600_000, cron: "0 14 * * 1" }, env, { waitUntil: () => undefined });
+    await scheduled({ scheduledTime: MONDAY_9.getTime() + 3_600_000, cron: "0 14 * * MON" }, env, { waitUntil: () => undefined });
     expect(await runRows()).toHaveLength(1);
   });
 });
