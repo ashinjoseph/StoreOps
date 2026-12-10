@@ -893,6 +893,10 @@ cell is blank too); its cards read "not verified", as today. Three is the right 
 by that run: the WhatsApp and Clover keys themselves, the bucket rules, and the production link's password
 (first used at the real deploy's health gate).
 
+**Part 1 is done (the owner, Dec 10).** The bucket lock, the certificate, the two addresses and the code on
+the owner's computer (`main`) are in place; the switch can be any day after the rehearsal. `main` is at
+3f8377d (the library updates). Next: part 2 of the runbook, the rehearsal, which the owner runs.
+
 **A number that changes at the switch:** the first real dry run (P4-04) left 4 settings rows out on purpose.
 Once the Sheet's `config` tab has the two freeze settings (`app_read_only`, `app_moved_to_url`: card K1), the
 import leaves 6 out, and the check lists the two new ones as "old-app setting …". The runbook compares against
