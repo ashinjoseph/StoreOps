@@ -59,6 +59,19 @@ rules and the paused line; a **manager** and an employee do not.
   refused to a manager; the sales, reconcile, staff, cash and start-up answers
   hold none (`ops/test/manager-own-day.test.ts` checks every one).
 
+## When the Monday run fires (Operations app)
+
+The Worker has ONE cron expression, `0 7,8,13,14 * * *` (UTC, every day; card
+K3, `ops/src/schedule.ts`), shared with the nightly copy: the Workers Free plan
+allows 5 cron triggers per account, so one per Worker. 09:00 in Toronto is 13:00
+UTC in summer time and 14:00 UTC in winter time. The handler tells a firing apart
+**by its scheduled time on the Toronto clock, never by the cron string**: 09:00 on
+a Monday is the run; 03:00 any day is the nightly copy; anything else is one
+trivial read (the keep-awake). There is no weekday in the expression at all, so
+Cloudflare's weekday numbering (1 = Sunday) cannot move the run again. Exactly one
+firing a Monday is the run, on the clock-change Mondays too (a test walks every
+firing of 2026 and 2027). A failed run is still thrown so Cloudflare records it.
+
 ## Pausing the Monday run (Operations app)
 
 In the Sheet an admin paused the weekly run by removing the trigger from a
@@ -303,6 +316,8 @@ payroll admin recalculates the week ([above](#recalculating-a-week-operations-ap
 
 | Suite | Holds down |
 |---|---|
+| `ops/test/schedule.test.ts` (when it fires) | card K3: every firing of every day of 2026 and 2027 through the one decision: one run each Monday at 09:00 in Toronto (52 a year), never on another day or hour, never in the same firing as the copy; the handler never branches on `controller.cron`; a firing sends the guard's one statement and then exactly what the run sends; a failed run is thrown out of the handler with its audit row |
+| `ops/test/cron.test.ts` (the schedule) | card K3: `wrangler.toml` names one expression in each section, equal to the code's; five fields, the hours exactly 7, 8, 13 and 14, day of month, month and weekday `*` |
 | `ops/test/environment-marker.test.ts` (the environment) | card K2: the Monday run does nothing unless the Worker and its database say the same environment; a staging Worker over the production database writes no row |
 | `ops/test/cron.test.ts` (the pause) | paused: no run, no bonus, exactly one `commissions.run_skipped` row and a result that says it was skipped; not paused (unset, false, blank, any other word): identical to before; paused then un-paused runs the week; the manual Run engine still works while paused; the setting accepts only true or false through `rpcUpdateSetting`; the small read answers an admin and a payroll admin and refuses the rest |
 | `ops/test/manager-own-day.test.ts` (who sees) | card R5: the runs, the rules and the paused line answer an admin and a payroll admin and refuse a manager (router and handler, the current role mid-session) and an employee; no other answer a manager can get holds a run total, a percentage or another person's bonus; their own commission on My Pay |
@@ -318,6 +333,13 @@ payroll admin recalculates the week ([above](#recalculating-a-week-operations-ap
 
 ## History
 
+- **Dec 10, 2026 (card K3):** the Monday run and the nightly copy share one
+  cron expression per Worker, `0 7,8,13,14 * * *` (the Free plan allows 5 cron
+  triggers per account; four per Worker did not leave room for production next to
+  staging). The handler decides by the Toronto clock, Monday 09:00, never by the
+  cron string, and the expression has no weekday, so `MON` and `1` no longer
+  matter. Still one run a Monday at 09:00 in Toronto, paused setting and audit
+  as before.
 - **Dec 10, 2026 (card K2):** the Monday run (like every scheduled job) runs
   only when the Worker and its database say the same environment; otherwise it
   does nothing and logs one line, so a staging Worker left pointing at the

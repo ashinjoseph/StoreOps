@@ -70,7 +70,7 @@ const LAYOUT: ReadonlyArray<readonly [Group, readonly string[]]> = [
  * in the old app; a value here changes nothing. The reason is for a person reading the code.
  */
 export const NOT_SHOWN: Readonly<Record<string, string>> = {
-  commission_run_day: "the Monday run's day is fixed in the cron schedule (wrangler.toml, src/cron.ts), not read from the table",
+  commission_run_day: "the Monday run's day is the constant RUN_DAY in src/cron.ts (the cron has no weekday; src/schedule.ts decides), not read from the table",
   commission_run_hour: "the run's hour is the constant RUN_HOUR in src/cron.ts, not read from the table",
   timezone: "every date is worked out in America/Toronto by src/lib/dates.ts; no code reads this key",
 };

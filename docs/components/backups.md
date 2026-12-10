@@ -45,7 +45,7 @@ means a night was missed.
 
 ```mermaid
 sequenceDiagram
-    participant C as Cron 07:00 / 08:00 UTC<br/>or "Make a copy now"
+    participant C as Cron 07,08,13,14 UTC (the 03:00 one)<br/>or "Make a copy now"
     participant N as backup/nightly.ts
     participant P as Postgres
     participant R as R2 BACKUPS
@@ -165,26 +165,33 @@ days never meet.
 
 ### When it runs
 
-`wrangler.toml` schedules the Worker at `0 7 * * *` and `0 8 * * *` (UTC). Toronto
-is UTC−4 in summer and UTC−5 in winter, so **03:00 in Toronto is 07:00 UTC in
-summer time and 08:00 UTC in winter time**. Both fire every day and the job runs
-only the one that is 03:00 in Toronto (the same pattern as the Monday commission
-run's 13:00 and 14:00). Exactly one of the two counts every day of the year: on
+`wrangler.toml` schedules the Worker with ONE expression, `0 7,8,13,14 * * *`
+(UTC; card K3, `ops/src/schedule.ts`). Toronto is UTC−4 in summer and UTC−5 in
+winter, so **03:00 in Toronto is 07:00 UTC in summer time and 08:00 UTC in winter
+time** (and the Monday commission run's 09:00 is 13:00 or 14:00). All four fire
+every day and the handler makes the copy only at the one that is 03:00 in
+Toronto. Exactly one of the four is 03:00 every day of the year: on
 the spring clock-change day (the second Sunday of March, 02:00 jumps to 03:00)
 07:00Z is 03:00 EDT; on the autumn day (the first Sunday of November, 02:00 repeats)
-08:00Z is 03:00 EST; 03:00 is never skipped or repeated. A test walks every day of
-two years. A firing that is not 03:00 makes no copy; it makes one small read
-instead (`select now()`), the **keep-awake** (card P2-10): so every daily firing
+08:00Z is 03:00 EST; 03:00 is never skipped or repeated. A test walks every firing
+of every day of 2026 and 2027. A firing that is neither the copy nor the Monday run
+makes one small read instead (`select now()`), the **keep-awake** (card P2-10): so every daily firing
 queries the database, whatever the state (copy due or not, no bucket, a bucket
 that fails), and a free hosted project is never idle long enough to be paused.
 `now()` because Hyperdrive never answers it from its cache. It never throws; a
 failure is logged as `keep_awake.failed`. It stops only if the Worker is not
 deployed ([the deploy guide](../guides/hosted-deploy.md)).
 
-The firing is told from the Monday commission cron by its cron expression; each is
-an independent job. The copy never throws out of the scheduled handler (a failure
-is audited and logged, and the Settings line shows it), so it cannot stop the
-Monday run; `runWeeklyCommissions` is unchanged.
+**How a firing is told apart (card K3).** From its scheduled time alone, on the
+Toronto clock (`jobAt` in `ops/src/schedule.ts`): 03:00 there, any day, is the
+copy; 09:00 on a Monday is the commission run; anything else is the keep-awake.
+Never from the cron string Cloudflare hands the handler (it is read once, for the
+environment guard's log line; a test fails if the handler reads it again). The two
+jobs can never be due in one firing (an hour is not both 3 and 9; the two-year walk
+finds none); if they ever were, the copy would win, which never throws. Each is an
+independent job. The copy never throws out of the scheduled handler (a failure is
+audited and logged, and the Settings line shows it), so it cannot stop the Monday
+run; `runWeeklyCommissions` is unchanged.
 
 ### What it writes in the audit log
 
@@ -280,6 +287,8 @@ request's limits.
   code; never a value.
 - **A failed copy never stops another job.** The scheduled handler resolves; the
   Monday run is a separate firing.
+- **A firing is told by its time on the Toronto clock, never by its cron string**
+  (card K3). One expression per Worker, with no weekday field.
 - **The restore leaves nothing half-done.** One transaction: a refusal, an error or
   a difference keeps nothing. It never contacts the bucket or a hosted database.
 - **Roles from the session only.** "Make a copy now" is admin only
@@ -298,8 +307,9 @@ request's limits.
 | The restore (Node only) | `ops/src/backup/restore.ts`, `ops/tools/restore-nightly.ts` (`npm run restore:nightly`) |
 | RPC `rpcRunBackupNow` (admin) | `ops/src/rpc/handlers/backup.ts`; `ops/contracts/rpc-ops.json` |
 | `lastBackup` in `rpcGetSettings` | `ops/src/rpc/handlers/settings.ts` |
-| The scheduled handler (told by cron expression) | `ops/src/index.ts` |
-| The schedule and the binding | `ops/wrangler.toml` (`[[r2_buckets]] BACKUPS`, `crons`) |
+| The scheduled handler | `ops/src/index.ts` |
+| What a firing is (the Toronto clock: copy, Monday run, keep-awake) | `ops/src/schedule.ts` (`jobAt`, `SCHEDULE`) |
+| The schedule and the binding | `ops/wrangler.toml` (`[[r2_buckets]] BACKUPS`, `crons`: one expression) |
 | UI: the line and "Make a copy now" | `src/Index.html`: `backupLineHTML_`, `runBackupNow_`, `renderSettingsTab` |
 
 ## Tests
@@ -308,10 +318,11 @@ request's limits.
 |---|---|
 | `ops/test/backup-encode.test.ts` | the format as a table in both directions: money with trailing zeros, a 4-decimal rate, a negative, a very large numeric, NULL against `""` against the text `"null"`, newlines, quotes, backslashes, tabs, U+2028, a NUL-like escape, midnights of both clock-change days, a date, `bytea`, nested JSON, a boolean, a bigint past 2^53 |
 | `ops/test/backup-copy.test.ts` | the round trip into a second database (every table equal value for value, the cutover reading equal, identity counters continue, a PIN signs in); one consistent picture; the table list; parts and the memory bound; the manifest written last, every length and SHA-256 recomputed independently, a failure at every file leaving none, a second run the same day in a new folder, no delete; that a copy only reads |
-| `ops/test/backup-run.test.ts` | failures (the bucket refusing, the database dropping mid-read, the binding missing: audited with no row content, never thrown); the scheduled handler for each cron and every day of two years; who may press the button; two at once; each state of `lastBackup` |
+| `ops/test/backup-run.test.ts` | failures (the bucket refusing, the database dropping mid-read, the binding missing: audited with no row content, never thrown); the scheduled handler at each of the four hours and every day of two years; who may press the button; two at once; each state of `lastBackup` |
 | `ops/test/backup-restore.test.ts` | the restore refusing (no manifest, a missing, a changed, a shorter and an extra file, a database with rows, an older migration, not local) and leaving the database exactly as it was; a difference reported and nothing kept; a dry run; the tool's exit codes and last line |
-| `ops/test/keep-awake.test.ts` | every daily firing (both crons, every hour of a summer and a winter day; a good bucket, none, a failing one) makes at least one query the database answers; the keep-awake read is never cached by Hyperdrive and never throws; the Worker's scheduled handler goes through it |
-| `ops/test/settings.test.ts`, `ops/test/cron.test.ts` | `lastBackup` in `rpcGetSettings`; `wrangler.toml` lists the Monday and nightly crons |
+| `ops/test/schedule.test.ts` | card K3: every firing of every day of 2026 and 2027 through the one decision (365 copies and 52 runs a year, never two jobs in one firing, never a job at a wrong local hour); the handler never branches on `controller.cron`; what each firing sends (the guard's one statement, then the job's own); a failed copy never throws, a failed run always does; one invented week through the real handler |
+| `ops/test/keep-awake.test.ts` | every daily firing (every hour of a summer and a winter day; a good bucket, none, a failing one) makes at least one query the database answers; the keep-awake read is never cached by Hyperdrive and never throws; the Worker's scheduled handler goes through it |
+| `ops/test/settings.test.ts`, `ops/test/cron.test.ts` | `lastBackup` in `rpcGetSettings`; `wrangler.toml` names one expression per Worker, field by field (card K3) |
 | `ops/test/environment-marker.test.ts` | card K2: no scheduled firing does anything unless the Worker and its database say the same environment (a staging Worker over the production database writes nothing to the bucket); the copy leaves `ops.environment` out |
 | `tests/suites/ui-backups.js` | the line and the control on Settings: for an admin only, each state's words, a warning visibly a warning, the button's call, result and refusal, everything escaped |
 
@@ -329,3 +340,9 @@ request's limits.
   pointing at the production database copies nothing into the staging bucket.
   The copy leaves the mark out, so a restored copy never claims to be
   production ([ADR-0045](../adr/0045-the-database-says-which-environment-it-is.md)).
+- **Dec 10, 2026 (card K3):** one cron expression per Worker,
+  `0 7,8,13,14 * * *`, instead of four (the Workers Free plan allows 5 cron
+  triggers per account, and staging and production must both fit); the handler
+  tells the copy, the Monday run and the keep-awake apart by the scheduled time
+  on the Toronto clock, never by the cron string. The copy is still made once a
+  night at 03:00 ([ADR-0028](../adr/0028-the-app-makes-its-own-nightly-copy.md), "Changed").

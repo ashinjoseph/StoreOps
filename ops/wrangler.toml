@@ -76,17 +76,20 @@ bucket_name = "storeops-receipts"
 binding = "BACKUPS"
 bucket_name = "storeops-backups"
 
-# The weekly commission run (src/cron.ts): Mondays at 09:00 in Toronto. A cron has no time zone, and
-# Toronto's 09:00 is 13:00 UTC in summer time and 14:00 UTC in winter time, so both fire and the handler
-# runs only the one that is 09:00 there. Keep this list equal to CRON_SCHEDULES in src/cron.ts (a test
-# checks it). The weekday is written MON, never 1: Cloudflare counts 1 as Sunday (a test checks that too).
-#
-# The nightly copy (src/backup/nightly.ts) runs at 03:00 in Toronto, every day. Same trick: 03:00 Toronto is
-# 07:00 UTC in summer time and 08:00 UTC in winter time, so both fire and the job runs only the one that is
-# 03:00 there (exactly one a day, on the clock-change nights too: 03:00 is never skipped or repeated).
-# Keep these two equal to BACKUP_SCHEDULES in src/backup/nightly.ts (a test checks it).
+# ONE cron expression per Worker (card K3, src/schedule.ts): minute 0 of 07, 08, 13 and 14 UTC, every day. The
+# Workers Free plan allows 5 cron triggers per ACCOUNT (every Worker on it together), so one each leaves room.
+# A cron has no time zone: 03:00 in Toronto is 07:00 UTC in summer time and 08:00 UTC in winter time; 09:00 is
+# 13:00 or 14:00. The handler decides what each firing is from its scheduled time on the Toronto clock, never
+# from this string:
+#   03:00 in Toronto, any day        the nightly copy (src/backup/nightly.ts; exactly one a day, on the clock-change
+#                                    nights too: 03:00 is never skipped or repeated)
+#   09:00 in Toronto on a Monday     the weekly commission run (src/cron.ts)
+#   any other firing                 the keep-awake read (src/db/keep-awake.ts)
+# No weekday field: Cloudflare counts 1 as Sunday ("0 14 * * 1" once fired on Sundays); with `*` that cannot happen.
+# Keep this equal to SCHEDULE in src/schedule.ts and to [env.staging.triggers] below (tests check all three,
+# field by field).
 [triggers]
-crons = ["0 13 * * MON", "0 14 * * MON", "0 7 * * *", "0 8 * * *"]
+crons = ["0 7,8,13,14 * * *"]
 
 # Secrets (never in this file or in git; set with `wrangler secret put NAME` or in the Cloudflare
 # dashboard, and listed under "Kept by Cloudflare" on the Settings screen):
@@ -103,8 +106,9 @@ crons = ["0 13 * * MON", "0 14 * * MON", "0 7 * * *", "0 8 * * *"]
 # What an environment takes from the top level and what it must say again (wrangler's own rules, read in its
 # config code, and the "Environments" page of the Workers docs): main, compatibility_date and _flags, [build],
 # [assets] (and so the ASSETS binding), workers_dev and [triggers] are INHERITED; every other binding
-# (Hyperdrive, R2, vars) is NOT inherited and must be listed here. The crons are listed here again anyway, so
-# the schedule is visible where it runs; a test keeps them equal to the top level's and to the code's.
+# (Hyperdrive, R2, vars) is NOT inherited and must be listed here. The cron is listed here again anyway, so
+# the schedule is visible where it runs; a test keeps it equal to the top level's and to the code's (card K3: one
+# expression, so this Worker holds one of the account's 5 cron triggers).
 #
 # Its own two buckets, so a rehearsal's files never land in the production receipt bucket (which has a
 # seven-year retention lock: a file put there by mistake could not be removed). The workflow creates them if
@@ -124,7 +128,7 @@ OPS_ENVIRONMENT = "staging"
 region = "aws:us-west-2"
 
 [env.staging.triggers]
-crons = ["0 13 * * MON", "0 14 * * MON", "0 7 * * *", "0 8 * * *"]
+crons = ["0 7,8,13,14 * * *"]
 
 # The staging Hyperdrive config (not a secret: an id, useless without the account's token). Its user must be
 # ops_app and its query caching OFF: both are set in the Cloudflare dashboard, not here (the guide, Step 1).

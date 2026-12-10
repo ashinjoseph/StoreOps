@@ -5,13 +5,14 @@
 // When: the old trigger fired every Monday at the hour in config commission_run_hour (9 by default, which
 // is the value the shop has), in the Sheet's time zone, America/Toronto. A Cloudflare cron has no time
 // zone, only UTC, and Toronto's hour moves with daylight saving: 09:00 is 13:00Z in summer time and 14:00Z
-// in winter time. So the Worker is scheduled for BOTH (ops/wrangler.toml [triggers]) and this function does
-// nothing unless the Toronto wall clock reads Monday, RUN_HOUR o'clock: of the two firings on a Monday
-// exactly one passes, and it is 09:00 in Toronto whichever side of a clock change the Monday falls. A
-// firing that does nothing opens no connection.
+// in winter time. The Worker's ONE cron fires at both, every day, with the nightly copy's two hours
+// (src/schedule.ts, card K3), and the scheduled handler calls this function only for the firing that jobAt
+// says is Monday, RUN_HOUR o'clock in Toronto; the function checks it again and does nothing otherwise: of
+// a Monday's firings exactly one passes, and it is 09:00 in Toronto whichever side of a clock change the
+// Monday falls. A firing that does nothing opens no connection.
 //   The hour is a constant here, not read from the config key commission_run_hour: a cron's hours are
 //   fixed in wrangler.toml, so the key could not move them. To change the hour, change RUN_HOUR and the
-//   two UTC hours together.
+//   UTC hours of src/schedule.ts and wrangler.toml together.
 //
 // What: the engine for the week before this one, acting as SYSTEM_TRIGGER (what the old trigger passed),
 // NEVER forced (a retry the same Monday finds the run and proposes nothing). One connection, one
@@ -36,12 +37,10 @@ import { formatDate, getPreviousWeekRange, wallClock } from "./lib/dates";
 import * as commissions from "./modules/commissions";
 
 /**
- * The two UTC hours of a Monday that can be 09:00 in Toronto (summer time, winter time). Must match wrangler.toml.
- * The weekday is the name, never a number: Cloudflare counts 1 as Sunday, so "* * 1" fired on Sundays and the
- * run never happened (found on hosted staging, Dec 7).
+ * Monday, as Date.getDay numbers it: compared with the Toronto wall clock, never written into a cron (Cloudflare
+ * counts 1 as Sunday, so "* * 1" fired on Sundays and the run never happened, found on hosted staging, Dec 7;
+ * since card K3 the cron has no weekday at all).
  */
-export const CRON_SCHEDULES: readonly string[] = ["0 13 * * MON", "0 14 * * MON"];
-/** Monday, as Date.getDay numbers it. */
 export const RUN_DAY = 1;
 /** The Toronto hour the old trigger ran at (config commission_run_hour's default and the shop's value). */
 export const RUN_HOUR = 9;

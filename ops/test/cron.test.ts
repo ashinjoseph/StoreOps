@@ -1,21 +1,21 @@
 // The Monday cron (src/Commissions.gs commissionsTriggerHandler) as a plain function, with a real database,
 // a clock that is handed in and a recorded log. No Worker is started.
 //
-// What it must do: run only on Monday at 09:00 in Toronto (the two UTC hours Cloudflare is scheduled for
-// cover summer and winter time; exactly one of them is 09:00 there on any Monday), run the week before as
+// What it must do: run only on Monday at 09:00 in Toronto (of the Worker's four daily UTC hours, 13:00 and
+// 14:00 cover summer and winter time; exactly one of them is 09:00 there on any Monday; card K3), run the week before as
 // SYSTEM_TRIGGER and never force, in ONE transaction on ONE connection that is always closed, and on failure
 // log one line and throw so the platform records the failure.
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connect, type Db } from "../src/db/client";
-import { BACKUP_SCHEDULES } from "../src/backup/nightly";
-import { CRON_SCHEDULES, RUN_HOUR, runWeeklyCommissions, type CronDeps } from "../src/cron";
+import { RUN_HOUR, runWeeklyCommissions, type CronDeps } from "../src/cron";
 import worker from "../src/index";
 import { withTransaction } from "../src/db/tx";
 import { CONFIG_KEYS, OPS_ONLY_KEYS } from "../src/lib/config-keys";
 import { loadConfig } from "../src/lib/config";
 import { wallClock } from "../src/lib/dates";
 import * as settings from "../src/modules/settings";
+import { SCHEDULE, SCHEDULE_UTC_HOURS } from "../src/schedule";
 import { mergeOpsContract, parseRpcContract } from "../src/rpc/contract";
 import { rpcGetCommissionRunPaused } from "../src/rpc/handlers/commission-pause";
 import { rpcRunCommissionEngine } from "../src/rpc/handlers/commissions";
@@ -84,38 +84,46 @@ const runRows = () => db.query<any>("select * from ops.commission_runs order by 
 const bonusRows = () => db.query<any>("select * from ops.bonuses order by bonus_id");
 
 describe("when it runs", () => {
-  it("the schedule in wrangler.toml is the schedule the code expects: Mondays, both UTC hours that can be 09:00 in Toronto", () => {
+  // Card K3: ONE expression per Worker, the four UTC hours that can be 03:00 or 09:00 in Toronto, every day; the
+  // handler tells the jobs apart by the Toronto clock (src/schedule.ts), never by the cron string. These pin the
+  // host's syntax as written in the file, field by field, because only the host can prove how it reads it.
+  const cronLists = (): string[][] => {
     const toml = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
-    const m = /^\[triggers\]\s*\ncrons\s*=\s*\[([^\]]*)\]/m.exec(toml);
-    expect(m).not.toBeNull();
-    const listed = [...(m?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((x) => x[1]);
-    // The Monday ones first, then the nightly copy's two (src/backup/nightly.ts; card P4-06a).
-    expect(listed).toEqual([...CRON_SCHEDULES, ...BACKUP_SCHEDULES]);
-    expect(CRON_SCHEDULES).toEqual(["0 13 * * MON", "0 14 * * MON"]);
+    return [...toml.matchAll(/^crons\s*=\s*\[([^\]]*)\]/gm)].map((m) => [...(m[1] ?? "").matchAll(/"([^"]+)"/g)].map((x) => x[1] as string));
+  };
+
+  it("wrangler.toml names exactly one cron expression in each of its two sections (production, staging), the same one, which is the code's", () => {
+    const toml = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
+    expect(/^\[triggers\]\s*\ncrons\s*=\s*\[([^\]]*)\]/m.exec(toml)).not.toBeNull();
+    expect(/^\[env\.staging\.triggers\]\s*\ncrons\s*=\s*\[([^\]]*)\]/m.exec(toml)).not.toBeNull();
+    const lists = cronLists();
+    expect(lists).toHaveLength(2);
+    for (const list of lists) expect(list).toEqual([SCHEDULE]);
+    expect(SCHEDULE).toBe("0 7,8,13,14 * * *");
     expect(RUN_HOUR).toBe(9);
   });
 
-  it("no schedule writes its weekday as a number: Cloudflare counts 1 as Sunday, so a numbered Monday would fire on Sunday and the run would never happen", () => {
+  it("the expression: five fields; minute 0; the hours exactly 7, 8, 13 and 14; day of month, month and weekday all `*` (no weekday at all, so its numbering can never be misread)", () => {
     // Found on hosted staging (Dec 7, a Monday): "0 14 * * 1" fired on Sunday Dec 6, the handler saw
     // "not Monday in Toronto" and did nothing, and no run was made for the week. Cloudflare's cron page:
-    // "Days of the week go from 1 = Sunday to 7 = Saturday" (read Dec 10). A name cannot be misread.
-    const toml = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
-    const lists = [...toml.matchAll(/^crons\s*=\s*\[([^\]]*)\]/gm)].map((m) => [...(m[1] ?? "").matchAll(/"([^"]+)"/g)].map((x) => x[1] as string));
-    expect(lists.length).toBe(2); // production and staging
-    for (const cron of [...CRON_SCHEDULES, ...BACKUP_SCHEDULES, ...lists.flat()]) {
-      const weekday = cron.split(" ")[4];
-      expect(weekday === "*" || /^[A-Z]{3}$/.test(weekday ?? ""), `weekday of "${cron}"`).toBe(true);
+    // "Days of the week go from 1 = Sunday to 7 = Saturday" (read Dec 10). Since card K3 there is no weekday.
+    for (const cron of [SCHEDULE, ...cronLists().flat()]) {
+      const fields = cron.split(" ");
+      expect(fields, cron).toHaveLength(5);
+      const [minute, hours, dom, month, weekday] = fields;
+      expect(minute).toBe("0");
+      expect(hours?.split(",").map(Number)).toEqual([...SCHEDULE_UTC_HOURS]);
+      expect(hours).toBe("7,8,13,14");
+      expect([dom, month, weekday]).toEqual(["*", "*", "*"]);
     }
-    for (const cron of CRON_SCHEDULES) expect(cron.split(" ")[4]).toBe("MON");
   });
 
-  it("every Monday of the year: exactly one of the two firings is the Toronto hour, and it is 09:00 there", async () => {
-    // All 52 Mondays of 2026, both firings, whichever side of a clock change.
+  it("every Monday of the year: exactly one of the four firings is the Toronto hour, and it is 09:00 there", async () => {
+    // All 52 Mondays of 2026, all four firings, whichever side of a clock change.
     for (let week = 0; week < 52; week++) {
       const day = new Date(Date.UTC(2026, 0, 5 + 7 * week));
       const hits: number[] = [];
-      for (const cron of CRON_SCHEDULES) {
-        const utcHour = Number(cron.split(" ")[1]);
+      for (const utcHour of SCHEDULE_UTC_HOURS) {
         const at = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), utcHour));
         const s = spy(at);
         const r = await runWeeklyCommissions(s.deps);
@@ -237,9 +245,9 @@ describe("the Worker's scheduled handler", () => {
     const env = { OPS_DB_APP_URL: testDb.appUrl, OPS_ENVIRONMENT: "production" };
     const scheduled =(worker as unknown as { scheduled: (c: { scheduledTime: number; cron: string }, env: unknown, ctx: unknown) => Promise<void> }).scheduled;
     expect(typeof scheduled).toBe("function");
-    await scheduled({ scheduledTime: MONDAY_9.getTime(), cron: "0 13 * * MON" }, env, { waitUntil: () => undefined });
+    await scheduled({ scheduledTime: MONDAY_9.getTime(), cron: SCHEDULE }, env, { waitUntil: () => undefined });
     expect(await runRows()).toHaveLength(1);
-    await scheduled({ scheduledTime: MONDAY_9.getTime() + 3_600_000, cron: "0 14 * * MON" }, env, { waitUntil: () => undefined });
+    await scheduled({ scheduledTime: MONDAY_9.getTime() + 3_600_000, cron: SCHEDULE }, env, { waitUntil: () => undefined });
     expect(await runRows()).toHaveLength(1);
   });
 });

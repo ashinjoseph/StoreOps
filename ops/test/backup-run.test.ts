@@ -1,15 +1,15 @@
 // The nightly copy as a job and as a button (card P4-06a): what happens when it fails, the scheduled handler
-// driven with each cron expression, who may press "Make a copy now", one at a time, and the line the Settings
+// driven at each of the Worker's four daily hours (card K3: one expression, the job told by the Toronto clock), who may press "Make a copy now", one at a time, and the line the Settings
 // screen shows in each state. Small database, invented people.
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { setPin } from "../src/auth/pin";
-import { AUDIT_FAILED, AUDIT_OK, BACKUP_SCHEDULES, isBackupCron, MANIFEST_NAME, runBackup, runScheduledBackup } from "../src/backup/nightly";
+import { AUDIT_FAILED, AUDIT_OK, MANIFEST_NAME, runBackup, runScheduledBackup } from "../src/backup/nightly";
 import { lastBackup, STALE_HOURS } from "../src/backup/status";
 import { backupStorage, memoryBackupBucket, type BackupBucketLike } from "../src/backup/storage";
-import { CRON_SCHEDULES } from "../src/cron";
 import { connect, type Db } from "../src/db/client";
 import worker from "../src/index";
+import { jobAt, SCHEDULE, SCHEDULE_UTC_HOURS } from "../src/schedule";
 import { BUSY_MESSAGE } from "../src/rpc/handlers/backup";
 import { createTestDb, superuserUrl, type TestDb } from "./helpers/db";
 import { nightlyDeps, owner, PEPPER } from "./helpers/backup";
@@ -106,36 +106,32 @@ describe("failures", () => {
 });
 
 describe("the scheduled handler", () => {
-  const crons = [...BACKUP_SCHEDULES];
   // Card K2: a scheduled job runs only when the Worker and its database say the same environment.
   beforeAll(async () => {
     await owner(db, "insert into ops.environment (only_row, environment, marked_at, marked_commit, marked_by) values (true, 'production', now(), 'unknown', 'owner') on conflict do nothing");
   });
   const envWith = (bucket: BackupBucketLike | undefined) => ({ OPS_DB_APP_URL: db.appUrl, PIN_PEPPER: PEPPER, OPS_ENVIRONMENT: "production", ...(bucket ? { BACKUPS: bucket } : {}) });
-  const fire = (cron: string, at: string, env: Record<string, unknown>) => worker.scheduled({ scheduledTime: new Date(at).getTime(), cron }, env as never);
+  // The cron string is ignored (card K3): the handler decides by the scheduled time on the Toronto clock.
+  const fire = (_was: string, at: string, env: Record<string, unknown>) => worker.scheduled({ scheduledTime: new Date(at).getTime(), cron: SCHEDULE }, env as never);
 
-  it("the two nightly crons are the two UTC hours of 03:00 in Toronto, and wrangler.toml lists them with the Monday ones", async () => {
-    expect(crons).toEqual(["0 7 * * *", "0 8 * * *"]);
-    const { readFileSync } = await import("node:fs");
-    const toml = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
-    const listed = /^crons = \[(.*)\]$/m.exec(toml)?.[1]?.split(",").map((s) => s.trim().replace(/^"|"$/g, ""));
-    expect(listed).toEqual([...CRON_SCHEDULES, ...BACKUP_SCHEDULES]);
-    expect(crons.map((c) => isBackupCron(c))).toEqual([true, true]);
-    expect(CRON_SCHEDULES.map((c) => isBackupCron(c))).toEqual([false, false]);
-    expect(isBackupCron(undefined)).toBe(false);
+  it("the Worker's one expression fires at 07:00Z and 08:00Z, the two UTC hours that can be 03:00 in Toronto (and at 13:00Z and 14:00Z for the Monday run)", () => {
+    expect(SCHEDULE).toBe("0 7,8,13,14 * * *");
+    expect([...SCHEDULE_UTC_HOURS]).toEqual([7, 8, 13, 14]);
   });
 
-  it("exactly one of the two firings is 03:00 in Toronto, every day of two years, clock-change days included", async () => {
+  it("exactly one of the four firings is 03:00 in Toronto, every day of two years, clock-change days included; it is the one the handler's decision calls the copy", async () => {
     let fired = 0;
     for (let day = Date.UTC(2026, 0, 1); day < Date.UTC(2028, 0, 1); day += 86_400_000) {
-      const dueCrons: string[] = [];
-      for (const [i, cron] of crons.entries()) {
+      const dueHours: number[] = [];
+      for (const h of SCHEDULE_UTC_HOURS) {
         let opened = false;
-        const out = await runScheduledBackup({ ...nightlyDeps(db, null, { now: () => new Date(day + (7 + i) * 3_600_000) }), openDb: async () => ((opened = true), Promise.reject(new Error("probe"))) });
-        if (opened) dueCrons.push(cron);
+        const at = new Date(day + h * 3_600_000);
+        const out = await runScheduledBackup({ ...nightlyDeps(db, null, { now: () => at }), openDb: async () => ((opened = true), Promise.reject(new Error("probe"))) });
+        expect(opened, at.toISOString()).toBe(jobAt(at) === "nightly_copy");
+        if (opened) dueHours.push(h);
         else expect(out).toMatchObject({ ran: false });
       }
-      expect(dueCrons, new Date(day).toISOString().slice(0, 10)).toHaveLength(1);
+      expect(dueHours, new Date(day).toISOString().slice(0, 10)).toHaveLength(1);
       fired++;
     }
     expect(fired).toBe(730);
@@ -155,22 +151,22 @@ describe("the scheduled handler", () => {
     expect(rows.map((r) => [r.actor_id, r.target_id])).toEqual([["SYSTEM", "nightly/2026-07-15"], ["SYSTEM", "nightly/2026-12-15"]]);
   });
 
-  it("a failing copy never throws out of the handler, is audited, and the Monday commission job still runs when its own cron fires", async () => {
+  it("a failing copy never throws out of the handler, is audited, and the Monday commission job still runs at its own hour", async () => {
     await owner(db, "insert into ops.config (key, value) values ('commission_run_paused', 'true') on conflict (key) do update set value = 'true'");
     try {
       // The copy fails (no bucket bound): the handler resolves.
-      await expect(fire(crons[0] as string, "2026-09-28T07:00:00Z", envWith(undefined))).resolves.toBeUndefined();
+      await expect(fire("0 7 * * *", "2026-09-28T07:00:00Z", envWith(undefined))).resolves.toBeUndefined();
       expect((await audits()).map((r) => r.action)).toEqual([AUDIT_FAILED]);
       expect(await audits("commissions.%")).toEqual([]);
       // A broken bucket too.
       const broken: BackupBucketLike = { list: async () => Promise.reject(new Error("down")), put: async () => Promise.reject(new Error("down")) };
-      await expect(fire(crons[0] as string, "2026-09-28T07:00:00Z", envWith(broken))).resolves.toBeUndefined();
-      // Then Monday 09:00 Toronto (13:00Z in September): its own cron runs its own job, and not the copy.
-      await fire(CRON_SCHEDULES[0] as string, "2026-09-28T13:00:00Z", envWith(undefined));
+      await expect(fire("0 7 * * *", "2026-09-28T07:00:00Z", envWith(broken))).resolves.toBeUndefined();
+      // Then Monday 09:00 Toronto (13:00Z in September): that firing runs its own job, and not the copy.
+      await fire("0 13 * * MON", "2026-09-28T13:00:00Z", envWith(undefined));
       expect((await audits("commissions.%")).map((r) => r.action)).toEqual(["commissions.run_skipped"]);
       expect((await audits()).map((r) => r.action)).toEqual([AUDIT_FAILED, AUDIT_FAILED]);
-      // The winter Monday cron, and a firing with no cron name (as before), are the Monday job as well.
-      await fire(CRON_SCHEDULES[1] as string, "2026-12-07T14:00:00Z", envWith(undefined));
+      // The winter Monday hour, and a firing with no cron name, are the Monday job as well.
+      await fire("0 14 * * MON", "2026-12-07T14:00:00Z", envWith(undefined));
       await worker.scheduled({ scheduledTime: new Date("2026-12-14T14:00:00Z").getTime() }, envWith(undefined) as never);
       expect((await audits("commissions.%")).map((r) => r.action)).toEqual(["commissions.run_skipped", "commissions.run_skipped", "commissions.run_skipped"]);
     } finally {

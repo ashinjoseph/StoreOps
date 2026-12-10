@@ -14,9 +14,9 @@
 // delete or overwrite (storage.ts), so a failed copy's partial folder stays until the bucket's 90-day
 // lifecycle rule removes it.
 //
-// WHEN. Nightly at 03:00 Toronto (the cron fires at both UTC hours that can be 03:00 there, and
-// `runScheduledBackup` does nothing unless it is 03:00 in Toronto; the scheduled handler calls `runNightlyFiring`,
-// which makes the other firing read the database once: the keep-awake, card P2-10), and on demand by an admin
+// WHEN. Nightly at 03:00 Toronto (the Worker's one cron fires at both UTC hours that can be 03:00 there, among
+// others; the scheduled handler calls `runNightlyFiring` only for the firing that src/schedule.ts jobAt says is
+// 03:00 in Toronto, card K3, and `runScheduledBackup` checks the hour again), and on demand by an admin
 // (`runBackup`, the "Make a copy now" button). One at a time: a second request while one runs is refused.
 //
 // IT REPORTS ITSELF. One audit row per run: backup.nightly (folder, tables, rows, bytes, files, how long) or
@@ -48,8 +48,6 @@ import {
 } from "./snapshot";
 import type { TableTotals } from "./totals";
 
-/** The two UTC hours of a day that can be 03:00 in Toronto (summer time, winter time). Must match wrangler.toml. */
-export const BACKUP_SCHEDULES: readonly string[] = ["0 7 * * *", "0 8 * * *"];
 /** The Toronto hour the nightly copy is made at: the store is shut and nobody is closing a till. */
 export const BACKUP_HOUR = 3;
 export const BACKUP_PREFIX = "nightly";
@@ -306,21 +304,17 @@ export async function runBackup(deps: NightlyDeps): Promise<NightlyResult> {
   }
 }
 
-/** True when `cron` is one of the nightly copy's two schedules. */
-export function isBackupCron(cron: string | undefined): boolean {
-  return cron !== undefined && BACKUP_SCHEDULES.includes(cron);
-}
-
-/** The cron's job: does nothing unless it is BACKUP_HOUR in Toronto (so exactly one of the two firings a day counts), and opens no connection then. */
+/** The cron's job: does nothing unless it is BACKUP_HOUR in Toronto (so exactly one of the day's firings counts), and opens no connection then. */
 export async function runScheduledBackup(deps: NightlyDeps): Promise<NightlyResult | { ran: false; reason: string }> {
   if (wallClock(deps.now()).hour !== BACKUP_HOUR) return { ran: false, reason: `not ${BACKUP_HOUR}:00 in Toronto` };
   return runBackup(deps);
 }
 
 /**
- * One firing of the nightly copy's crons, as the Worker's scheduled handler runs it: the copy when it is due,
- * else the keep-awake read (card P2-10). Either way the database is queried, every day: a due firing opens a
- * connection and reads (or, failing, writes its audit row); the other one reads `now()`. Never throws.
+ * The nightly copy's firing, as the Worker's scheduled handler runs it (src/schedule.ts decides which firing that
+ * is; card K3): the copy when it is due, else the keep-awake read (card P2-10). Either way the database is
+ * queried: a due firing opens a connection and reads (or, failing, writes its audit row); otherwise it reads
+ * `now()`. Never throws.
  */
 export async function runNightlyFiring(deps: NightlyDeps): Promise<NightlyResult | { ran: false; reason: string }> {
   const out = await runScheduledBackup(deps);

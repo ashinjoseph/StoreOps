@@ -302,8 +302,9 @@ describe("/health and the environment", () => {
 // ── the Worker: the scheduled jobs ────────────────────────────────────────────
 
 describe("the scheduled jobs compare the two before anything", () => {
-  const NIGHTLY_DUE = { cron: "0 7 * * *", at: "2026-07-15T07:00:00Z" }; // 03:00 in Toronto
-  const MONDAY_DUE = { cron: "0 13 * * MON", at: "2026-09-28T13:00:00Z" }; // Monday 09:00 in Toronto
+  // Card K3: one expression for every firing; the handler tells the jobs apart by the Toronto clock.
+  const NIGHTLY_DUE = { cron: "0 7,8,13,14 * * *", at: "2026-07-15T07:00:00Z" }; // 03:00 in Toronto
+  const MONDAY_DUE = { cron: "0 7,8,13,14 * * *", at: "2026-09-28T13:00:00Z" }; // Monday 09:00 in Toronto
   const fire = (f: { cron: string; at: string }, env: Record<string, unknown>) => worker.scheduled({ scheduledTime: new Date(f.at).getTime(), cron: f.cron }, env as never);
 
   async function run(mark: string | null, workerEnv: string | undefined) {
@@ -316,7 +317,7 @@ describe("the scheduled jobs compare the two before anything", () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
       await fire(NIGHTLY_DUE, env);
-      await fire({ cron: "0 8 * * *", at: "2026-07-15T08:00:00Z" }, env); // the keep-awake firing
+      await fire({ cron: "0 7,8,13,14 * * *", at: "2026-07-15T08:00:00Z" }, env); // the keep-awake firing
       await fire(MONDAY_DUE, env);
       const logs = spy.mock.calls.map((c) => JSON.stringify(c[0]));
       const audits = await q<{ action: string }>(db.ownerUrl, "select action from ops.audit_log order by timestamp");

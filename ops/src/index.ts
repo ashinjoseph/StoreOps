@@ -26,10 +26,11 @@
 import rpcContractJson from "../contracts/rpc.json";
 import rpcOpsJson from "../contracts/rpc-ops.json";
 import { runWeeklyCommissions } from "./cron";
-import { isBackupCron, runNightlyFiring } from "./backup/nightly";
+import { runNightlyFiring } from "./backup/nightly";
 import { backupStorage, isBackupBucket } from "./backup/storage";
 import { connect } from "./db/client";
 import { connectionString, DbNotConfiguredError } from "./db/connection";
+import { keepDatabaseAwake } from "./db/keep-awake";
 import { EXPORT_PREFIX, handleExport } from "./exports/route";
 import { checkRole } from "./db/role-check";
 import { healthProblem, markPage, readMark, scheduledMayRun, workerEnvironment, type Environment } from "./environment";
@@ -38,6 +39,7 @@ import { handlePublic, publicView } from "./public/pages";
 import { handleTicketUpload, handleUpload, handleView, UPLOAD_PATH, VIEW_CSP, VIEW_PREFIX, type ReceiptRouteDeps } from "./receipts/routes";
 import { bucketStorage, isBucket } from "./receipts/storage";
 import { TICKET_PREFIX } from "./receipts/tickets";
+import { jobAt } from "./schedule";
 import { notFound } from "./router";
 import { mergeOpsContract, parseRpcContract, type RpcContract } from "./rpc/contract";
 import { ERROR_PREFIXED, handlers, resolveSession } from "./rpc/registry";
@@ -239,24 +241,30 @@ export default {
     return timed(secure(await route(request, env), path, path.startsWith(VIEW_PREFIX) ? { csp: VIEW_CSP } : {}), t0, path);
   },
   /**
-   * The scheduled jobs (wrangler.toml [triggers]). Each is independent of the other.
+   * The scheduled jobs (wrangler.toml [triggers]: ONE expression, the four UTC hours that can be 03:00 or 09:00 in
+   * Toronto, every day; card K3, src/schedule.ts). Each job is independent of the other.
    *   FIRST, for every firing (card K2): the Worker's OPS_ENVIRONMENT against the database's ops.environment, one
    *     statement (environment.ts scheduledMayRun). Unless the two say the same, nothing below runs: one log line.
-   *   The nightly copy's two crons (src/backup/nightly.ts): scheduled for both UTC hours that can be 03:00 in
-   *     Toronto; the copy is made only at the one that is 03:00 there, and the other makes one trivial read
-   *     (the keep-awake, card P2-10). A failed copy is audited and logged and is never thrown, so it cannot
-   *     touch the Monday run.
-   *   Every other firing is the Monday commission cron (src/cron.ts), exactly as before: both UTC hours that
-   *     can be 09:00 in Toronto; runWeeklyCommissions does nothing unless this one is. It throws when the run
+   *   THEN what the firing is, from its scheduled time alone on the Toronto clock (schedule.ts jobAt); the cron
+   *     string is read once, for the guard's log line, and never decides anything (a test fails if it does):
+   *   03:00 in Toronto: the nightly copy (src/backup/nightly.ts). A failed copy is audited and logged and is never
+   *     thrown, so it cannot touch the Monday run.
+   *   09:00 in Toronto on a Monday: the commission run (src/cron.ts), exactly as before. It throws when the run
    *     fails, so Cloudflare records the failure.
+   *   Anything else: one trivial read (the keep-awake, card P2-10: every firing reaches the database, so a free
+   *     hosted project is never idle long enough to be paused). It never throws.
    */
   async scheduled(controller: { scheduledTime: number; cron?: string }, env: Env, _ctx?: unknown): Promise<void> {
     if (!(await scheduledMayRun(async () => connect(connectionString(env)), env, controller.cron, (entry) => console.error(entry)))) return;
-    if (isBackupCron(controller.cron)) {
+    const job = jobAt(new Date(controller.scheduledTime));
+    if (job === "keep_awake") {
+      await keepDatabaseAwake(async () => connect(connectionString(env)), (entry) => console.error(entry));
+      return;
+    }
+    if (job === "nightly_copy") {
       // The scheduled time plus the time that has passed since (performance.now only moves forward), so the audit row can say how long the copy took.
       const t0 = performance.now();
-      // runNightlyFiring: the copy when it is 03:00 in Toronto, else one trivial read (the keep-awake: every
-      // daily firing reaches the database, so a free hosted project is never idle long enough to be paused).
+      // runNightlyFiring: the copy (it checks the hour again: were it ever not 03:00, it would make the keep-awake read instead).
       await runNightlyFiring({
         openDb: async () => connect(connectionString(env)),
         storage: isBackupBucket(env.BACKUPS) ? backupStorage(env.BACKUPS) : null,

@@ -2828,3 +2828,26 @@ every tab equal to its snapshot cell for cell with nothing fetched (no read was 
 Changed: `ops/test/cutover-tool.test.ts` (the fixture's config tab now has the two rows, so 6 left-out config rows,
 not 4, and the "not loaded" list names them), `ops/test/config.test.ts` (the two keys listed as left out of the
 registry). New tests written first and seen failing against the code at fa13f4e.
+
+**One schedule per Worker: the scheduled jobs are told apart by the Toronto clock (card K3).** Each Worker had four
+cron triggers (two for the nightly copy, two for the Monday commission run), and Cloudflare's Workers Free plan
+allows 5 per account, every Worker together: the production Worker could not have been deployed beside staging.
+Now both sections of `ops/wrangler.toml` name ONE expression, `0 7,8,13,14 * * *` (the four UTC hours that can be
+03:00 or 09:00 in Toronto, every day, no weekday field), and the handler decides what a firing is from its scheduled
+time alone (`jobAt` in the new `ops/src/schedule.ts`): 03:00 in Toronto is the nightly copy, 09:00 on a Monday the
+commission run (paused setting, audit, failure thrown, as before), anything else the keep-awake read. It never
+branches on `controller.cron` (read once, for the environment guard's log line), so neither a string compared with
+the host's nor a weekday number can stop a job again. The guard still runs first, once per firing, and a firing
+sends its one statement and then exactly what its job sends; a failed copy is still never thrown, a failed run
+still is. "Make a copy now" and "Run engine" are untouched. `isBackupCron`, `BACKUP_SCHEDULES` and `CRON_SCHEDULES`
+are gone. The production step "make room for four more schedules" is no longer needed: this app holds 2 of the
+account's 5 (1 with staging removed). Recorded in ADR-0028 ("Changed"); docs: `hosted-deploy.md`, `backups.md`,
+`commissions.md`. New `ops/test/schedule.test.ts` walks every firing of every day of 2026 and 2027 through the one
+decision (365 copies and 52 runs a year, never two jobs in one firing, never a job at a wrong local hour), pins what
+each firing sends, and runs one invented week (28 firings) through the real handler.
+
+Changed tests: `cron` (the two schedule tests now pin one expression per section, field by field; the Monday walk
+covers the four hours), `backup-run` (the two-year walk covers the four hours and agrees with `jobAt`; the handler
+fired with the one expression), `keep-awake` (the per-cron loop dropped), `staging-config` (one expression, not
+four), `environment-marker` (fired with the one expression), `production-config` (pins the production Worker's one
+expression). New tests written first and seen failing against the code at 71c9492.

@@ -36,7 +36,7 @@ To turn hosted staging back on later, see "Production", "Hosted staging again".
 | 2b | Environment check (card K2) | Asks the database `OPS_DB_OWNER_URL` points at which environment it is (`ops.environment`) | it says **production** (or **local**): *The database that the GitHub secret OPS_DB_OWNER_URL points at says it is production, not staging: the staging workflow stopped before touching it* |
 | 3 | Buckets | Makes the two staging buckets, `storeops-receipts-staging` and `storeops-backups-staging`, if they are not there yet | Cloudflare refuses |
 | 4 | Migrate | The environment check again, then brings the staging database's tables up to date, signed in as `ops_owner`, over an encrypted connection whose certificate is checked against Supabase's own certificate; a database not marked yet is then marked **staging**, and the summary says so in one line | a migration fails, or the certificate does not check out |
-| 5 | Deploy | `wrangler deploy --env staging`: the Worker `storeops-ops-staging`, its page, its four schedules, its database link and its two buckets | Cloudflare refuses |
+| 5 | Deploy | `wrangler deploy --env staging`: the Worker `storeops-ops-staging`, its page, its one schedule (card K3: one cron expression; a deploy replaces whatever schedules the Worker had), its database link and its two buckets | Cloudflare refuses |
 | 6 | Health gate | Asks the new address's `/health` for up to a minute; it must also say its database is **staging** | it never answers "healthy", or the Worker and its database say different environments |
 | 7 | Seed | Only when you set the variable `OPS_STAGING_SEED` to `fictional`: loads the fictional store into the **empty** staging database ("Try it with the fictional store" below). Otherwise says *not asked for* | a setting it needs is missing or too weak, the variable has another value, or the database holds something that is not the fictional store |
 | 8 | Sign-in check | When the seed loaded the store (or found it there): signs in once, as the fictional admin, at the new address, and signs out | the PIN is refused (the two `PIN_PEPPER` values differ) |
@@ -435,12 +435,16 @@ production shows nothing.
    **`storeops-ops`**, **Deploy**. Then **storeops-ops**, **Settings**,
    **Variables and Secrets**, **Add**, type **Secret**, name `PIN_PEPPER`, paste,
    **Deploy**. (The first production run replaces the Hello World code.)
-3. **Room for four more schedules.** The Workers Free plan allows 5 schedules
-   per account; staging's Worker has 4 and production needs 4. Before the first
-   production run, either remove the staging Worker's schedules (**Workers &
-   Pages**, **storeops-ops-staging**, **Settings**, **Trigger events**: delete
-   the four; staging is paused by then) or move to the Workers Paid plan (US$5 a
-   month). Otherwise the deploy is refused. See "What this costs".
+3. **Schedules: nothing to do (card K3).** Each Worker has ONE schedule (one
+   cron expression, `0 7,8,13,14 * * *`), and the Workers Free plan allows 5 per
+   account, every Worker together. With staging still deployed this app holds
+   **2** (staging's and production's); with staging removed, **1**. The next
+   staging deploy replaces the staging Worker's four old schedules with its one
+   (Cloudflare: "When deploying a Worker with Wrangler any previous Cron Triggers
+   are replaced with those specified in the `triggers` array"). Only if the
+   account's other Workers hold more than 3 between them would the first
+   production deploy be refused: look once at **Workers & Pages**, each Worker,
+   **Settings**, **Trigger events**. See "What this costs".
 4. **The GitHub environment and its secrets.** GitHub, the repository's
    **Settings**, **Environments**, **New environment**, name `production`,
    **Configure environment**:
@@ -497,7 +501,7 @@ be true, or its first run stops at the environment check:
 2. **Its own secrets**: `OPS_DB_OWNER_URL` and `OPS_DB_CA_CERT` for that
    database, and the staging Hyperdrive config (`[env.staging]` in
    `ops/wrangler.toml`) pointed at it.
-3. Its schedules fit the plan again (step 3 above).
+3. Its schedule fits the plan (step 3 above: one per Worker, 2 of the account's 5 with both deployed).
 
 ## What each failure message means
 
@@ -554,12 +558,13 @@ be true, or its first run stops at the environment check:
 ## Keeping the free database awake
 
 A free Supabase project is paused after about a week without enough database
-activity. The Worker keeps it awake by itself: its nightly-copy schedule fires
-twice every day (07:00 and 08:00 UTC), one firing makes the nightly copy and
-the other makes one small read of the database. Every day, whatever happens to
-the copy, the database is asked something at least once.
+activity. The Worker keeps it awake by itself: its one schedule fires four
+times every day (07:00, 08:00, 13:00 and 14:00 UTC; card K3); one firing makes
+the nightly copy, on Mondays one makes the commission run, and every other one
+makes one small read of the database. Every day, whatever happens to the copy,
+the database is asked something at least three times.
 
-It stops if the Worker is not deployed (or is deleted), if its schedules are
+It stops if the Worker is not deployed (or is deleted), if its schedule is
 removed, or if the database link is broken (the Worker's log then shows
 `keep_awake.failed` each day). Supabase emails a warning about a week before it
 pauses a project; opening the project in the dashboard also counts as
@@ -593,9 +598,9 @@ rely on instead.
 
 | Setting (where) | What we assume | Cloudflare's page says (Dec 10, 2026) | Pinned by |
 |---|---|---|---|
-| `crons = ["0 13 * * MON", "0 14 * * MON", "0 7 * * *", "0 8 * * *"]` (`[triggers]`, `[env.staging.triggers]`) | five fields, UTC; the weekday by name | [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/): "Days of the week go from 1 = Sunday to 7 = Saturday … To avoid ambiguity you may prefer to use the three-letter abbreviations (e.g. `SUN` rather than 1)." | `test/cron.test.ts`, `test/staging-config.test.ts` |
+| `crons = ["0 7,8,13,14 * * *"]` (`[triggers]`, `[env.staging.triggers]`; card K3) | ONE expression per Worker; five fields, UTC; a comma list in the hours; no weekday (`*`), so its numbering cannot matter; the handler tells the jobs apart by the Toronto clock, never by this string | [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/): "Cloudflare supports cron expressions with five fields"; its table lists for Hours "0-23" with the characters "\* , - /" (the comma list); "Cron Triggers execute on UTC time." And: "Days of the week go from 1 = Sunday to 7 = Saturday" (why there is no weekday) | `test/cron.test.ts` (field by field), `test/staging-config.test.ts`, `test/production-config.test.ts`, `test/schedule.test.ts` |
 | `[triggers]` written again under `[env.staging]` | an environment inherits `triggers`; writing it again changes nothing | [Configuration](https://developers.cloudflare.com/workers/wrangler/configuration/): "The majority of keys are inheritable … Bindings, such as `vars` or `kv_namespaces`, are not inheritable." `triggers` is listed among the inheritable keys. Also: "When deploying a Worker with Wrangler any previous Cron Triggers are replaced with those specified in the `triggers` array" | `test/staging-config.test.ts` (read through wrangler's own reader) |
-| Schedules per account | 5 on the Free plan | [Limits](https://developers.cloudflare.com/workers/platform/limits/): "Number of Cron Triggers per account: 5 (Free), 1,000 (Paid)" | not testable: "Your one-time steps for production", step 3 |
+| Schedules per account | 5 on the Free plan; this app holds 1 per Worker (card K3) | [Limits](https://developers.cloudflare.com/workers/platform/limits/): "Number of Cron Triggers per account: 5 (Free), 1,000 (Paid)". That one expression with a comma list counts as one trigger is not said in so many words: the page counts triggers, and a trigger is one entry of `crons` | one expression per section: `test/cron.test.ts`; the account's count is not testable ("Your one-time steps for production", step 3) |
 | `compatibility_date = "2026-11-01"`, `compatibility_flags = ["nodejs_compat"]` | the `pg` driver needs Node compatibility; the flag is harmless | [Hyperdrive, Get started](https://developers.cloudflare.com/hyperdrive/get-started/): "For compatibility dates of `2026-08-04` or later, Workers … enable both `nodejs_compat` and `nodejs_compat_v2` by default … Existing projects do not need to remove them." Our date is later, so the flag is now redundant, not wrong | `test/staging-config.test.ts` (same in both environments) |
 | `main`, `[build] command` | inherited by `[env.staging]` | [Configuration](https://developers.cloudflare.com/workers/wrangler/configuration/), "Inheritable keys": `main`, `build`, `triggers` are inheritable | `test/staging-config.test.ts` |
 | `[assets] directory, binding = "ASSETS", run_worker_first = true` | every request reaches the Worker first (security headers, the staging line) and the page is fetched through `env.ASSETS` | [Static assets, binding](https://developers.cloudflare.com/workers/static-assets/binding/): "`run_worker_first = true` will unconditionally invoke your Worker script" | `test/staging-config.test.ts`, `test/worker.test.ts` |
@@ -641,9 +646,9 @@ relying on them. Only the R2 figures were read from the page itself, on Dec 6.
 
 | What the app turns on | Free allowance | Billing unit, and rounding | What this app uses (staging; production would be the same size or smaller) | Cost | Pricing page, and when read |
 |---|---|---|---|---|---|
-| **The Worker** `storeops-ops-staging` (Workers Free plan): requests and CPU | 100,000 requests a day; 10 ms of processing per request or per scheduled run | On the Free plan a limit, not a bill: past it requests fail. On the Paid plan (US$5 a month) 10 million requests and 30 million ms a month are included, then billed by the million requests and the million ms (rounding on the Paid plan: not recorded here) | a few hundred requests a day; 6 scheduled runs a day. Signing in and the nightly copy are the two that can pass 10 ms (next section) | $0 | [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) and [limits](https://developers.cloudflare.com/workers/platform/limits/): read Dec 5, 2026 (not re-checked on Dec 7) |
+| **The Worker** `storeops-ops-staging` (Workers Free plan): requests and CPU | 100,000 requests a day; 10 ms of processing per request or per scheduled run | On the Free plan a limit, not a bill: past it requests fail. On the Paid plan (US$5 a month) 10 million requests and 30 million ms a month are included, then billed by the million requests and the million ms (rounding on the Paid plan: not recorded here) | a few hundred requests a day; 4 scheduled runs a day per Worker (card K3). Signing in and the nightly copy are the two that can pass 10 ms (next section) | $0 | [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) and [limits](https://developers.cloudflare.com/workers/platform/limits/): read Dec 5, 2026 (not re-checked on Dec 7) |
 | **Static assets** (`[assets]`: the page and its script, served through the Worker with `run_worker_first = true`, so each request is also a Worker request) | not recorded in this guide: assets are served through the Worker, so they count as its requests | as the Worker's requests | the page and one script per page load | $0 | [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/): assets allowance not read (not re-checked on Dec 7) |
-| **The four schedules** (`[triggers]`: Monday 09:00 Toronto twice, nightly copy 03:00 twice, so the hour is right in winter and summer) | 5 schedules per account on the Free plan | a count of schedules on the account, not a unit of usage | 4 per Worker, 6 runs a day (the second of each pair does nothing). **Staging and production each need 4: on the Free plan both cannot exist at once** | $0 within 5; a second set needs the Paid plan | [Workers limits](https://developers.cloudflare.com/workers/platform/limits/): read Dec 5, 2026 (not re-checked on Dec 7) |
+| **The schedule** (`[triggers]`: ONE cron expression, `0 7,8,13,14 * * *`; card K3. The handler makes the nightly copy at the firing that is 03:00 in Toronto, the commission run at the one that is Monday 09:00, and the keep-awake read at every other) | 5 cron triggers per account on the Free plan, every Worker together | a count of schedules on the account, not a unit of usage | **1 per Worker**: 2 with staging and production both deployed, 1 with staging removed; 4 runs a day per Worker | $0 | [Workers limits](https://developers.cloudflare.com/workers/platform/limits/): "Number of Cron Triggers per account: 5 (Free), 1,000 (Paid)", read Dec 10, 2026 |
 | **Placement** (`[placement] region = "aws:us-west-2"`) | no separate charge recorded | none recorded | one hint on the Worker | $0 (no charge recorded; not re-checked on Dec 7) | [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) (not re-checked on Dec 7) |
 | **Hyperdrive** (binding `HYPERDRIVE`, caching off) | 100,000 database statements a day on the Free plan (unlimited on Paid); caching and pooling are not charged | a limit on the Free plan, not a bill | a few thousand statements a day | $0 | [Hyperdrive pricing](https://developers.cloudflare.com/hyperdrive/platform/pricing/): read Dec 5, 2026 (not re-checked on Dec 7) |
 | **R2, Standard storage** (all four buckets: `storeops-receipts`, `storeops-backups`, and the two `-staging` ones; no storage class is set on any, so each is Standard; the receipts bucket has a retention lock, the backups bucket a rule that **deletes** after 90 days) | first 10 GB-month of storage, 1 million Class A and 10 million Class B operations a month | per GB-month, per million Class A, per million Class B; **usage is rounded up to the next billing unit** | the nightly copy, a few MB a night (about 120 MB a month until the 90-day rule removes old copies); receipt photos | $0. Beyond the allowance: US$0.015 per GB-month (read Dec 5; not re-checked on Dec 7) | [R2 pricing](https://developers.cloudflare.com/r2/pricing/): read Dec 6, 2026 (the allowance), Dec 5 (the storage price, not re-checked on Dec 7) |
@@ -652,7 +657,7 @@ relying on them. Only the R2 figures were read from the page itself, on Dec 6.
 | **GitHub Actions** (the workflows in `.github/workflows/`) | **the repository is public, so its minutes are free** | minutes, rounded up per job on the plans that bill them | about 5 minutes a run (install, checks, deploy) | $0 | [GitHub Actions billing](https://docs.github.com/en/billing/managing-billing-for-your-products/managing-billing-for-github-actions/about-billing-for-github-actions): not read (not re-checked on Dec 7); the repository's visibility is the fact that matters: **if it is ever made private, minutes count against the plan** |
 | **The production Worker** `storeops-ops` (card K2; a second Worker) | 100 Workers per account (Free); requests and processing are counted per account, not per Worker | as the staging Worker's row | the same size as staging | $0 | [Workers limits](https://developers.cloudflare.com/workers/platform/limits/): "Number of Workers: 100 (Free)", read Dec 10, 2026; [pricing](https://developers.cloudflare.com/workers/platform/pricing/): "Requests to static assets are free and unlimited" (but with `run_worker_first` each page request is a Worker request), read Dec 10, 2026 |
 | **A second Hyperdrive config** (production; card K2) | 10 configurations per account (Free), 25 (Paid; 100 since Nov 11 per Cloudflare's changelog) | a count, not a unit of usage; statements as the Hyperdrive row above | 2 configurations | $0 | [Hyperdrive limits](https://developers.cloudflare.com/hyperdrive/platform/limits/): "Maximum configured databases: 10 per account (Free)", read Dec 10, 2026 |
-| **Four more schedules** (production's `[triggers]`; card K2) | **5 per account on the Free plan, in all** | a count of schedules on the account | 4 for production; staging's 4 must be deleted first (step 3), or the Paid plan | $0 if staging's are deleted; otherwise the deploy is refused on Free, or US$5 a month for Paid | [Workers limits](https://developers.cloudflare.com/workers/platform/limits/): "Number of Cron Triggers per account: 5 (Free), 1,000 (Paid)", read Dec 10, 2026 |
+| **One more schedule** (production's `[triggers]`; cards K2, K3) | **5 per account on the Free plan, in all** | a count of schedules on the account | 1 for production, beside staging's 1 (nothing to delete) | $0 while the account's other Workers hold 3 or fewer | [Workers limits](https://developers.cloudflare.com/workers/platform/limits/): "Number of Cron Triggers per account: 5 (Free), 1,000 (Paid)", read Dec 10, 2026 |
 | **The GitHub environment `production`** (required reviewers, environment secrets; card K2) | not recorded | not recorded | one environment | **not re-checked**: GitHub's page on environments was not read (no GitHub documentation search here). Required reviewers on environments are documented by GitHub for public repositories; check the page before relying on it | [GitHub: deployments and environments](https://docs.github.com/en/actions/deployment/targeting-different-environments/using-environments-for-deployment): **not re-checked** |
 
 ### What can make this cost money
@@ -666,8 +671,9 @@ relying on them. Only the R2 figures were read from the page itself, on Dec 6.
   or the configuration say to
   (`tests/suites/no-archive-class.js`). The backups' 90-day rule is
   different: it deletes, which is free.
-- **A second set of schedules on the Free plan.** The account allows 5; the
-  Worker needs 4. Production's own 4 do not fit beside staging's.
+- **More schedules on the Free plan.** The account allows 5, every Worker
+  together; this app's Workers have one each (card K3). A change that adds a
+  cron expression must count the account's schedules first.
 - **The Workers Paid plan** (US$5 a month).
   The fix for the 10 ms limit if sign-in or the nightly copy hits it; it is a
   decision, not a default.
@@ -703,8 +709,9 @@ relying on them. Only the R2 figures were read from the page itself, on Dec 6.
   stopped (*Worker exceeded CPU time limit*). The rehearsal is where this is
   found out; if sign-in or the copy fails that way, the fix is the Workers
   Paid plan (US$5 a month), not a code change.
-- **5 schedules per account** (Workers Free). Staging uses 4. Production will
-  need its own 4: on the Free plan both cannot exist at once.
+- **5 schedules per account** (Workers Free). Staging uses 1 and production 1
+  (card K3: one cron expression per Worker, the jobs told apart by the Toronto
+  clock).
 - **50 outgoing requests per request** (Workers Free): far above what one
   request of this app makes.
 - **The app's size:** about 2.2 MB, 0.44 MB compressed, against a limit of

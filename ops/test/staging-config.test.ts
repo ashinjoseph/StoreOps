@@ -11,8 +11,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { unstable_readConfig } from "wrangler";
 import { parse } from "yaml";
 import { describe, expect, it } from "vitest";
-import { BACKUP_SCHEDULES } from "../src/backup/nightly";
-import { CRON_SCHEDULES } from "../src/cron";
+import { SCHEDULE } from "../src/schedule";
 
 const OPS = new URL("../", import.meta.url);
 const WORKFLOW_PATH = new URL("../../.github/workflows/ops-staging-deploy.yml", import.meta.url);
@@ -77,9 +76,12 @@ describe("wrangler.toml: the staging environment", () => {
     expect(staging.compatibility_flags).toEqual(top.compatibility_flags);
   });
 
-  it("fires the same four crons as the top level, which are the commission run's two and the nightly copy's two", () => {
-    expect(top.triggers.crons).toEqual([...CRON_SCHEDULES, ...BACKUP_SCHEDULES]);
-    expect(staging.triggers.crons).toEqual(top.triggers.crons);
+  // Card K3: the Workers Free plan allows 5 cron triggers per ACCOUNT, so each Worker has ONE expression, and the
+  // handler tells the nightly copy, the Monday run and the keep-awake apart by the Toronto clock (src/schedule.ts).
+  it("fires ONE cron expression, the same as the top level's and the code's: the four UTC hours, every day", () => {
+    expect(top.triggers.crons).toEqual([SCHEDULE]);
+    expect(staging.triggers.crons).toEqual([SCHEDULE]);
+    expect(SCHEDULE).toBe("0 7,8,13,14 * * *");
   });
 
   // Card R8: a call makes several queries one after another, so the Worker runs next to the database (Oregon),
@@ -98,10 +100,10 @@ describe("wrangler.toml: the staging environment", () => {
     expect(guide("hosted-deploy.md")).toContain("aws:us-west-2");
   });
 
-  it("the placement change left the Hyperdrive ids and the crons exactly as they were", () => {
+  it("the placement change left the Hyperdrive ids as they were; the crons are the one expression of card K3", () => {
     expect(top.hyperdrive).toEqual([{ binding: "HYPERDRIVE", id: PLACEHOLDER }]);
     expect(staging.hyperdrive).toEqual([{ binding: "HYPERDRIVE", id: STAGING_HYPERDRIVE_ID }]);
-    const crons = ["0 13 * * MON", "0 14 * * MON", "0 7 * * *", "0 8 * * *"];
+    const crons = ["0 7,8,13,14 * * *"];
     expect(top.triggers.crons).toEqual(crons);
     expect(staging.triggers.crons).toEqual(crons);
   });

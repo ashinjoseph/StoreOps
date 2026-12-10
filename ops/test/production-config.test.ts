@@ -10,6 +10,7 @@ import { parse } from "yaml";
 import { describe, expect, it } from "vitest";
 import { checkSecrets, hyperdriveIds, hyperdriveProblem, main, PLACEHOLDER_HYPERDRIVE_ID, preflight, PRODUCTION_SETTINGS, publicTimings } from "../tools/production";
 import { healthGate, type Runner } from "../tools/staging";
+import { SCHEDULE } from "../src/schedule";
 
 const OPS = new URL("../", import.meta.url);
 const PROD_PATH = new URL("../../.github/workflows/ops-production-deploy.yml", import.meta.url);
@@ -261,5 +262,15 @@ describe("wrangler.toml: OPS_ENVIRONMENT", () => {
     const cfg = (env?: string) => unstable_readConfig({ config: new URL("wrangler.toml", OPS).pathname, ...(env ? { env } : {}) });
     expect(cfg().vars).toEqual({ OPS_ENVIRONMENT: "local" });
     expect(cfg("staging").vars).toEqual({ OPS_ENVIRONMENT: "staging" });
+  });
+});
+
+// ---- wrangler.toml: the production Worker's schedule (card K3) ------------------------------------------------
+
+describe("wrangler.toml: the production Worker's cron triggers", () => {
+  it("ONE expression (the account's Free plan allows 5 cron triggers in all, and staging holds one): the four UTC hours, every day, the code's", () => {
+    const top = unstable_readConfig({ config: new URL("wrangler.toml", OPS).pathname });
+    expect(top.triggers.crons).toEqual([SCHEDULE]);
+    expect(SCHEDULE).toBe("0 7,8,13,14 * * *");
   });
 });

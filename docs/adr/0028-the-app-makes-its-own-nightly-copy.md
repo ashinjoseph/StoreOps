@@ -125,3 +125,41 @@ a copy; an app that "tidies" old copies and removes the one that was needed.
 - **One transaction per table.** Simpler and lighter on the database, but
   a till closed while the copy runs would be in one table's file and not
   another's, and no restore could tell. A test pins the single transaction.
+
+## Changed (Dec 10, card K3): one schedule per Worker, the job told by the Toronto clock
+
+The copy's two cron expressions (`0 7 * * *`, `0 8 * * *`) and the Monday
+commission run's two (`0 13 * * MON`, `0 14 * * MON`) are now ONE expression per
+Worker, `0 7,8,13,14 * * *`, in both sections of `ops/wrangler.toml`. The
+scheduled handler decides what a firing is from its scheduled time alone, on the
+Toronto wall clock (`jobAt` in `ops/src/schedule.ts`): 03:00 any day is the copy,
+09:00 on a Monday is the commission run, anything else is the keep-awake read.
+It never branches on `controller.cron` (read once, for the environment guard's
+log line).
+
+**Why.** The Workers Free plan allows 5 cron triggers per account, every Worker
+together (Cloudflare's limits page, read Dec 10: "Number of Cron Triggers per
+account: 5 (Free)"); four per Worker left no room for production beside
+staging, and the store's rule is that hosting costs nothing. And telling the
+jobs apart by comparing the cron string with ours was one more thing only the
+host could prove: on Dec 10 the weekday written `1` turned out to mean Sunday
+there, every test passed, and the Monday run never happened. With no weekday
+field and no string comparison, neither can go wrong again.
+
+**What stays.** One copy a night at 03:00 in Toronto, on the clock-change nights
+too (a test walks every firing of every day of 2026 and 2027 through the one
+decision: 365 copies and 52 Monday runs a year, never two jobs in one firing).
+The environment guard (ADR-0045) still runs first, once per firing. A failed
+copy is still never thrown; a failed run still is. What a firing sends is the
+guard's one statement and then the job's own, as before. The two jobs can never
+be due in the same firing (an hour is not both 3 and 9); if they ever were, the
+copy would be made (it never throws) and the run would wait.
+
+**Cost.** Two more firings a day per Worker that only read (`select now()`):
+four statements more a day on six days of the week, one more on Mondays.
+
+**Rejected.** *Two expressions (one per job)*: still two triggers per Worker,
+and the handler would again tell them apart by the string. *Every hour*
+(`0 * * * *`): one trigger too, but 24 runs a day for 2 jobs, each one a
+database connection and a statement. *The Paid plan* (US$5 a month): the store's
+rule is that hosting costs nothing.
