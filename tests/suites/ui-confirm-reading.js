@@ -17,7 +17,7 @@
 const H = require('./_lib/harness');
 const t = H.suite('A reading to the books in one step (Dec 11)');
 
-const NEEDED = ['esc', 'money', 'receiptForeign_', 'receiptAmount_', 'rpcCodeOf_', 'plainRpcMessage_', 'purchaseErr_',
+const NEEDED = ['esc', 'money', 'receiptPdfHTML_', 'receiptForeign_', 'receiptAmount_', 'rpcCodeOf_', 'plainRpcMessage_', 'purchaseErr_',
   'readingStoreOf_', 'readingStoreName_', 'readingConfirmHTML_', 'readingAddLabel_', 'openReadingConfirm_', 'submitReading_'];
 const ORIGINAL = 'ro0123456789abcdef01234567';
 const NEXT = 'ro76543210fedcba9876543210';
@@ -114,6 +114,7 @@ H.uiScripts().forEach(([label, js]) => {
     t.ok(label + ': the store the reading says is on; the names escaped', /class="payroll-btn" data-reading-store="vape"/.test(b) && /class="payroll-btn payroll-btn-secondary" data-reading-store="cstore"/.test(b) && /Fictional &lt;i&gt;Vape&lt;\/i&gt; Co/.test(b));
     t.ok(label + ': one button that says what it does; the full review beside it', /id="rdAdd">Add to Fictional &lt;i&gt;Vape&lt;\/i&gt; Co&#39;s books</.test(w.actions()) && /id="rdFull">Check every field</.test(w.actions()));
     t.ok(label + ': no reason box when nothing failed', !/id="rdReason"/.test(b));
+    t.ok(label + ': the PDF is shown in the sheet, with "Open the PDF" below it', /<iframe src="blob:fictional" title="The PDF original"/.test(w.els.rcptBig.innerHTML) && /id="rcptOpenPdf"/.test(w.els.rcptBig.innerHTML));
 
     // ── Added: one call, a toast, the next one opens ──
     await w.add();

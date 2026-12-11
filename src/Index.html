@@ -8720,6 +8720,15 @@
   }
 
   // GET an original with the session in a header; a blob URL, remembered so it is revoked later.
+  // A PDF original shown in the page (Dec 11, the owner), from the blob the page has already fetched: no
+  // second download, nothing more from the server. "Open the PDF" stays below it, for the whole document in
+  // the phone's own viewer (an iPhone may show only the first page in the frame). The frame is a PDF the server
+  // checked is one when it was kept (receipts/sniff.ts), never a page of the app.
+  function receiptPdfHTML_(url, buttonId, height) {
+    return '<iframe src="' + esc(url) + '" title="The PDF original" style="width:100%;height:' + esc(height || '60vh') + ';border:0;border-radius:8px;background:#fff;display:block"></iframe>' +
+      '<button class="btn-primary" id="' + esc(buttonId) + '" style="margin:10px">Open the PDF</button>';
+  }
+
   async function fetchReceiptOriginal_(id) {
     let res;
     try {
@@ -9635,7 +9644,7 @@
         url = o.url;
         const big = $('rcptBig');
         if (isPdf) {
-          big.innerHTML = '<button class="btn-primary" id="rcptOpenPdf" style="margin:16px">Open the PDF</button>';
+          big.innerHTML = receiptPdfHTML_(url, 'rcptOpenPdf');
           $('rcptOpenPdf').onclick = () => { haptic(); window.open(url, '_blank', 'noopener'); };
         } else {
           big.innerHTML = '<img alt="Receipt original" src="' + esc(url) + '" style="max-width:100%;max-height:60vh;display:block">';
@@ -10250,7 +10259,7 @@
         if (!big) return;
         const pdf = String(st.type || original.contentType || it.contentType || '').indexOf('pdf') !== -1;
         if (pdf) {
-          big.innerHTML = '<button class="btn-primary" id="rcptOpenPdf" style="margin:10px">Open the PDF</button>';
+          big.innerHTML = receiptPdfHTML_(st.url, 'rcptOpenPdf', '50vh');
           $('rcptOpenPdf').onclick = () => { haptic(); window.open(st.url, '_blank', 'noopener'); };
         } else big.innerHTML = '<img alt="Receipt original" src="' + esc(st.url) + '" style="max-width:100%;max-height:45vh;display:block">';
       } catch (e) {
@@ -10362,7 +10371,7 @@
       return;
     }
     if (st.it.contentType === 'application/pdf') {
-      box.innerHTML = '<button class="btn-primary" id="rvOpenPdf" style="margin:16px">Open the PDF</button>';
+      box.innerHTML = receiptPdfHTML_(st.url, 'rvOpenPdf', st.large ? '75vh' : '45vh');
       $('rvOpenPdf').onclick = () => { haptic(); window.open(st.url, '_blank', 'noopener'); };
     } else {
       box.innerHTML = '<img alt="Receipt original" src="' + esc(st.url) + '" style="width:100%;display:block">';
@@ -11026,7 +11035,7 @@
         url = o.url;
         const box = $('rbOrig');
         if (o.type === 'application/pdf') {
-          box.innerHTML = '<button class="btn-primary" id="rbOpenPdf" style="margin:16px">Open the PDF</button>';
+          box.innerHTML = receiptPdfHTML_(url, 'rbOpenPdf');
           $('rbOpenPdf').onclick = () => { haptic(); window.open(url, '_blank', 'noopener'); };
         } else box.innerHTML = '<img alt="Receipt original" src="' + esc(url) + '" style="width:100%;display:block">';
       } catch (e) { const box = $('rbOrig'); if (box) box.textContent = e.message; }

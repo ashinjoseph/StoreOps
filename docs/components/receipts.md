@@ -1495,6 +1495,13 @@ Read from the code and the platforms' documentation, not yet tried on a phone:
 
 ## History
 
+- **Dec 11, 2026: a PDF is shown in the page.** Wherever an original opens
+  (the large view, the review, the one-step sheet, a receipt on the books) a
+  PDF is now shown in a frame from the blob the page had already fetched, with
+  *Open the PDF* kept below it for the whole document. No second download and
+  no new request: the same bytes as before. An iPhone may show only the first
+  page in the frame.
+
 - **Dec 11, 2026: a reading to the books in one step.** The owner: "the
   person who opens a new proposal should be able to confirm in the same go".
   Opening a reading now shows what was read and one button, *Add to <store>'s

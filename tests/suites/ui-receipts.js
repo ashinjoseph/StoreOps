@@ -109,7 +109,7 @@ const SCREEN = ['receiptSizeText_', 'receiptBusinessLabel_', 'receiptWhen_', 're
   'loadBusinessesTab', 'businessSignText_', 'businessCardHTML_', 'renderBusinessesTab', 'openBusinessEditSheet_', 'openBusinessSignSheet_',
   'legacyCents_', 'legacySupplierHTML_', 'legacySortedWords_', 'legacySpellingHTML_', 'legacyRowHTML_', 'legacyHTML_', 'legacyLoad_', 'legacyToggle_', 'legacyWire_', 'openLegacySpellingSheet_',
   // Card S6: the plain-words path of the file routes, the required marks and the early refusal, the pre-choices, a statement filed in one step.
-  'receiptFetchFailed_', 'receiptRequiredHTML_', 'receiptFieldErrHTML_', 'receiptEntryMissing_', 'receiptPreChosen_', 'receiptSheetToTop_', 'fileReceiptNotCounted_',
+  'receiptFetchFailed_', 'receiptRequiredHTML_', 'receiptFieldErrHTML_', 'receiptEntryMissing_', 'receiptPreChosen_', 'receiptSheetToTop_', 'fileReceiptNotCounted_', 'receiptPdfHTML_',
   // Dec 11: a reading to the books in one step.
   'readingStoreOf_', 'readingStoreName_', 'readingConfirmHTML_', 'readingAddLabel_', 'openReadingConfirm_', 'submitReading_'];
 const CALLS = ['rpcGetReceiptInbox', 'rpcSetReceiptAside', 'rpcSetReceiptBusiness', 'rpcGetBusinesses', 'rpcUpdateBusiness', 'rpcAddBusinessSign', 'rpcRemoveBusinessSign', 'rpcGetReceiptDraft', 'rpcEnterReceiptDraft',
@@ -271,6 +271,8 @@ H.uiScripts().forEach(([label, js]) => {
     // A PDF opens in a new tab from a blob URL.
     const d = world({ role: 'admin', fetch: () => ({ ok: true, status: 200, blob: async () => ({ type: 'application/pdf' }) }) });
     await d.fns.openReceiptSheet_(ALL.items[1], true);
+    // Dec 11: shown in the page from the same blob (no second request), "Open the PDF" kept below it.
+    t.ok(label + ': a PDF is shown in the page from its blob URL, fetched once, the button below it', /<iframe src="blob:[^"]*" title="The PDF original"/.test(d.els.rcptBig.innerHTML) && /<\/iframe><button class="btn-primary" id="rcptOpenPdf"/.test(d.els.rcptBig.innerHTML) && d.fetches.length === 1);
     d.els.rcptOpenPdf.onclick();
     t.ok(label + ': a PDF opens from a blob URL in a new tab, no opener', d.opened.length === 1 && /^blob:/.test(d.opened[0][0]) && d.opened[0][2] === 'noopener');
   })());

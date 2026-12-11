@@ -3072,3 +3072,9 @@ with a "Printed as" line, and adding it remembers the printed name as that suppl
 printed that way is matched without anyone choosing. Adding or changing a supplier stays a person's step. Tests in
 `ops/test/mcp-suppliers.test.ts` failed with the tool and the id taken out, and in `tests/suites/ui-confirm-reading.js`.
 
+**PDF receipts are shown in the page (Dec 11).** The owner asked for a preview instead of only an "Open the PDF"
+button. Where an original opens (its large view, the review, the one-step sheet and a receipt on the books) a PDF now
+shows in a frame, from the copy the page had already downloaded, with "Open the PDF" below it. No extra download or
+request, so nothing changes on the Cloudflare bill. An iPhone may show only the first page in the frame. Checks in
+`tests/suites/ui-receipts.js` and `tests/suites/ui-confirm-reading.js`.
+
