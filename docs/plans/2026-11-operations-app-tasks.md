@@ -997,8 +997,9 @@ whether a capped day should also stand out on the Schedule grid. Checks at landi
 1 skipped in 125 files; parity 1020 passed, 0 failed, 0 not ported; root suites 6,443 assertions in 66 suites
 under UTC and America/Toronto; docs guard 485.
 
-**Cards K7 and K8 merged to `main` on the owner's word (Dec 11)**, as 547c303; the production run waits for the
-owner's approval.
+**Cards K7, K8 and K9 merged to `main` on the owner's word (Dec 11).** K7 and K8 first, as 547c303; then the
+owner chose to ship the three together, so `main` moved to 21fad23 and the older production run, which had
+not been approved, was cancelled. One production run (21fad23) waits for the owner's approval.
 
 **A number that changes at the switch:** the first real dry run (P4-04) left 4 settings rows out on purpose.
 Once the Sheet's `config` tab has the two freeze settings (`app_read_only`, `app_moved_to_url`: card K1), the
