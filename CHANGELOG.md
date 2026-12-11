@@ -3006,3 +3006,11 @@ the confirm) in one go, so the books, the checks and the audit log are as before
 this path only. A failed check, such as a possible duplicate, stops it with nothing written and says why; sent again with
 a reason, it goes on. HST left blank stays blank. New suite `ops/test/quick-purchase.test.ts`, seen failing first.
 
+**Add a purchase in five taps (Dec 11, card UI-B2).** In the Operations app, admin and manager now add a slip on the
+Receipts screen in one form: the photo, the store (kept for the next slip), the supplier (typed, or tapped from the
+store's suppliers this month), the total and the date, then one button that says what it will do ("Add $82.14 to
+cstore"). If a check fails, such as a possible duplicate, it says why and asks for a reason, or lets the photo be set
+aside as a copy. Undo takes it off the books. "Only keep the photo" still sends a slip to type later. In the browser run
+a slip took 5 taps (it took a reviewer 22). A payroll admin and an employee keep today's add. New suite
+`ui-quick-purchase`, seen failing first; `ui-receipts` lifts the new functions, `ui-card-pad` counts the new card.
+

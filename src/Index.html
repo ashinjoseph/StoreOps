@@ -1351,6 +1351,10 @@
   html.ops-app .sched-err:empty { display: none; }
   html.ops-app .sched-note { color: #6a6e79; font-size: 12px; line-height: 1.4; margin-top: 8px; }
   /* end of card K7 */
+  /* Card UI-B2: the quick add's two store buttons (the chosen one filled) and its plain-text links */
+  html.ops-app .quick-store.on { background: #1a237e; color: #fff; border-color: #1a237e; }
+  html.ops-app .link-btn { background: none; border: 0; padding: 0; color: #1a56db; font-size: 14px; font-weight: 600; cursor: pointer; text-align: left; }
+  /* end of card UI-B2 */
 
   /* ── Operations app only (card K6): the Schedule on a phone ───────────────────────────────
      The owner, the day after going live: the schedule screen is difficult to operate. Measured at 390 and 320 wide:
@@ -8993,7 +8997,7 @@
       '<div style="font-size:11px;color:#6a6e79;margin-bottom:12px">Every purchase receipt or invoice is kept as it was received, for the books and for an audit. What is read from it counts for nothing until a person confirms it.</div>';
     // Cards UI-A1, UI-A2: what each store bought, above the add (the Operations app, for those who see every original).
     if (typeof isOpsApp_ === 'function' && isOpsApp_() && data && data.scope === 'all') html += '<div id="rcptSummary"></div>';
-    html += receiptAddHTML_(receiptState_.maxMb);
+    html += quickAddOffered_(data) ? quickAddHTML_(receiptState_.maxMb) : receiptAddHTML_(receiptState_.maxMb);
     if (data && data.scope === 'own') {
       html += '<div style="font-size:13px;font-weight:700;margin:14px 0 6px">What you added in the last ' + esc(data.days) + ' days</div>';
       if (!items.length) html += '<div style="font-size:12px;color:#6a6e79">Nothing yet.</div>';
@@ -9023,7 +9027,7 @@
     }
     view.innerHTML = html;
     if (typeof isOpsApp_ === 'function' && isOpsApp_() && data && data.scope === 'all') loadPurchaseSummary_(receiptState_.month || null);
-    wireReceiptAdd_();
+    if (quickAddOffered_(data)) wireQuickAdd_(); else wireReceiptAdd_();
     wireReceiptEmails_(view, receiptEmailCanSettle_());
     const all = items.concat((aside && aside.items) || [], (drafted && drafted.items) || []);
     const canEdit = !!(data && data.scope === 'all' && data.canSetAside);
@@ -9192,6 +9196,11 @@
     const end = purchaseMonthEnd_(s.month);
     return { from: s.cutover > start && s.cutover <= end ? s.cutover : start, to: end };
   }
+  // An error from a call, in the page's plain words ("You are not allowed to do that.", or the server's sentence).
+  function purchaseErr_(e) {
+    const raw = (e && e.message) || String(e);
+    return plainRpcMessage_(raw, rpcCodeOf_(raw), false);
+  }
   async function loadPurchaseSummary_(month) {
     const box = $('rcptSummary');
     if (!box) return;
@@ -9203,7 +9212,7 @@
       box.innerHTML = purchaseSummaryHTML_(s);
       wirePurchaseSummary_(box, s);
     } catch (e) {
-      box.innerHTML = '<div style="font-size:12px;color:#b91c1c;margin-bottom:12px">What the stores bought could not be loaded: ' + esc(plainRpcMessage_(e)) + '</div>';
+      box.innerHTML = '<div style="font-size:12px;color:#b91c1c;margin-bottom:12px">What the stores bought could not be loaded: ' + esc(purchaseErr_(e)) + '</div>';
     }
   }
   function wirePurchaseSummary_(box, s) {
@@ -9248,6 +9257,226 @@
         if (add && add.scrollIntoView) add.scrollIntoView({ behavior: 'smooth', block: 'start' });
       };
     });
+  }
+
+  // ── Add a purchase in a few taps (card UI-B2; ADR-0048): the Operations app, admin and manager ──
+  // The photo (or PDF) first, as today; then the store (two buttons, kept for the next slip), the supplier (typed, or
+  // one of the store's suppliers this month), the total and the day. One button adds it to the books through
+  // rpcQuickPurchase; a failed check comes back in words with a reason box. "Only keep the photo" is today's Send.
+  function quickAddOffered_(data) {
+    return typeof isOpsApp_ === 'function' && isOpsApp_() && !!data && data.scope === 'all' && !!state.me && (state.me.role === 'admin' || state.me.role === 'manager');
+  }
+  function quickAddHTML_(maxMb) {
+    const st = receiptState_.quickStore || '';
+    const storeBtn = (v, label) => '<button type="button" class="payroll-btn payroll-btn-secondary quick-store' + (st === v ? ' on' : '') + '" data-quick-store="' + esc(v) + '" aria-pressed="' + (st === v ? 'true' : 'false') + '" style="flex:1;min-height:48px">' + esc(label) + '</button>';
+    return '<div class="payroll-card card-pad" style="margin-bottom:12px" id="rcptAdd">' +
+      '<div style="font-size:15px;font-weight:700;margin-bottom:4px">Add a purchase</div>' +
+      '<div style="font-size:12px;color:#6a6e79;margin-bottom:10px">The photo or PDF is kept exactly as sent, up to ' + esc(maxMb) + ' MB.</div>' +
+      '<div style="display:flex;gap:8px;margin-bottom:10px">' +
+        '<label class="btn-primary" style="flex:1;text-align:center;cursor:pointer">📷 Take a photo' +
+          '<input type="file" id="rcptCamera" accept="image/*" capture="environment" style="display:none"></label>' +
+        '<label class="payroll-btn payroll-btn-secondary" style="flex:1;text-align:center;cursor:pointer;padding:12px">📄 Choose a file' +
+          '<input type="file" id="rcptFile" accept="' + RECEIPT_ACCEPT + '" style="display:none"></label>' +
+      '</div>' +
+      '<div id="rcptPreview"></div>' +
+      '<div class="sheet-field"><label>Which store</label><div style="display:flex;gap:8px">' + storeBtn('cstore', 'cstore') + storeBtn('vape', 'vape') + '</div></div>' +
+      '<input type="hidden" id="rcptBusiness" value="' + esc(st) + '">' +
+      '<div class="sheet-field"><label for="qpSupplier">Supplier</label><input type="text" id="qpSupplier" maxlength="120" autocomplete="off" value="' + esc(receiptState_.quickSupplier || '') + '"></div>' +
+      '<div id="qpChips" style="display:flex;flex-wrap:wrap;gap:6px;margin:-4px 0 10px"></div>' +
+      '<div style="display:flex;gap:8px">' +
+        '<div class="sheet-field" style="flex:1;min-width:0"><label for="qpTotal">Total paid</label><input type="text" id="qpTotal" inputmode="decimal" autocomplete="off" placeholder="0.00"></div>' +
+        '<div class="sheet-field" style="flex:1;min-width:0"><label for="qpDate">Date</label><input type="date" id="qpDate" value="' + esc(torontoToday_()) + '" max="' + esc(torontoToday_()) + '"></div>' +
+      '</div>' +
+      '<div id="qpHstBox" style="display:none" class="sheet-field"><label for="qpHst">HST on the slip (optional)</label><input type="text" id="qpHst" inputmode="decimal" autocomplete="off" placeholder="0.00"></div>' +
+      '<div style="display:flex;flex-wrap:wrap;gap:4px 16px;margin-bottom:10px">' +
+        '<button type="button" class="link-btn" id="qpHstOpen" style="min-height:44px">+ HST on the slip</button>' +
+        '<button type="button" class="link-btn" id="qpNoteOpen" style="min-height:44px">+ Note</button>' +
+      '</div>' +
+      '<div id="qpNoteBox" style="display:none" class="sheet-field"><label for="rcptNote">Note (optional)</label><input type="text" id="rcptNote" maxlength="300" autocomplete="off"></div>' +
+      '<div id="qpCheck"></div>' +
+      '<div id="rcptMsg" style="font-size:12px;font-weight:600;min-height:16px;margin-bottom:8px"></div>' +
+      '<button class="btn-primary" id="qpAdd" disabled>Add to the books</button>' +
+      '<button class="payroll-btn payroll-btn-secondary" id="rcptSend" disabled style="width:100%;margin-top:8px">Only keep the photo (type the figures later, or an invoice with lines)</button>' +
+    '</div>';
+  }
+  // "82.14" or "82" or "$1,234.5" as cents, or null: what the person typed in a money box.
+  function quickCents_(text) {
+    const t = String(text == null ? '' : text).replace(/[\s$,]/g, '');
+    if (!/^\d+(\.\d{1,2})?$/.test(t)) return null;
+    return Math.round(Number(t) * 100);
+  }
+  // What Add would send, or the first thing missing in words.
+  function quickAddCheck_() {
+    if (!receiptState_.file && !receiptState_.quickOriginal) return { error: 'Take a photo of the slip, or choose its file.' };
+    const store = $('rcptBusiness').value;
+    if (store !== 'cstore' && store !== 'vape') return { error: 'Choose the store.' };
+    const supplier = String($('qpSupplier').value || '').trim();
+    if (!supplier) return { error: 'Type the supplier, or tap one.' };
+    const cents = quickCents_($('qpTotal').value);
+    if (cents === null || cents <= 0) return { error: 'Type the total paid, for example 82.14.' };
+    const hstText = String(($('qpHst') && $('qpHst').value) || '').trim();
+    const hst = hstText === '' ? null : quickCents_(hstText);
+    if (hstText !== '' && hst === null) return { error: 'Type the HST like 9.45, or leave it blank.' };
+    const date = String($('qpDate').value || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: 'Choose the date on the slip.' };
+    const chip = (receiptState_.quickChips || []).find(c => c.name === supplier);
+    const input = { business: store, total: (cents / 100).toFixed(2), date };
+    if (chip) input.supplierId = chip.id; else input.supplierName = supplier;
+    if (hst !== null) input.hst = (hst / 100).toFixed(2);
+    return { input, label: 'Add ' + money(cents / 100) + ' to ' + store };
+  }
+  // The store's suppliers of the month being looked at, from the summary already loaded: no new call.
+  function quickChipsFor_(store) {
+    const s = receiptState_.summary;
+    const st = s && (s.stores || []).find(x => x.business === store);
+    return ((st && st.suppliers) || []).filter(x => x.key.indexOf('s:') === 0 && x.count > x.fromOldList).slice(0, 6).map(x => ({ id: x.key.slice(2), name: x.name }));
+  }
+  function wireQuickAdd_() {
+    wireReceiptAdd_();
+    const add = $('qpAdd');
+    const drawChips = () => {
+      const store = $('rcptBusiness').value;
+      const chips = quickChipsFor_(store);
+      receiptState_.quickChips = chips;
+      const box = $('qpChips');
+      box.innerHTML = chips.map(c => '<button type="button" class="seg-btn' + (String($('qpSupplier').value).trim() === c.name ? ' on' : '') + '" data-quick-chip="' + esc(c.name) + '" style="min-height:40px">' + esc(c.name) + '</button>').join('');
+      box.querySelectorAll('[data-quick-chip]').forEach(el => { el.onclick = () => { haptic(); $('qpSupplier').value = el.dataset.quickChip; drawChips(); refresh(); }; });
+    };
+    const refresh = () => {
+      const c = quickAddCheck_();
+      add.disabled = !!c.error;
+      add.textContent = c.error ? 'Add to the books' : c.label;
+    };
+    receiptState_.quickRefresh = refresh;
+    $('rcptAdd').querySelectorAll('[data-quick-store]').forEach(el => {
+      el.onclick = () => {
+        haptic();
+        receiptState_.quickStore = el.dataset.quickStore;
+        $('rcptBusiness').value = el.dataset.quickStore;
+        $('rcptAdd').querySelectorAll('[data-quick-store]').forEach(b => {
+          const on = b.dataset.quickStore === el.dataset.quickStore;
+          if (b.classList) b.classList.toggle('on', on);
+          if (b.setAttribute) b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+        drawChips();
+        refresh();
+      };
+    });
+    ['qpSupplier', 'qpTotal', 'qpDate', 'qpHst'].forEach(id => { const el = $(id); if (el) el.oninput = () => { if (id === 'qpSupplier') drawChips(); refresh(); }; });
+    ['rcptCamera', 'rcptFile'].forEach(id => {
+      const el = $(id);
+      if (!el) return;
+      const was = el.onchange;
+      el.onchange = () => { receiptState_.quickOriginal = null; if (was) was(); refresh(); };
+    });
+    $('qpHstOpen').onclick = () => { haptic(); $('qpHstBox').style.display = ''; $('qpHstOpen').style.display = 'none'; };
+    $('qpNoteOpen').onclick = () => { haptic(); $('qpNoteBox').style.display = ''; $('qpNoteOpen').style.display = 'none'; };
+    add.onclick = () => { haptic(); submitQuickPurchase_(null); };
+    drawChips();
+    refresh();
+  }
+  async function submitQuickPurchase_(reason) {
+    const add = $('qpAdd');
+    const msg = $('rcptMsg');
+    const c = quickAddCheck_();
+    msg.style.color = '#b91c1c';
+    if (c.error) { msg.textContent = c.error; return; }
+    add.disabled = true;
+    msg.style.color = '#4a4e59';
+    // The photo goes first, kept as sent; a second try (after a failed check) uses the same original.
+    let originalId = receiptState_.quickOriginal;
+    if (!originalId) {
+      msg.textContent = 'Sending the photo…';
+      const out = await sendReceiptOriginal_(receiptState_.file, { source: receiptState_.source, business: c.input.business, note: $('rcptNote').value });
+      if (!out.ok) {
+        if (out.ended) return;
+        msg.style.color = '#b91c1c';
+        msg.textContent = out.message;
+        add.disabled = false;
+        return;
+      }
+      const r0 = out.result || {};
+      rpcCache.clear();
+      // The very same file was added before: it is not a new slip, so nothing more is done with it.
+      if (r0.duplicate) {
+        msg.style.color = '#b45309';
+        msg.textContent = 'This photo is already on file: ' + (r0.message || 'it was added before') + ' Nothing new was added.';
+        add.disabled = false;
+        return;
+      }
+      originalId = r0.record && r0.record.id;
+      receiptState_.quickOriginal = originalId;
+    }
+    msg.textContent = 'Adding it…';
+    const input = Object.assign({ originalId }, c.input);
+    if (reason) input.reason = reason;
+    let r;
+    try {
+      r = await call('rpcQuickPurchase', state.token, input);
+    } catch (e) {
+      if (String(e && e.message).indexOf('NOT_LOGGED_IN') !== -1) { handleRpcError(e); return; }
+      msg.style.color = '#b91c1c';
+      msg.textContent = purchaseErr_(e) + ' The photo is kept: it is in the list below.';
+      add.disabled = false;
+      return;
+    }
+    if (!r || !r.done) { msg.textContent = ''; showQuickCheck_(r || {}, originalId); add.disabled = false; return; }
+    receiptState_.quickOriginal = null;
+    receiptState_.quickSupplier = '';
+    rpcCache.clear();
+    const said = 'Added: ' + r.receipt.supplier + ', ' + money(Number(r.receipt.total)) + ', ' + r.receipt.business;
+    toast('✓ ' + said, 'success');
+    await loadReceiptsTab(true);
+    const again = $('rcptMsg');
+    if (again) {
+      again.style.color = '#15803d';
+      again.innerHTML = esc(said) + ' <button type="button" class="link-btn" id="qpUndo" style="min-height:44px">Undo</button>';
+      const undo = $('qpUndo');
+      if (undo) undo.onclick = () => { haptic(); undoQuickPurchase_(r.undo.receiptId); };
+    }
+  }
+  // A failed check: its words, and either a reason to add it anyway or, for a copy, setting the photo aside.
+  function showQuickCheck_(r, originalId) {
+    const box = $('qpCheck');
+    const failed = r.failed || [];
+    const copy = failed.some(f => f.check === 'duplicate');
+    box.innerHTML = '<div style="background:#fef3c7;border-radius:8px;padding:10px;margin-bottom:10px">' +
+      '<div style="font-size:13px;font-weight:700;margin-bottom:4px">Check this first</div>' +
+      failed.map(f => '<div style="font-size:13px;margin-bottom:4px">' + esc(f.words) + '</div>').join('') +
+      (r.why || []).map(w => '<div style="font-size:13px;margin-bottom:4px">' + esc(w) + '</div>').join('') +
+      (r.reasonNeeded && !r.adminOnly
+        ? '<div class="sheet-field" style="margin:8px 0 6px"><label for="qpReason">Why it is right to add it anyway</label><input type="text" id="qpReason" maxlength="300" autocomplete="off"></div>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+            (copy ? '<button type="button" class="payroll-btn payroll-btn-secondary" id="qpDrop" style="flex:1;min-height:44px">It is a copy: set the photo aside</button>' : '') +
+            '<button type="button" class="btn-primary" id="qpAnyway" style="flex:1">Add it anyway</button></div>'
+        : '') +
+      '</div>';
+    const anyway = $('qpAnyway');
+    if (anyway) anyway.onclick = () => {
+      haptic();
+      const why = String($('qpReason').value || '').trim();
+      if (why.length < 3) { $('rcptMsg').style.color = '#b91c1c'; $('rcptMsg').textContent = 'Say why in a few words.'; return; }
+      submitQuickPurchase_(why);
+    };
+    const drop = $('qpDrop');
+    if (drop) drop.onclick = async () => {
+      haptic();
+      try {
+        await call('rpcSetReceiptAside', state.token, { id: originalId, aside: true, reason: 'A copy of a slip already on the books' });
+      } catch (e) { $('rcptMsg').style.color = '#b91c1c'; $('rcptMsg').textContent = purchaseErr_(e); return; }
+      receiptState_.quickOriginal = null;
+      rpcCache.clear();
+      toast('Set aside: it is a copy', 'success');
+      loadReceiptsTab(true);
+    };
+  }
+  async function undoQuickPurchase_(receiptId) {
+    try {
+      await call('rpcVoidReceipt', state.token, { receiptId, reason: 'Undone right after adding' });
+    } catch (e) { toast(purchaseErr_(e), 'error'); return; }
+    rpcCache.clear();
+    toast('Undone: it is off the books, and back in the list to fix', 'success');
+    loadReceiptsTab(true);
   }
 
   function receiptPickHTML_(file) {

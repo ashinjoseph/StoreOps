@@ -25,7 +25,9 @@ const t = H.suite('Purchases per store on the Receipts screen (cards UI-A1, UI-A
 const FROZEN = fs.readFileSync(path.join(__dirname, '_lib', 'receipts-tab-before-ua2.txt'), 'utf8');
 
 const NEEDED = ['esc', 'money', 'rpcCodeOf_', 'plainRpcMessage_', 'purchaseMonthShift_', 'purchaseMonthName_', 'purchaseMonthEnd_', 'purchaseChangeHTML_',
-  'purchaseStoreHTML_', 'purchaseSummaryHTML_', 'purchaseDayLabel_', 'purchaseBooksRange_', 'loadPurchaseSummary_', 'wirePurchaseSummary_', 'renderReceiptsTab'];
+  'purchaseStoreHTML_', 'purchaseSummaryHTML_', 'purchaseDayLabel_', 'purchaseBooksRange_', 'purchaseErr_', 'loadPurchaseSummary_', 'wirePurchaseSummary_',
+  // Card UI-B2: the screen chooses which add to draw (the quick add for admin and manager in the Operations app).
+  'quickAddOffered_', 'quickAddHTML_', 'quickCents_', 'quickAddCheck_', 'quickChipsFor_', 'wireQuickAdd_', 'renderReceiptsTab'];
 
 const store = (business, extra) => Object.assign({
   business, businessName: business === 'cstore' ? 'Fictional <Corner> Mart' : 'Fictional Vape Co',
@@ -101,6 +103,7 @@ H.uiScripts().forEach(([label, js]) => {
       receiptRowHTML_: it => '<div>' + it.id + '</div>', receiptEmailsHTML_: () => '<div>emails</div>', receiptEmailCanSettle_: () => true,
       wireReceiptAdd_: () => {}, wireReceiptEmails_: () => {}, loadReceiptThumbs_: () => {}, receiptArchiveWire_: () => {},
       openReceiptReview_: () => {}, openReceiptSheet_: () => {}, legacyToggle_: () => {},
+      torontoToday_: () => '2026-12-10', RECEIPT_ACCEPT: 'image/*', submitQuickPurchase_: () => {}, sendReceiptOriginal_: () => {}, call: () => {}, rpcCache: { clear() {} }, toast: () => {}, loadReceiptsTab: () => {},
     };
     const names = Object.keys(deps);
     const isOps = 'function isOpsApp_() { return typeof window !== "undefined" && window.STOREOPS_APP === "ops"; }';
@@ -178,7 +181,7 @@ H.uiScripts().forEach(([label, js]) => {
     // ── A refusal ──
     const f = ops({ rpcGetPurchaseSummary: new Error('FORBIDDEN: requires admin <x>') });
     await f.fns.loadPurchaseSummary_(null);
-    t.ok(label + ': a refusal is one line in the box, escaped', /could not be loaded/.test(f.els.rcptSummary.innerHTML) && f.els.rcptSummary.innerHTML.indexOf('<x>') === -1);
+    t.ok(label + ': a refusal is one line in the box, in the page\'s words', /could not be loaded: You are not allowed to do that\./.test(f.els.rcptSummary.innerHTML) && !/Error:|FORBIDDEN/.test(f.els.rcptSummary.innerHTML));
 
     // ── The screen: who is asked, and inside Apps Script nothing at all ──
     const adm = ops({ rpcGetPurchaseSummary: NOW });

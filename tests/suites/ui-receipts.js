@@ -97,7 +97,7 @@ const PIN_SENT = {
 };
 
 const SCREEN = ['receiptSizeText_', 'receiptBusinessLabel_', 'receiptWhen_', 'receiptTooLarge_', 'receiptUploadHeaders_', 'sendReceiptOriginal_', 'fetchReceiptOriginal_',
-  'revokeReceiptUrl_', 'holdReceiptUrl_', 'revokeReceiptBlobs_', 'loadReceiptsTab', 'receiptAddHTML_', 'receiptThumbHTML_', 'receiptRowHTML_', 'renderReceiptsTab', 'loadReceiptThumbs_',
+  'revokeReceiptUrl_', 'holdReceiptUrl_', 'revokeReceiptBlobs_', 'loadReceiptsTab', 'quickAddOffered_', 'quickAddHTML_', 'quickCents_', 'quickAddCheck_', 'quickChipsFor_', 'wireQuickAdd_', 'submitQuickPurchase_', 'showQuickCheck_', 'undoQuickPurchase_', 'receiptAddHTML_', 'receiptThumbHTML_', 'receiptRowHTML_', 'renderReceiptsTab', 'loadReceiptThumbs_',
   'receiptPickHTML_', 'wireReceiptAdd_', 'submitReceipt_', 'openReceiptSheet_', 'openReceiptAsideSheet_', 'openReceiptBusinessSheet_',
   'receiptDraftHeadHTML_', 'receiptDraftPaid_', 'receiptUnitPrice_', 'receiptDraftHTML_', 'receiptDraftInput_', 'receiptDraftLineHTML_', 'openReceiptDraftEntry_',
   'receiptBusinessName_', 'receiptFailedHTML_', 'receiptLineValues_', 'receiptReviewLinesHTML_', 'receiptReviewOtherHTML_', 'receiptReviewInput_', 'receiptReviewKeep_', 'receiptReviewHTML_',

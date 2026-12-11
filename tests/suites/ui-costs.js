@@ -270,7 +270,9 @@ H.uiScripts().forEach(([label, js]) => {
   t.section('The Receipts screen');
   const src = fs.readFileSync(path.join(H.SRC, 'Index.html'), 'utf8');
   t.ok('the confirm sheet shows the cost summary the server answers', /r\.costs && r\.costs\.message \? '<div class="payroll-rate">' \+ esc\(r\.costs\.message\)/.test(src.slice(src.indexOf("await call('rpcConfirmReceipt'"), src.indexOf("await call('rpcConfirmReceipt'") + 2500)));
-  t.ok('the void sheet shows the cost summary the server answers', /r\.costs && r\.costs\.message \? '<div class="payroll-rate">' \+ esc\(r\.costs\.message\)/.test(src.slice(src.indexOf("await call('rpcVoidReceipt'"), src.indexOf("await call('rpcVoidReceipt'") + 1200)));
+  // Card UI-B2 added a second caller of the void (Undo after a quick add) earlier in the page: look in the void sheet's own function.
+  const voidAt = src.indexOf("await call('rpcVoidReceipt'", src.indexOf('function openReceiptVoidSheet_('));
+  t.ok('the void sheet shows the cost summary the server answers', /r\.costs && r\.costs\.message \? '<div class="payroll-rate">' \+ esc\(r\.costs\.message\)/.test(src.slice(voidAt, voidAt + 1200)));
 }
 
 // ── The built Operations page carries the screen; Apps Script hides it ──

@@ -56,13 +56,14 @@ function uses(js) {
 H.uiScripts().forEach(([label, js]) => {
   t.section('Against ' + label);
   const all = uses(js);
-  // Card UI-A2 added two directly filled cards (a store's month, and what is not counted yet), both with card-pad: 26 → 28, 14 → 16.
-  t.ok(label + ': the page has its cards', all.length === 28);
+  // Card UI-A2 added two directly filled cards (a store's month, and what is not counted yet), card UI-B2 one (the quick add),
+  // each with card-pad: 26 → 29, 14 → 17.
+  t.ok(label + ': the page has its cards', all.length === 29);
   const direct = all.filter(u => !u.wrapped);
   const bare = direct.filter(u => !/\bcard-pad\b/.test(u.extra));
   t.eq(label + ': every directly filled card carries card-pad', bare.map(u => u.fn).sort(), UNCHANGED_SCREENS);
   t.eq(label + ': a card wrapped in head/body never has card-pad (no doubled margin)', all.filter(u => u.wrapped && /card-pad/.test(u.extra)).length, 0);
-  t.eq(label + ': sixteen cards carry the class', direct.length - bare.length, 16);
+  t.eq(label + ': seventeen cards carry the class', direct.length - bare.length, 17);
   t.ok(label + ': the Suppliers card carries it', all.some(u => u.fn === 'renderSuppliersTab' && /\bcard-pad\b/.test(u.extra)));
   t.ok(label + ': the Product Master card is wrapped (its rows are padded) and has no card-pad', all.filter(u => u.fn === 'renderProductsTab').every(u => u.wrapped && !/card-pad/.test(u.extra)));
   t.ok(label + ': no "<?" anywhere in the page script', js.indexOf('<?') === -1);
