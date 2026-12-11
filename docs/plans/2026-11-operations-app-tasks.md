@@ -931,8 +931,25 @@ database (300 rows cstore, 9 rows vape; no row left unsorted), with `business_se
 one audit row, `legacy_purchase.set_business` on `bulk`, that says in words it was done by the assistant, not
 through the app's screen. This is the one exception so far to "never edit tables by hand": it is this list
 only, on the owner's word, reversible row by row in the app. No supplier name or amount is written here.
-**Also asked for by the owner (Dec 10):** the Schedule screen is hard to use on a phone in the new app
-(card K6, building).
+**Also asked for by the owner (Dec 10):** the Schedule screen is hard to use on a phone in the new app.
+Card K6 landed as 41e70e4 (opens on today, whole days only, "hours differ", nothing spills out of a cell; the
+old app's grid is unchanged and a test pins that), was merged to `main` on the owner's word and deployed to
+production on Dec 11 (green, healthy).
+
+**A design review, asked for by the owner (Dec 11).** Six reviewers used the app at phone width on an invented
+store, each in a worktree of 41e70e4 with a database of its own, and changed nothing: receipts and purchases,
+costs, the admin's screens, the cashier's and manager's day, the money screens, and finding your way. What they
+found, in short: filing one slip takes 22 taps over 6 sheets and no screen says what each store spent in a
+month or with whom; Settings is nine phone screens of 42 settings in code names; the owner signs in to a till
+screen and needs about nine taps to learn what needs them; the More list is 14 items in no order. The
+proposals, lettered as the owner was shown them: A a Purchases screen per store, B add a purchase in 5 taps,
+C one list per store with old and new together, D prices inside Purchases in place of Costs, E a Today screen,
+F the More drawer grouped by job with plain names and a Back that stays in the app, G Settings that open on
+what needs the owner, H a check step before a close is saved, I copy last week on Schedule, J a handover both
+people confirm, K pay a week in one payment and approve all commissions, L a batch of small fixes. Nothing is
+built from the list until the owner picks. Two bugs the reviewers found are being fixed without waiting:
+card K7 (a blank Schedule save says "Saved", and replacing a shift can lose it) and card K8 (closing one sheet
+as another opens sends the browser back out of the app).
 
 **A number that changes at the switch:** the first real dry run (P4-04) left 4 settings rows out on purpose.
 Once the Sheet's `config` tab has the two freeze settings (`app_read_only`, `app_moved_to_url`: card K1), the
