@@ -11,7 +11,9 @@
 //   - the three-line explanation at the top is gone in the Operations app;
 //   - today's add keeps the store chosen for the next slip;
 //   - after a photo is kept: it does not count until its figures are in, and admin and manager get "Enter the
-//     figures now" (an employee does not).
+//     figures now" (an employee does not);
+//   - "Show these rows" on the old list says it is loading and takes the person down to the rows (the owner, Dec 11:
+//     it did not seem to respond, because the rows are drawn below every spelling card).
 // ============================================================
 const H = require('./_lib/harness');
 const t = H.suite('The Receipts screen\'s small fixes (card UI-L, L-R)');
@@ -109,6 +111,36 @@ H.uiScripts().forEach(([label, js]) => {
     await emp.fns.submitReceipt_();
     t.ok(label + ': an employee is told, without the button', /does not count until its figures are in/.test(emp.els.rcptMsg.innerHTML) && !/rcptEnterNow/.test(emp.els.rcptMsg.innerHTML));
   })());
+
+  // ── "Show these rows" on the old list: the rows are below every spelling card, so the tap takes the person there ──
+  pending.push((async () => {
+    const els = {};
+    const mk = id => ({ id, innerHTML: '', textContent: '', disabled: false, dataset: {}, scrolled: [], scrollIntoView(o) { this.scrolled.push(o); },
+      querySelectorAll(sel) {
+        const m = /^\[data-([a-z-]+)\]$/.exec(sel);
+        if (!m) return [];
+        const key = m[1].replace(/-([a-z])/g, (_x, c) => c.toUpperCase());
+        const out = [];
+        const re = new RegExp('data-' + m[1] + '="([^"]*)"', 'g');
+        let x;
+        while ((x = re.exec(this.innerHTML)) !== null) out.push({ dataset: { [key]: x[1] }, disabled: false, textContent: '' });
+        (this.wired = this.wired || {})[sel] = out;
+        return out;
+      } });
+    const $ = id => (els[id] = els[id] || mk(id));
+    const loads = [];
+    const legacyState_ = { sp: { spellings: [{ key: 'costco', text: 'Costco', cstore: 88, vape: 0, unsorted: 0 }] }, key: null, view: 'cstore' };
+    const wire = new Function('$', 'haptic', 'legacyState_', 'legacyLoad_', 'state', 'call', 'toast', 'handleRpcError', 'openLegacySpellingSheet_',
+      lift('legacyWire_') + '; return legacyWire_;')($, () => {}, legacyState_, o => { loads.push(o); return new Promise(r => setTimeout(r, 0)); }, {}, () => {}, () => {}, () => {}, () => {});
+    $('rcptOld').innerHTML = '<button data-legacy-show="0">Show these rows</button>';
+    wire({});
+    const btn = els.rcptOld.wired['[data-legacy-show]'][0];
+    btn.onclick();
+    t.ok(label + ': Show these rows: the list is asked for that spelling, and the button says it is loading', loads.length === 1 && legacyState_.key === 'costco' && btn.disabled === true && btn.textContent === 'Loading…');
+    await tick(); await tick();
+    t.eq(label + ': when the rows are drawn, the person is taken to them', $('lgRows').scrolled, [{ behavior: 'smooth', block: 'start' }]);
+  })());
+  t.ok(label + ': the rows heading can be found', /<div id="lgRows" style="font-size:13px;font-weight:700;margin:12px 0 4px">Rows<\/div>/.test(H.fnSource(js, 'legacyHTML_')));
 
   // ── Markup checks on the page itself ──
   const onBooks = H.fnSource(js, 'openReceiptOnBooks_');

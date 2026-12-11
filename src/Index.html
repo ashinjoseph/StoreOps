@@ -10656,7 +10656,7 @@
     html += '<div style="font-size:13px;font-weight:700;margin:10px 0 4px">Supplier spellings (' + esc((sp.spellings || []).length) + ')</div>' +
       '<div class="payroll-rate" style="margin-bottom:6px">Most rows first. ' + (canEdit ? 'Sort every row written one way at once, or say which supplier it means.' : 'Only an admin or a manager can sort or link them.') + '</div>';
     (sp.spellings || []).forEach((s, i) => { html += legacySpellingHTML_(s, i, canEdit); });
-    html += '<div style="font-size:13px;font-weight:700;margin:12px 0 4px">Rows</div>' +
+    html += '<div id="lgRows" style="font-size:13px;font-weight:700;margin:12px 0 4px">Rows</div>' +
       '<div style="display:flex;gap:6px;margin-bottom:8px">' + LEGACY_VIEWS.map(v => '<button class="payroll-btn ' + (st.view === v[0] ? 'payroll-btn-primary' : 'payroll-btn-secondary') + '" data-legacy-view="' + v[0] + '" style="flex:1">' + esc(v[1]) + ' (' + esc(page.counts[v[0]]) + ')</button>').join('') + '</div>' +
       '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:flex-end;margin-bottom:8px">' +
         '<div class="sheet-field" style="flex:1 1 110px;margin:0"><label>From</label><input type="text" id="lgFrom" placeholder="YYYY-MM-DD" value="' + esc(st.from) + '"></div>' +
@@ -10722,7 +10722,13 @@
         if (!s) return;
         st.key = s.key;
         st.view = s.unsorted > 0 ? 'unsorted' : (s.cstore > 0 ? 'cstore' : 'vape');
-        legacyLoad_({});
+        // The rows are drawn under "Rows", below every spelling card: show that it is loading, then take the person there.
+        el.disabled = true;
+        el.textContent = 'Loading…';
+        Promise.resolve(legacyLoad_({})).then(() => {
+          const rows = $('lgRows');
+          if (rows && rows.scrollIntoView) rows.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
       };
     });
     box.querySelectorAll('[data-legacy-edit]').forEach(el => {

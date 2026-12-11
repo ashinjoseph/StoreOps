@@ -3021,3 +3021,8 @@ three-line explanation at the top are gone; the old add keeps the store chosen f
 kept, the screen says it does not count until its figures are in, with "Enter the figures now" for admin and manager.
 New suite `ui-receipts-fixes`, seen failing first; `ui-exports` re-pins the two books functions it pinned byte for byte.
 
+**"Show these rows" on the old purchase list takes you to the rows (Dec 11).** The owner found the button did not seem to
+respond on a phone. It did filter the list, but the rows are drawn below every supplier card (64 of them on the live
+app), many screens down, and the cards redrew as they were. Now the button says "Loading…" and, once the rows are
+drawn, the screen scrolls to them. Tests in `ui-receipts-fixes`, seen failing first.
+

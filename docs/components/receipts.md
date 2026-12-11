@@ -1461,6 +1461,10 @@ Read from the code and the platforms' documentation, not yet tried on a phone:
 
 ## History
 
+- **Dec 11, 2026: "Show these rows" on the old list scrolls to the rows.** The
+  owner found it did not seem to respond: the filtered rows are drawn below
+  every spelling card. The button now says *Loading…* and the screen scrolls
+  to *Rows* once they are drawn.
 - **Dec 11, 2026 (card UI-L, L-R): small fixes from the design review.** In the
   Operations app: the books' totals say *not recorded* (or *not recorded on N*)
   instead of $0.00; the days are date pickers with *This month* and *Last
