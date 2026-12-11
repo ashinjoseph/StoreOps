@@ -223,7 +223,10 @@ READ WHAT YOU FILED
 Afterwards, for each receipt you handed over in this run that is an invoice
 or a receipt (not a packing slip or a delivery note), call receipt_original
 with its id to be shown it, then receipt_propose with the figures exactly as
-printed: only what is printed, leave out anything that is not, never invent an
+printed, and EVERY product line from top to bottom (its description as printed,
+its code if printed, quantity, unit price, line total): the store's price
+history is built from the lines. Only what is printed, leave out anything that
+is not, never invent an
 invoice number, a date or a tax figure, report what it says about the buyer and
 do not decide the business. Before the first one, call suppliers once to see
 the app's supplier list: when an invoice is from a supplier on it (by its name,

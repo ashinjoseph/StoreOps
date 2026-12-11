@@ -3078,3 +3078,10 @@ shows in a frame, from the copy the page had already downloaded, with "Open the 
 request, so nothing changes on the Cloudflare bill. An iPhone may show only the first page in the frame. Checks in
 `tests/suites/ui-receipts.js` and `tests/suites/ui-confirm-reading.js`.
 
+**The Shopping Helper, step 1: an assistant reads every line (Dec 11).** The owner's Shopping Helper idea (is a shelf
+price a good buy against the last price paid?) rests on a price history built from receipt lines, and the first
+readings on the live app carried none. `receipt_propose` now asks for every product line and answers how many it read
+and how many give a cost; the one-step sheet shows the count; the mailbox-scan guide asks for lines. The rest is
+planned in `docs/plans/2026-12-shopping-helper.md`. Tests in `ops/test/mcp-lines.test.ts` failed against the previous
+code.
+

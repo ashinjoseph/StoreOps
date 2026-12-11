@@ -1219,7 +1219,8 @@ When no store is known the button reads *Choose the store* and is off until
 one is tapped. When the reading is on a supplier of the list under another name
 than the one printed (an assistant named it with `supplier.id`, or the name is
 a known spelling), a *Printed as* line shows the printed name beside it, so the
-match is the person's to judge. **Check every field** is the full review, as before; *Not a
+match is the person's to judge. *Lines* says how many lines were read, or *none
+read: adds nothing to the price history*. **Check every field** is the full review, as before; *Not a
 receipt? Set it aside* is the set-aside sheet.
 
 `rpcConfirmReading { originalId, business?, reason? }` (admin, manager) takes

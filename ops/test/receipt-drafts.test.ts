@@ -796,10 +796,10 @@ describe("receipt_propose through the SDK client", () => {
     });
     expect(result.isError).toBeFalsy();
     const text = textOf(result);
-    expect(text.split("\n")[0]).toMatch(/^Draft pr[0-9a-f]{24} kept for receipt original ro[0-9a-f]{24}: business vape \(decided by the name "Fictional Vapes Inc\."\); all checks passed\. Nothing counts until a person confirms it\.$/);
+    expect(text.split("\n")[0]).toMatch(/^Draft pr[0-9a-f]{24} kept for receipt original ro[0-9a-f]{24}: business vape \(decided by the name "Fictional Vapes Inc\."\); all checks passed\. Nothing counts until a person confirms it\. 2 lines read\.$/);
     const data = jsonOf(result) as any;
     // Card S6: which failed checks to look at again, and which are for a person to settle.
-    expect(Object.keys(data).sort()).toEqual(["business", "checks", "draft", "for_a_person", "look_again", "needs_attention", "replaced"]);
+    expect(Object.keys(data).sort()).toEqual(["business", "checks", "draft", "for_a_person", "lines_for_costs", "look_again", "needs_attention", "replaced"]);
     expect(Object.keys(data.draft).sort()).toEqual(["amounts", "buyer", "currency", "date", "date_as_read", "document_kind", "id", "invoice_number", "kind", "lines", "note", "original_id", "paid", "read_at", "read_by", "status", "suggested_business", "supersedes", "supplier", "tax_included", "where_read"]);
     expect(data.draft).toMatchObject({
       original_id: id,
@@ -847,7 +847,7 @@ describe("receipt_propose through the SDK client", () => {
     const data = jsonOf(r) as any;
     // Card S6: the business is for a person to settle, never a failure to retry; the arithmetic is to look at again.
     expect(textOf(r).split("\n")[0]).toMatch(
-      /: business not known \(not known: nothing printed matched\); 1 of 7 checks failed \(parts_add_up\): look again once; 1 for a person to settle \(business\), not to retry\. Nothing counts until a person confirms it\.$/,
+      /: business not known \(not known: nothing printed matched\); 1 of 7 checks failed \(parts_add_up\): look again once; 1 for a person to settle \(business\), not to retry\. Nothing counts until a person confirms it\. No line/,
     );
     expect([data.look_again, data.for_a_person]).toEqual([["parts_add_up"], ["business"]]);
     expect(data.checks.find((c: any) => c.check === "business").result).toBe("for a person to settle");

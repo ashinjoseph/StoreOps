@@ -235,7 +235,7 @@ describe("what receipt_propose and my_proposals say is true (receipts finding 5)
       arguments: { original_id: id, supplier: { name: "Fictional Grocer" }, date: "2026-12-01", amounts: { subtotal: "10.00", hst: "1.30", total: "11.30" } },
     });
     const line = textOf(r).split("\n")[0] as string;
-    expect(line).toMatch(/: business not known \(not known: nothing printed matched\); 1 for a person to settle \(business\), not to retry\. Nothing counts until a person confirms it\.$/);
+    expect(line).toMatch(/: business not known \(not known: nothing printed matched\); 1 for a person to settle \(business\), not to retry\. Nothing counts until a person confirms it\. No lines read: read every line\.$/);
     expect(line).not.toMatch(/failed/);
     const data = jsonOf(r) as { look_again: string[]; for_a_person: string[]; checks: Array<{ check: string; result: string }> };
     expect([data.look_again, data.for_a_person]).toEqual([[], ["business"]]);

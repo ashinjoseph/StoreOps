@@ -114,6 +114,7 @@ H.uiScripts().forEach(([label, js]) => {
     t.ok(label + ': the store the reading says is on; the names escaped', /class="payroll-btn" data-reading-store="vape"/.test(b) && /class="payroll-btn payroll-btn-secondary" data-reading-store="cstore"/.test(b) && /Fictional &lt;i&gt;Vape&lt;\/i&gt; Co/.test(b));
     t.ok(label + ': one button that says what it does; the full review beside it', /id="rdAdd">Add to Fictional &lt;i&gt;Vape&lt;\/i&gt; Co&#39;s books</.test(w.actions()) && /id="rdFull">Check every field</.test(w.actions()));
     t.ok(label + ': no reason box when nothing failed', !/id="rdReason"/.test(b));
+    t.ok(label + ': no lines read is said: it adds nothing to the price history', /Lines<\/span><span[^>]*><span style="color:#b45309">none read: adds nothing to the price history/.test(b));
     t.ok(label + ': the PDF is shown in the sheet, with "Open the PDF" below it', /<iframe src="blob:fictional" title="The PDF original"/.test(w.els.rcptBig.innerHTML) && /id="rcptOpenPdf"/.test(w.els.rcptBig.innerHTML));
 
     // ── Added: one call, a toast, the next one opens ──
@@ -149,6 +150,9 @@ H.uiScripts().forEach(([label, js]) => {
     await m.fns.openReadingConfirm_({ id: ORIGINAL });
     t.ok(label + ': a match under another name: the listed name, and the printed one beside it (escaped), not called new', />Fictional Cartel</.test(m.body()) && /Printed as<\/span><span[^>]*>Pinnacle &lt;Commerce&gt; Inc\.</.test(m.body()) && !/new: added to the list/.test(m.body()));
     t.ok(label + ': the same name printed: no second line', !/Printed as/.test(w.body()));
+    const withLines = world({ reviews: { [ORIGINAL]: RV({ draft: Object.assign({}, RV().draft, { lines: [{ line: 1 }, { line: 2 }] }) }) } });
+    await withLines.fns.openReadingConfirm_({ id: ORIGINAL });
+    t.ok(label + ': lines read are counted', /Lines<\/span><span[^>]*>2 read</.test(withLines.body()));
 
     // ── The other ways out ──
     const f = world({ reviews: { [ORIGINAL]: RV() } });

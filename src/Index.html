@@ -10194,6 +10194,10 @@
     html += row('Date', d.date ? esc(d.date) : '<span style="color:#b91c1c">not read</span>');
     if (amounts.hst) html += row('HST', esc(receiptAmount_(amounts.hst, d.document && d.document.currency)));
     html += row('Total', '<span style="font-size:16px">' + esc(receiptAmount_(amounts.total, d.document && d.document.currency)) + '</span>');
+    // Dec 11 (the Shopping Helper): the lines are what the price history is built from; none read is said.
+    const nLines = (d.lines || []).length;
+    const noCostDoc = d.document && (d.document.kind === 'statement' || d.document.kind === 'credit_note');
+    html += row('Lines', nLines ? esc(nLines) + ' read' : (noCostDoc ? 'none' : '<span style="color:#b45309">none read: adds nothing to the price history</span>'));
     html += '<div style="font-size:13px;font-weight:700;margin:12px 0 6px">Store</div><div style="display:flex;gap:8px">' +
       ['cstore', 'vape'].map(b => '<button class="payroll-btn' + (store === b ? '' : ' payroll-btn-secondary') + '" data-reading-store="' + b + '" style="flex:1">' + esc(readingStoreName_(rv, b)) + '</button>').join('') + '</div>';
     const failed = (a && a.failed) || (rv.confirm && rv.confirm.failed) || [];

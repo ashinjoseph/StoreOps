@@ -607,6 +607,23 @@ const words = (c: { check: drafts.CheckId; passed: boolean | null }): string =>
 const textOr = (v: string | null, max?: number): string | null => (v === null ? null : asData(v, max));
 
 /** The draft as an assistant is answered it: snake_case, every outside text through asData. */
+/**
+ * Dec 11 (the Shopping Helper, step 1): how many lines the reading has and how many give a cost by the cost
+ * history's rule (a printed unit price above zero, or a quantity and a line total both above zero), and a
+ * sentence when the price history would get nothing or less than the lines. Not a check: a reading with no
+ * lines still goes on the books. A statement or a credit note gives no cost whatever its lines.
+ */
+export function linesForCosts(d: drafts.DraftView): { lines: number; with_a_cost: number; note: string | null } {
+  const pos = (v: string | null) => v !== null && Number(v) > 0;
+  const lines = d.lines.length;
+  const withCost = d.lines.filter((l) => pos(l.unitPrice) || (pos(l.quantity) && pos(l.total))).length;
+  const noCostKind = d.document.kind === "statement" || d.document.kind === "credit_note";
+  let note: string | null = null;
+  if (!noCostKind && lines === 0) note = "no product lines read: nothing from it goes into the price history. Read every product line and propose again";
+  else if (!noCostKind && withCost < lines) note = `${lines - withCost} of ${lines} lines give no cost (no unit price, and no quantity with a line total): read those figures if they are printed and propose again`;
+  return { lines, with_a_cost: noCostKind ? 0 : withCost, note };
+}
+
 function draftForAssistant(d: drafts.DraftView) {
   return {
     id: d.id,
@@ -649,6 +666,7 @@ const receiptPropose: ToolDef = {
     "2. Report what the document prints about the BUYER (the sold-to or bill-to name, the buyer's HST number, an account or membership number, the last four digits of the card paid with) in buyer, and do not decide the business: the app decides it from those signs (suggested_business is kept as your guess and decides nothing). " +
     "3. Amounts exactly as printed: a number or a decimal string with at most two decimals (12.50, -3.10), no thousands separators or currency sign; a line's unit_price may have up to four decimals (1.459) and its quantity three; only the total is required. " +
     "4. Every kind of document goes through this one tool, as printed: say what it is in document_kind (receipt, invoice, credit_note for a refund, return or credit from a supplier, statement for a summary of several invoices or of an account, other), the currency code if one is printed (USD; leave it out when none is), tax_included true only when the document says its prices or total include HST (an HST it prints as included, such as 'of which HST 7.15', is given in amounts.hst too, as printed), and for each extra charge its kind (deposit, eco_fee, tobacco_tax, duty, delivery, tip, discount, other) and taxed when it is marked; leave out what the document does not say. Work nothing out: never convert a currency (amounts.total_cad is the Canadian amount a person saw leave the account, not a conversion: leave it out), never split a tax out of a tax-included price, never change a sign (a credit note printed 45.20 is reported as 45.20; a discount printed -3.00 as -3.00). " +
+    "5. Read EVERY product line, top to bottom (Dec 11: the store's price history is built from them, and a reading without lines adds nothing to it): its description exactly as printed, its code when one is printed, its quantity, its unit price when printed, its line total, and taxed when marked. A line needs a unit price, or a quantity with a line total, to give a cost; never work a figure out yourself. Deposits, fees and discounts are extra charges in amounts.other, not lines. " +
     "Input: original_id; optional supplier { name, hst_number } as printed, and supplier.id: the supplier on the app's list it is from, from the suppliers tool, only when you are sure (never a guess; leave it out for a supplier not on the list);  invoice_number; date (YYYY-MM-DD, the day printed); paid { how: cash, card, account or other; card_last4 for a card }; amounts { subtotal, hst, total, total_cad, other: [{ label, amount, kind, taxed }] for deposits, fees, duty, tips or discounts }; kind (stock, supplies, equipment, licences_fees, other: the kind of purchase); document_kind; currency (three letters); tax_included; buyer { name, hst_number, account_number, card_last4 }; lines [{ description, code, quantity, unit_price, total, taxed }] (up to 300; leave taxed out when not marked); where_read { field: where on the page, e.g. bottom right, under TOTAL }; note. " +
     "The app checks the arithmetic (lines to subtotal, parts to total, HST against the rate with the taxed charges, the date, duplicates, the supplier's HST number, the business), and flags what does not fit the document's kind (a credit note with a positive total, a negative total on anything else, a statement, which is kept on file and not counted, another currency, which counts only once a person adds the Canadian amount paid) and keeps the draft even when a check fails, marked needs attention. The answer is the draft as stored, the business decision and why, and each check as passed, not checked, failed, or for a person to settle, in words. Look again once and propose a correction only for a check that failed (look_again: it may be a misreading; the correction replaces your draft, unless a person has started correcting it). A check for a person to settle (for_a_person: the business not decided by what is printed, a possible duplicate, a statement, another currency, a credit note's sign) is not yours to fix: do not propose again for it. Nothing counts until a person confirms it; an original whose receipt is confirmed (on the books) is refused. " +
     DATA_SENTENCE,
@@ -682,6 +700,7 @@ const receiptPropose: ToolDef = {
       for_a_person: forPerson.map((c) => c.check),
       needs_attention: d.needsAttention,
       replaced: made.replaced,
+      lines_for_costs: linesForCosts(d),
     };
     const biz = d.business.key === null ? `business not known (${d.business.why})` : `business ${d.business.key} (${d.business.why})`;
     const checks =
@@ -693,7 +712,11 @@ const receiptPropose: ToolDef = {
           ]
             .filter((x) => x !== "")
             .join("; ");
-    return { summary: `Draft ${d.id} kept for receipt original ${d.originalId}: ${biz}; ${checks}. Nothing counts until a person confirms it.`, data };
+    const lines = data.lines_for_costs;
+    // Short: the summary line is cut at 300 characters (data.ts toolText); the full sentence is lines_for_costs.note.
+    // Last, so the cut falls on it and never on "Nothing counts until a person confirms it".
+    const linesWords = lines.lines === 0 && lines.note !== null ? "No lines read: read every line." : `${lines.lines} line${lines.lines === 1 ? "" : "s"} read${lines.note !== null ? `, ${lines.lines - lines.with_a_cost} with no cost` : ""}.`;
+    return { summary: `Draft ${d.id} kept for receipt original ${d.originalId}: ${biz}; ${checks}. Nothing counts until a person confirms it. ${linesWords}`, data };
   },
 };
 
