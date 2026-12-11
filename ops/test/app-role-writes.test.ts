@@ -40,6 +40,8 @@ const READ = new Set([
   "rpcPreviewRateChange", "rpcGetTillCorrection", "rpcGetOpenTillsToClose", "rpcGetAssistantKeys", "rpcPreviewMissedShift", "rpcGetAuditLog", "rpcGetStaffChangeLog",
   "rpcGetCommissionRunPaused", "rpcGetReceiptInbox", "rpcGetBusinesses", "rpcGetSalesByChannel", "rpcGetReceiptDraft", "rpcGetReceiptReview",
   "rpcGetReceiptSuppliers", "rpcGetReceiptBooks", "rpcGetLegacyPurchases", "rpcGetPurchaseSummary", "rpcGetLegacySpellings", "rpcGetPriceFlags", "rpcGetItemCosts",
+  // the Shopping Helper
+  "rpcSearchBuyProducts", "rpcGetBuyProduct", "rpcGetBuyProductItems",
   "rpcFindItems", "rpcGetReceiptEmails",
   // rpcGetTillLink stamps till_staff_links.last_seen_at (a table 0022 did not change); its suite runs it as ops_app.
   "rpcGetTillLink",
@@ -56,6 +58,16 @@ const COVERED: Record<string, string> = {
   // Card UI-B1: the long path of a receipt (a reading, a correction, a confirm) in one call, through the router as ops_app.
   rpcQuickPurchase: "test/quick-purchase.test.ts",
   rpcConfirmReading: "test/confirm-reading.test.ts",
+  // the Shopping Helper: its own tables only (0027), called as ops_app by test/products.test.ts
+  rpcCreateBuyProduct: "test/products.test.ts",
+  rpcUpdateBuyProduct: "test/products.test.ts",
+  rpcAddBuyProductAlias: "test/products.test.ts",
+  rpcRemoveBuyProductAlias: "test/products.test.ts",
+  rpcLinkItem: "test/products.test.ts",
+  rpcUnlinkItem: "test/products.test.ts",
+  rpcDecideProductLink: "test/products.test.ts",
+  rpcCheckPrice: "test/products.test.ts",
+  rpcSetPriceCheckOutcome: "test/products.test.ts",
   rpcUpdateBusiness: "test/businesses.test.ts", rpcAddBusinessSign: "test/businesses.test.ts", rpcRemoveBusinessSign: "test/businesses.test.ts",
   rpcSetTillStore: "test/till-link.test.ts", rpcLinkTillStaff: "test/till-link.test.ts", rpcUnlinkTillStaff: "test/till-link.test.ts",
   rpcRunBackupNow: "test/backup-run.test.ts",

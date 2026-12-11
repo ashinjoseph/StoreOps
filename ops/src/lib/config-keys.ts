@@ -97,6 +97,11 @@ export const CONFIG_KEYS = {
   hst_rate_percent: setting("number", "13"),
   // card P5-15: a cost this many percent above the one before it is flagged for a manager (0.1 to 500).
   price_rise_flag_percent: setting("number", "5"),
+  // The Shopping Helper (cards SH-4, SH-5): GOOD BUY at this many percent or more below the last price paid,
+  // SKIP more than this above it; the last price paid is "getting stale" after buy_stale_days, "stale" after buy_old_days.
+  buy_verdict_percent: setting("number", "5"),
+  buy_stale_days: setting("number", "60"),
+  buy_old_days: setting("number", "120"),
   // card R2 (review A4): the report pages' secret, made by "Make a new report link" (modules/report-link.ts).
   // Operations only; listed in OPS_ONLY_KEYS below. Kind "stored": never shown, typed or returned.
   public_report_secret: { kind: "stored", read: "text", default: "" },
@@ -134,6 +139,10 @@ export const OPS_ONLY_KEYS: readonly string[] = [
   "hst_rate_percent",
   // card P5-15, cost history
   "price_rise_flag_percent",
+  // the Shopping Helper (SH-4, SH-5)
+  "buy_verdict_percent",
+  "buy_stale_days",
+  "buy_old_days",
   // card R2, the report pages' secret
   "public_report_secret",
 ];

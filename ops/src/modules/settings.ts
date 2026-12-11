@@ -60,7 +60,7 @@ const LAYOUT: ReadonlyArray<readonly [Group, readonly string[]]> = [
   ["Till", ["till_enabled", "till_api_url", "till_key_expires_on"]],
   ["Commissions", ["commission_run_paused"]],
   ["Public report", ["public_report_url"]],
-  ["Other", ["cstore_business_name", "vape_business_name", "receipt_max_mb", "receipt_archive_after_days", "hst_rate_percent", "price_rise_flag_percent"]],
+  ["Other", ["cstore_business_name", "vape_business_name", "receipt_max_mb", "receipt_archive_after_days", "hst_rate_percent", "price_rise_flag_percent", "buy_verdict_percent", "buy_stale_days", "buy_old_days"]],
   ["Assistants", ["assistants_enabled", "assistant_calls_per_minute", "assistant_proposals_per_day", "assistant_show_max_mb"]],
 ];
 
@@ -137,6 +137,9 @@ const DESCRIPTIONS: Readonly<Record<string, string>> = {
   receipt_archive_after_days: "Off unless a number is stored: no receipt file is held back. A number from 1 to 3649 makes a file count as archived after that many days, and the Receipts screen then does not open it unasked. That is only right with a storage rule that moves old files to cheaper storage, which is not advised at this size: it costs more than it saves. 3650 also means off. Clear it to switch it off.",
   hst_rate_percent: "The HST rate (percent) a receipt's tax is checked against: 0 to 30, up to three decimals. Ontario is 13.",
   price_rise_flag_percent: "A cost more than this many percent above the supplier's previous one is flagged on the Costs screen (0.1 to 500). It applies to receipts confirmed after the change.",
+  buy_verdict_percent: "Check a price: GOOD BUY when the shelf price per unit is this many percent or more below the last price paid, SKIP when it is more than this above it (0.1 to 100).",
+  buy_stale_days: "Check a price: the last price paid is said to be getting stale after this many days (1 to 3650).",
+  buy_old_days: "Check a price: after this many days the last price paid is stale and the verdict is low confidence (1 to 3650).",
 };
 
 /** What a blank is actually read as, where that differs from the registry default. */
@@ -181,6 +184,9 @@ const NUMBER_RULES: Readonly<Record<string, NumberRule>> = {
   receipt_archive_after_days: { min: 1, max: ARCHIVE_OFF_DAYS, integer: true },
   hst_rate_percent: { min: 0, max: 30, decimals: 3 },
   price_rise_flag_percent: { min: 0.1, max: 500, decimals: 2 },
+  buy_verdict_percent: { min: 0.1, max: 100, decimals: 2 },
+  buy_stale_days: { min: 1, max: 3650, integer: true },
+  buy_old_days: { min: 1, max: 3650, integer: true },
 };
 
 const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/;

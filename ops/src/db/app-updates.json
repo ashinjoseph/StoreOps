@@ -1280,6 +1280,166 @@
       "migration": "0022",
       "why": "One reconciliation of a shift window: written once.",
       "columns": {}
+    },
+    "products": {
+      "grant": "columns",
+      "migration": "0027",
+      "why": "A product of the Shopping Helper: renamed, its unit, barcode or notes changed, or made inactive; never deleted.",
+      "columns": {
+        "name": {
+          "by": [
+            "src/products/products.ts#updateProduct"
+          ],
+          "why": "rpcUpdateProduct"
+        },
+        "name_key": {
+          "by": [
+            "src/products/products.ts#updateProduct"
+          ],
+          "why": "rpcUpdateProduct"
+        },
+        "unit": {
+          "by": [
+            "src/products/products.ts#updateProduct"
+          ],
+          "why": "rpcUpdateProduct"
+        },
+        "barcode": {
+          "by": [
+            "src/products/products.ts#updateProduct"
+          ],
+          "why": "rpcUpdateProduct"
+        },
+        "notes": {
+          "by": [
+            "src/products/products.ts#updateProduct"
+          ],
+          "why": "rpcUpdateProduct"
+        },
+        "active": {
+          "by": [
+            "src/products/products.ts#updateProduct"
+          ],
+          "why": "rpcUpdateProduct"
+        },
+        "updated_by": {
+          "by": [
+            "src/products/products.ts#updateProduct"
+          ],
+          "why": "rpcUpdateProduct"
+        },
+        "updated_at": {
+          "by": [
+            "src/products/products.ts#updateProduct"
+          ],
+          "why": "rpcUpdateProduct"
+        }
+      }
+    },
+    "product_aliases": {
+      "grant": "columns",
+      "migration": "0027",
+      "why": "Another name of a product: removed, never deleted.",
+      "columns": {
+        "removed_by": {
+          "by": [
+            "src/products/products.ts#removeAlias"
+          ],
+          "why": "rpcRemoveProductAlias"
+        },
+        "removed_at": {
+          "by": [
+            "src/products/products.ts#removeAlias"
+          ],
+          "why": "rpcRemoveProductAlias"
+        }
+      }
+    },
+    "item_products": {
+      "grant": "columns",
+      "migration": "0027",
+      "why": "An item read as a product: replaced or unlinked, never changed.",
+      "columns": {
+        "unlinked_by": {
+          "by": [
+            "src/products/products.ts#link",
+            "src/products/products.ts#unlinkItem"
+          ],
+          "why": "a new link replaces it (rpcLinkItem, an approved proposal); rpcUnlinkItem"
+        },
+        "unlinked_at": {
+          "by": [
+            "src/products/products.ts#link",
+            "src/products/products.ts#unlinkItem"
+          ],
+          "why": "a new link replaces it (rpcLinkItem, an approved proposal); rpcUnlinkItem"
+        },
+        "unlink_reason": {
+          "by": [
+            "src/products/products.ts#link",
+            "src/products/products.ts#unlinkItem"
+          ],
+          "why": "a new link replaces it (rpcLinkItem, an approved proposal); rpcUnlinkItem"
+        }
+      }
+    },
+    "product_link_proposals": {
+      "grant": "columns",
+      "migration": "0027",
+      "why": "An assistant's proposed link: decided by a person, or replaced.",
+      "columns": {
+        "status": {
+          "by": [
+            "src/products/products.ts#link",
+            "src/products/products.ts#proposeLink",
+            "src/products/products.ts#decideProposal"
+          ],
+          "why": "rpcDecideProductLink; replaced by a person's link or a newer proposal"
+        },
+        "decided_by": {
+          "by": [
+            "src/products/products.ts#link",
+            "src/products/products.ts#proposeLink",
+            "src/products/products.ts#decideProposal"
+          ],
+          "why": "rpcDecideProductLink; replaced by a person's link or a newer proposal"
+        },
+        "decided_at": {
+          "by": [
+            "src/products/products.ts#link",
+            "src/products/products.ts#proposeLink",
+            "src/products/products.ts#decideProposal"
+          ],
+          "why": "rpcDecideProductLink; replaced by a person's link or a newer proposal"
+        },
+        "decided_reason": {
+          "by": [
+            "src/products/products.ts#link",
+            "src/products/products.ts#proposeLink",
+            "src/products/products.ts#decideProposal"
+          ],
+          "why": "rpcDecideProductLink; replaced by a person's link or a newer proposal"
+        }
+      }
+    },
+    "price_lookups": {
+      "grant": "columns",
+      "migration": "0027",
+      "why": "A price check: what was then decided.",
+      "columns": {
+        "outcome": {
+          "by": [
+            "src/products/products.ts#setOutcome"
+          ],
+          "why": "rpcSetPriceCheckOutcome"
+        },
+        "outcome_at": {
+          "by": [
+            "src/products/products.ts#setOutcome"
+          ],
+          "why": "rpcSetPriceCheckOutcome"
+        }
+      }
     }
   },
   "builders": [
