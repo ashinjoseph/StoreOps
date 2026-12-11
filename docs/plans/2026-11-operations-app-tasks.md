@@ -922,6 +922,18 @@ order. **Not done before the switch, so first proved on the live app:** the rest
 (the first copy is the night of Dec 10 to 11), a commission run made by the schedule (Monday Dec 14), and the
 WhatsApp and Clover keys (the first close).
 
+**The old purchase list on the live app (the owner, Dec 10; card P5-16).** The owner ran `import:purchases`
+against production: 313 rows read, 309 kept under 64 supplier spellings, 4 rejected (three with no amount, one
+with fractions of a cent), 4 repeats kept. The owner then asked for the list to be split between the two
+businesses, said the receipts and purchases are **a pilot until the new year, so changing this data is fine**,
+and confirmed a store for every spelling. The orchestrator applied it in one statement directly in the
+database (300 rows cstore, 9 rows vape; no row left unsorted), with `business_set_by` the owner's staff id and
+one audit row, `legacy_purchase.set_business` on `bulk`, that says in words it was done by the assistant, not
+through the app's screen. This is the one exception so far to "never edit tables by hand": it is this list
+only, on the owner's word, reversible row by row in the app. No supplier name or amount is written here.
+**Also asked for by the owner (Dec 10):** the Schedule screen is hard to use on a phone in the new app
+(card K6, building).
+
 **A number that changes at the switch:** the first real dry run (P4-04) left 4 settings rows out on purpose.
 Once the Sheet's `config` tab has the two freeze settings (`app_read_only`, `app_moved_to_url`: card K1), the
 import leaves 6 out, and the check lists the two new ones as "old-app setting …". The runbook compares against
