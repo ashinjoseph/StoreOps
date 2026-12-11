@@ -3026,3 +3026,9 @@ respond on a phone. It did filter the list, but the rows are drawn below every s
 app), many screens down, and the cards redrew as they were. Now the button says "Loading…" and, once the rows are
 drawn, the screen scrolls to them. Tests in `ui-receipts-fixes`, seen failing first.
 
+**The app runs where the call arrives again (Dec 11).** The owner found screens slow to load. A recording from their
+browser showed calls held 12 to 81 seconds before the Worker, placed next to the database in Seattle since Dec 6 (card
+R8), ran them; the Worker's own work was about 100 ms. `ops/wrangler.toml` no longer has a `[placement]` in either
+environment, so the Worker runs in Toronto and each database query crosses to Oregon and back (about 60 to 70 ms).
+`test/staging-config.test.ts` now pins the absence; it was seen failing against the old settings. The deploy's timings
+line says "no placement" when Cloudflare sends no `cf-placement` header. ADR-0040 records the change.

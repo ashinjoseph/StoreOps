@@ -229,7 +229,7 @@ table.
 | `ops/test/server-timing.test.ts` | card R8: `Server-Timing` on every `/rpc` answer, in one shape, numbers only |
 | `ops/test/staging-timings.test.ts` | card R8: the deploy's one timings line; never a token, a PIN or a name; a slow call is not a failure |
 | `ops/test/page-cache.test.ts` | card R8: the app page is `no-cache` with its ETag (a 304 on a repeat open); anything without an ETag, and the public pages, stay `no-store` |
-| `ops/test/staging-config.test.ts` | the staging Worker's bindings and buckets, and (card R8) the placement region in both environments |
+| `ops/test/staging-config.test.ts` | the staging Worker's bindings and buckets, and no placement in either environment (Dec 11; card R8 had placed it next to the database) |
 | `ui-phone` | card S3: the card's CSS all under `html.ops-app` (sticky name column's cause, masked PIN, the sheet as a column with its buttons kept, 44 px, 16 px, 12 px floor list made from the page's own CSS); the discard question as sequences on a small sheet and on the real missed-shift and till-correction sheets (typed then backdrop / ✕ / Cancel / Escape / Back asks; Keep editing keeps; Discard closes; untouched closes at once; a save closes without asking; a body drawn again does not reset what the sheet opened with; a figure typed in the first 60 ms counts); the R3 in-place sign-in returns to the same values; the PIN fields and the viewport changed at run time in the Operations app only; Apps Script's `openSheet`/`closeSheet` byte for byte (frozen `_lib/sheet-before-s3.txt`) |
 | `ui-sheet-history` | card K8: the page's real sheet code over a small browser history (entries, an index, `pushState` that truncates, a `back()` that lands later, its target taken when asked as Chromium does or when it lands as WebKit does, a step that never lands, a reload on a stale entry): every flow that closes a sheet and opens another (same tick, after a call, over an open sheet, a confirm sheet, closed twice, a failed call's handler, the in-place sign-in) never reaches the page before the app; once still, one Back leaves; Back with a sheet open closes it or asks; Apps Script adds no entry or listener |
 | `ui-dates` | a day shown on the right day and "today" Toronto's, in four process time zones |
@@ -261,6 +261,11 @@ table.
   dynamic viewport; the title wraps clear of the ✕; the viewport allows pinch-zoom and
   fields are 16 px; text is 12 px or more; buttons are 44 x 44 and 8 px apart
   ([ADR-0040](../adr/0040-a-tap-is-answered-by-the-page-before-the-server.md#changed-dec-6-forms-on-a-phone)).
+- **Dec 11, 2026 (the owner: screens slow to load):** the Worker no longer
+  has a placement hint and runs where the call arrives. With it, the owner's
+  browser recorded calls held 12 to 81 seconds before the Worker in Seattle ran
+  them, while the Worker's own work was about 100 ms
+  ([the deploy guide](../guides/hosted-deploy.md#where-the-worker-runs)).
 - **Dec 6, 2026 (card R8, the owner: taps are "glitchy"):** the Worker runs next
   to its database (`placement` `aws:us-west-2`); a call's fixed part is 3 round
   trips, not 6; every `/rpc` answer carries `Server-Timing` and the deploy prints

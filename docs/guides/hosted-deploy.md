@@ -57,23 +57,31 @@ The settings the workflow reads (names only; the values are in GitHub):
 | `OPS_STAGING_SEED_PIN` | secret | only for the fictional store: the PIN you choose (item 2) |
 | `OPS_STAGING_SEED` | variable | only for the fictional store: `fictional` switches the load on (item 3) |
 
-## Where the Worker runs (card R8)
+## Where the Worker runs
 
-`ops/wrangler.toml` gives the Worker a placement hint, `region = "aws:us-west-2"`
-(the top level, which is production, and `[env.staging.placement]`). The
-database is in Oregon; the people are in Toronto. Without the hint Cloudflare
-runs the Worker nearest the person, and each database query of a call (the
-sign-in check, the settings, then the call's own work, one after another) crosses
-the continent and back: about 20 to 30 ms each from far away, 1 to 3 ms from
-nearby, by Cloudflare's own figures. With it the Worker runs in the location with
-the lowest latency to that region. Cloudflare recommends this form over
-`mode = "smart"` for a Worker that talks to one database in a known region.
+There is **no placement** (Dec 11): `ops/wrangler.toml` has no `[placement]` and no
+`[env.staging.placement]`, so the Worker runs in the Cloudflare location the
+call arrives at, the one nearest the person (Toronto). The database is in
+Oregon, so each database query of a call crosses the continent and back (about
+60 to 70 ms); a call makes several, one after another.
 
-- What changes for the owner: taps that wait on the server answer sooner.
-  What does not: the first open of the page (sent from the location nearest the
-  person, as before) and the sign-in's own hashing (it is work, not waiting).
-- **If the database is ever moved to another region, change the region in both
-  places** (a test fails if the two differ or the line is missing).
+From Dec 6 to Dec 11 (card R8) the Worker was placed next to the database
+(the `aws:us-west-2` region), which made each query a few milliseconds. On
+Dec 11 the owner's browser recorded calls held 12 to 81 seconds before the
+placed Worker (in Seattle, `cf-placement: remote-SEA`) ran them: the Worker's
+own `Server-Timing` was about 100 ms and its `Date` header was 12 to 81 s late,
+and calls sent while one was held were released together. Handing a call from
+the location it arrives at to the placed Worker is the one step between
+Cloudflare receiving a call and the Worker running it, so the hint was removed:
+a known, steady cost per query in place of stalls of minutes.
+
+- What to look for afterwards: a call's `cf-placement` header is `local-…` or
+  absent (it is added when placement is on), the browser's wait is close to
+  the `Server-Timing` total, and the Worker's *Request duration* chart has no
+  spikes of seconds. If the holds come back without placement, the hand-off
+  was not the cause: take the request IDs (`cf-ray`) to Cloudflare support.
+- **Putting placement back** is the same two blocks in `ops/wrangler.toml` and
+  the test that pins their absence (`test/staging-config.test.ts`).
 - Every `/rpc` answer carries a `Server-Timing` header (`total`, `conn`, `db`
   and `q`: milliseconds in all, to open the connection and waiting on
   statements, and the number of statements; numbers only). A **timings** step,
@@ -82,8 +90,8 @@ the lowest latency to that region. Cloudflare recommends this form over
   (My Shift, the staff list), each with the runner's stopwatch and the Worker's
   figures. It never prints a token, a PIN or a name, and a slow call is printed,
   never a failure (the step always passes). The line ends with where Cloudflare
-  ran the Worker (`remote-…`: moved next to the database by the placement hint;
-  `local-…`: not moved). It is the workflow's last step,
+  ran the Worker (`local-…` or no header: where the call arrived, as now;
+  `remote-…`: moved by a placement hint, as from Dec 6 to Dec 11). It is the workflow's last step,
   "Timings", after "Sign-in check": read its one line in the run's log to see
   what a call costs after each deploy.
 - The app page is sent with `Cache-Control: no-cache` and its ETag, so a repeat
@@ -718,7 +726,7 @@ rely on instead.
 | `compatibility_date = "2026-11-01"`, `compatibility_flags = ["nodejs_compat"]` | the `pg` driver needs Node compatibility; the flag is harmless | [Hyperdrive, Get started](https://developers.cloudflare.com/hyperdrive/get-started/): "For compatibility dates of `2026-08-04` or later, Workers … enable both `nodejs_compat` and `nodejs_compat_v2` by default … Existing projects do not need to remove them." Our date is later, so the flag is now redundant, not wrong | `test/staging-config.test.ts` (same in both environments) |
 | `main`, `[build] command` | inherited by `[env.staging]` | [Configuration](https://developers.cloudflare.com/workers/wrangler/configuration/), "Inheritable keys": `main`, `build`, `triggers` are inheritable | `test/staging-config.test.ts` |
 | `[assets] directory, binding = "ASSETS", run_worker_first = true` | every request reaches the Worker first (security headers, the staging line) and the page is fetched through `env.ASSETS` | [Static assets, binding](https://developers.cloudflare.com/workers/static-assets/binding/): "`run_worker_first = true` will unconditionally invoke your Worker script" | `test/staging-config.test.ts`, `test/worker.test.ts` |
-| `[placement] region = "aws:us-west-2"` (both) | the Worker runs nearest that cloud region | [Placement](https://developers.cloudflare.com/workers/configuration/placement/): "Placement Hints run your Worker in the data center with the lowest latency to your specified cloud region"; formats `aws:{region}`. Inheritance of `placement` into an environment: not stated on the Workers page (the Pages page lists it as inheritable); we write it in both places | `test/staging-config.test.ts` |
+| no `[placement]` (either environment; removed Dec 11) | the Worker runs where the call arrives | [Placement](https://developers.cloudflare.com/workers/configuration/placement/): without a placement setting a Worker runs in the location that receives the request | `test/staging-config.test.ts` |
 | `[[hyperdrive]] binding = "HYPERDRIVE", id` (the production config at the top level; `[[env.staging.hyperdrive]]`) | a binding is not inherited, so staging lists its own | [Environments](https://developers.cloudflare.com/workers/wrangler/environments/): "bindings and environment variables are non-inheritable, and must be specified per environment" | `test/staging-config.test.ts`, `test/production-config.test.ts` (the placeholder is refused) |
 | `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE` (local) | `wrangler dev` connects there | [Hyperdrive, local development](https://developers.cloudflare.com/hyperdrive/configuration/local-development/): "The environment variable format is `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_<BINDING_NAME>`" | the browser run |
 | `[[r2_buckets]] binding, bucket_name` (both) | not inherited; staging lists its own two | [Configuration](https://developers.cloudflare.com/workers/wrangler/configuration/): `r2_buckets` is a non-inheritable key | `test/staging-config.test.ts` |
@@ -763,7 +771,7 @@ relying on them. Only the R2 figures were read from the page itself, on Dec 6.
 | **The Worker** `storeops-ops-staging` (Workers Free plan): requests and CPU | 100,000 requests a day; 10 ms of processing per request or per scheduled run | On the Free plan a limit, not a bill: past it requests fail. On the Paid plan (US$5 a month) 10 million requests and 30 million ms a month are included, then billed by the million requests and the million ms (rounding on the Paid plan: not recorded here) | a few hundred requests a day; 4 scheduled runs a day per Worker (card K3). Signing in and the nightly copy are the two that can pass 10 ms (next section) | $0 | [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) and [limits](https://developers.cloudflare.com/workers/platform/limits/): read Dec 5, 2026 (not re-checked on Dec 7) |
 | **Static assets** (`[assets]`: the page and its script, served through the Worker with `run_worker_first = true`, so each request is also a Worker request) | not recorded in this guide: assets are served through the Worker, so they count as its requests | as the Worker's requests | the page and one script per page load | $0 | [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/): assets allowance not read (not re-checked on Dec 7) |
 | **The schedule** (`[triggers]`: ONE cron expression, `0 7,8,13,14 * * *`; card K3. The handler makes the nightly copy at the firing that is 03:00 in Toronto, the commission run at the one that is Monday 09:00, and the keep-awake read at every other) | 5 cron triggers per account on the Free plan, every Worker together | a count of schedules on the account, not a unit of usage | **1 per Worker**: 2 with staging and production both deployed, 1 with staging removed; 4 runs a day per Worker | $0 | [Workers limits](https://developers.cloudflare.com/workers/platform/limits/): "Number of Cron Triggers per account: 5 (Free), 1,000 (Paid)", read Dec 10, 2026 |
-| **Placement** (`[placement] region = "aws:us-west-2"`) | no separate charge recorded | none recorded | one hint on the Worker | $0 (no charge recorded; not re-checked on Dec 7) | [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) (not re-checked on Dec 7) |
+| **Placement** (none since Dec 11) | nothing turned on | none | none | $0 | [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) (not re-checked on Dec 11) |
 | **Hyperdrive** (binding `HYPERDRIVE`, caching off) | 100,000 database statements a day on the Free plan (unlimited on Paid); caching and pooling are not charged | a limit on the Free plan, not a bill | a few thousand statements a day | $0 | [Hyperdrive pricing](https://developers.cloudflare.com/hyperdrive/platform/pricing/): read Dec 5, 2026 (not re-checked on Dec 7) |
 | **R2, Standard storage** (all four buckets: `storeops-receipts`, `storeops-backups`, and the two `-staging` ones; no storage class is set on any, so each is Standard; the receipts bucket has a retention lock, the backups bucket a rule that **deletes** after 90 days) | first 10 GB-month of storage, 1 million Class A and 10 million Class B operations a month | per GB-month, per million Class A, per million Class B; **usage is rounded up to the next billing unit** | the nightly copy, a few MB a night (about 120 MB a month until the 90-day rule removes old copies); receipt photos | $0. Beyond the allowance: US$0.015 per GB-month (read Dec 5; not re-checked on Dec 7) | [R2 pricing](https://developers.cloudflare.com/r2/pricing/): read Dec 6, 2026 (the allowance), Dec 5 (the storage price, not re-checked on Dec 7) |
 | **R2, Infrequent Access** (**nothing here turns it on; it is the class that was billed**) | **none**: "the free tier only applies to Standard storage" | Class A US$9.00 and Class B US$0.90 **per million, one operation billed as a million**; retrieval US$0.01 per GB, rounded up (1.1 GB is 2 GB); minimum storage duration 30 days; a lifecycle transition into the class is itself a Class A operation | **none, and it must stay none** | US$9.90 on Dec 6 for 5 Class A and 5 Class B operations | [R2 pricing](https://developers.cloudflare.com/r2/pricing/): read Dec 6, 2026 |

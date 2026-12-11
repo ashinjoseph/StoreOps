@@ -85,20 +85,25 @@ describe("wrangler.toml: the staging environment", () => {
     expect(SCHEDULE).toBe("0 7,8,13,14 * * *");
   });
 
-  // Card R8: a call makes several queries one after another, so the Worker runs next to the database (Oregon),
-  // not next to the person (Toronto). The region must be the database's: a test reads both environments through
-  // wrangler's own reader and the file for the written lines, so neither can be dropped by accident.
-  it("runs next to the database: placement region aws:us-west-2 in BOTH the top level (production) and staging", () => {
-    expect(top.placement).toEqual({ region: "aws:us-west-2" });
-    expect(staging.placement).toEqual({ region: "aws:us-west-2" });
+  // Card R8 placed the Worker next to the database (Oregon), not next to the person (Toronto). On Dec 11 the owner's
+  // browser recorded calls held 12 to 81 seconds before the placed Worker in Seattle ran them (its own Server-Timing:
+  // about 100 ms of work; its Date header: 12 to 81 s late), several released together. The hand-off from the
+  // Toronto edge to the placed Worker is the one step between Cloudflare receiving a call and the Worker running it,
+  // so the placement is off in both environments: the Worker runs where the call arrives. A test reads both through
+  // wrangler's own reader and the file itself, so the hint cannot come back by accident.
+  it("runs where the call arrives: no placement in the top level (production) or staging", () => {
+    expect(top.placement).toBeUndefined();
+    expect(staging.placement).toBeUndefined();
     const toml = readFileSync(new URL("wrangler.toml", OPS), "utf8");
-    expect(toml).toMatch(/^\[placement\]\nregion = "aws:us-west-2"$/m);
-    expect(toml).toMatch(/^\[env\.staging\.placement\]\nregion = "aws:us-west-2"$/m);
-    expect(toml.split("region = ").length - 1).toBe(2);
-    // the guides name the same region, so a move of the database changes all of them together
+    expect(toml).not.toMatch(/^\[placement\]$/m);
+    expect(toml).not.toMatch(/^\[env\.staging\.placement\]$/m);
+    expect(toml).not.toMatch(/^\s*(region|mode|host|hostname)\s*=/m);
+    // the guides say the same, so nobody follows an old step that puts it back
     const guide = (f: string) => readFileSync(new URL(`../../docs/guides/${f}`, import.meta.url), "utf8");
-    expect(guide("hosted-setup-checklist.md")).toContain("aws:us-west-2");
-    expect(guide("hosted-deploy.md")).toContain("aws:us-west-2");
+    for (const f of ["hosted-setup-checklist.md", "hosted-deploy.md"]) {
+      expect(guide(f), f).toContain("no placement");
+      expect(guide(f), f).not.toContain('region = "aws:us-west-2"');
+    }
   });
 
   it("the placement change left the Hyperdrive ids as they were; the crons are the one expression of card K3", () => {

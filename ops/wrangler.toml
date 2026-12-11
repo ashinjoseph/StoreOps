@@ -18,16 +18,13 @@ directory = "./public"
 binding = "ASSETS"
 run_worker_first = true
 
-# Where the Worker runs (card R8). By default a Worker runs in the Cloudflare location nearest the person, and every
-# database query of a call then crosses the continent and back (the database is in AWS us-west-2, Oregon; the people
-# are in Toronto; a call makes several queries one after another). This hint runs it in the Cloudflare location with
-# the lowest latency to that cloud region instead (Cloudflare's own advice for a Worker that talks to one database in
-# a known region). Static assets are still served from the location nearest the person.
-# THE REGION MUST BE THE DATABASE'S: if the database is ever moved, change it here AND in [env.staging.placement]
-# below. (wrangler 4.168 reads `placement` into an environment from the top level, shown by unstable_readConfig;
-# it is written out for staging as well, like the crons, so it is visible where it runs. A test pins both.)
-[placement]
-region = "aws:us-west-2"
+# Where the Worker runs: where the call arrives, with NO placement hint (Dec 11). Card R8 had placed it next to the
+# database (AWS us-west-2, Oregon), so a call's several queries stayed short; the people are in Toronto, so every
+# call was handed from the Toronto edge to a Worker in Seattle. On Dec 11 the owner's browser recorded calls held
+# 12 to 81 seconds before that Worker ran them (its own Server-Timing about 100 ms; its Date header 12 to 81 s late),
+# several released together. The hand-off is the one step between Cloudflare receiving a call and the Worker
+# running it, so it is removed: each query now crosses the continent (about 60-70 ms there and back), a known,
+# steady cost. test/staging-config.test.ts fails if a [placement] (or an [env.staging.placement]) comes back.
 
 # Which environment this Worker is (card K2, ADR-0045): a plain variable, not a secret. The top level is what
 # `npm --prefix ops run dev` (wrangler dev) runs on a computer, so it says "local"; [env.staging.vars] says
@@ -124,10 +121,6 @@ name = "storeops-ops-staging"
 # Not inherited from the top level (vars never are): this Worker says it is staging (card K2).
 [env.staging.vars]
 OPS_ENVIRONMENT = "staging"
-
-# Same region as the top level and as the staging database (docs/guides/hosted-setup-checklist.md).
-[env.staging.placement]
-region = "aws:us-west-2"
 
 [env.staging.triggers]
 crons = ["0 7,8,13,14 * * *"]

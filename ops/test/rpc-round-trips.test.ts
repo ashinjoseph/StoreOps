@@ -2,8 +2,8 @@
 // handler runs), and the total for the calls a phone makes most. Counted by a wrapper around the REAL client, going
 // through the real router and the real handlers against a real database: nothing is read off the code.
 //
-// Why it matters: the Worker is near the database (wrangler.toml [placement]), but each trip is still a wait, and
-// a person's tap waits for all of them one after another. The numbers below are a ceiling: a change that adds a trip
+// Why it matters: the Worker runs where the call arrives (no placement since Dec 11), so each trip crosses to the
+// database in Oregon and back, and a person's tap waits for all of them one after another. The numbers below are a ceiling: a change that adds a trip
 // to the fixed part, or to one of these calls, fails here and has to say why.
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

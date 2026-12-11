@@ -48,7 +48,7 @@ describe("the timings line", () => {
         "sign-in 50 ms (Worker 41 ms: connect 3, database 23 in 4 queries); " +
         "My Shift read 50 ms (Worker 41 ms: connect 3, database 23 in 4 queries); " +
         "staff list read 50 ms (Worker 41 ms: connect 3, database 23 in 4 queries); " +
-        "where the Worker ran: not stated (no cf-placement header)",
+        "where the Worker ran: not stated (no cf-placement header: no placement, where the call arrived)",
     );
     // sign-in, the two reads, and a sign-out so no session is left behind
     expect(s.posted.map((p) => new URL(p.url).pathname)).toEqual(["/rpc/rpcLogin", "/rpc/rpcGetMyShiftState", "/rpc/rpcGetStaffDirectory", "/rpc/rpcLogout"]);
@@ -61,7 +61,7 @@ describe("the timings line", () => {
     };
     expect(await line("remote-SEA")).toMatch(/; where the Worker ran: remote-SEA \(moved by placement\)$/);
     expect(await line("local-EWR")).toMatch(/; where the Worker ran: local-EWR \(NOT moved: the nearest location to the caller\)$/);
-    expect(await line(null)).toMatch(/; where the Worker ran: not stated \(no cf-placement header\)$/);
+    expect(await line(null)).toMatch(/; where the Worker ran: not stated \(no cf-placement header: no placement, where the call arrived\)$/);
     // Only the documented shape is printed: anything else a header might carry is not copied into a log.
     for (const odd of ["remote-SEA; token=abc", "<b>x</b>", "x".repeat(200), ""]) {
       const text = await line(odd);

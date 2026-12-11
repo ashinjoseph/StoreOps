@@ -217,3 +217,33 @@ reload the app by itself. Back between screens (with no sheet open) is unchanged
   to leave the app afterwards; stepping off after a quiet moment gives that press back without risk.
 - **`history.go(-n)` to the app's entry, or `replaceState` instead of a push:** the first is a counted step again;
   the second gives Back nothing to close the sheet with.
+
+## Changed (Dec 11): no placement
+
+The first bullet of the decision is reversed: `ops/wrangler.toml` has no
+`[placement]` in either environment, and the Worker runs where the call
+arrives (Toronto). On Dec 11 the owner reported screens slow to load; a
+recording from their browser showed calls held 12 to 81 seconds before the
+placed Worker (`cf-placement: remote-SEA`) ran them, while the Worker's own
+`Server-Timing` was about 100 ms and its `Date` header was as late as the
+wait. Calls sent while one was held came back together. The hand-off from
+the location a call arrives at to the placed Worker is the only step between
+the two, so it is removed. `test/staging-config.test.ts` now fails if a
+placement comes back.
+
+What it costs: each of a call's queries crosses to the database in Oregon and
+back (about 60 to 70 ms), so a call takes roughly 0.4 to 0.8 s instead of 0.1
+to 0.3 s. That is an estimate from the number of queries, not a measurement.
+The other parts of this decision (fewer round trips, the tap seen at once)
+stand and matter more now.
+
+### Alternatives (this change)
+
+- **Keep placement and wait for Cloudflare.** Rejected for now: staff are
+  using the app, and a stall of a minute is worse than a steady half-second.
+  The request IDs can still go to Cloudflare support.
+- **`mode = "smart"`.** Rejected: it too moves the Worker away from where the
+  call arrives, so it keeps the same hand-off.
+- **Move the database to a Canadian region.** Not now: a new Supabase project
+  and the setup steps again; worth it only if the half-second proves too slow.
+

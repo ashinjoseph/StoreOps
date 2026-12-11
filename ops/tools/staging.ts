@@ -408,7 +408,7 @@ function costText(label: string, wall: number | null, header: string | null | un
  * documented shape is printed; a header in any other shape is not copied into a log.
  */
 export function placementText(value: string | null | undefined): string {
-  if (value === null || value === undefined) return "where the Worker ran: not stated (no cf-placement header)";
+  if (value === null || value === undefined) return "where the Worker ran: not stated (no cf-placement header: no placement, where the call arrived)";
   const m = /^(remote|local)-[A-Z]{3}$/.exec(value.trim());
   if (m === null) return "where the Worker ran: not stated (a cf-placement header in a shape not known here)";
   return `where the Worker ran: ${value.trim()} (${m[1] === "remote" ? "moved by placement" : "NOT moved: the nearest location to the caller"})`;

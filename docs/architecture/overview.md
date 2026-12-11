@@ -239,10 +239,12 @@ flowchart LR
     rpc -. "Make a copy now" .-> r2b
 ```
 
-- **Where it runs.** The Worker is placed next to the database
-  (`placement` `aws:us-west-2` in `ops/wrangler.toml`, for production and for
-  staging), not next to the person: a call makes several queries one after
-  another, and each is a round trip. The page and its script are still sent from
+- **Where it runs.** The Worker runs where the call arrives, next to the
+  person, with no placement hint (since Dec 11): each of a call's queries
+  crosses to the database in Oregon and back. From Dec 6 to Dec 11 it was
+  placed next to the database; calls were then held for seconds, sometimes a
+  minute, before the placed Worker ran them
+  ([the deploy guide](../guides/hosted-deploy.md#where-the-worker-runs)). The page and its script are still sent from
   the location nearest the person. Every `/rpc` answer says what it cost in a
   `Server-Timing` header
   ([ADR-0040](../adr/0040-a-tap-is-answered-by-the-page-before-the-server.md)).
