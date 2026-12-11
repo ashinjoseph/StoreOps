@@ -660,7 +660,10 @@ describe("read only: one GET of /sales/daily per call, and no row of the databas
     expect(a.channels.all.total).toBeGreaterThan(0);
     const after = await snapshotAll();
     expect(after).toBe(before);
-    expect(after).not.toMatch(/266\.55|317\.4|22\.6/);
+    // An amount, never part of a time ("17:22:22.6…" is a timestamp that happened to fall on that second, CI Dec 11).
+    expect(after).not.toMatch(/(?<![\d:.])(266\.55|317\.4|22\.6)(?!\d)/);
+    expect("2026-12-11T17:22:22.612Z").not.toMatch(/(?<![\d:.])(266\.55|317\.4|22\.6)(?!\d)/);
+    expect('{"total":"22.6"}').toMatch(/(?<![\d:.])(266\.55|317\.4|22\.6)(?!\d)/);
   });
 
   it("the module and the handler have no way to write, take no clock and no randomness of their own", () => {
