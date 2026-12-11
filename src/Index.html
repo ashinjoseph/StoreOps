@@ -9038,7 +9038,10 @@
       el.onclick = () => {
         haptic();
         const it = all.find(x => x.id === el.dataset.receiptId);
-        if (it && canEdit && it.status === 'drafted') openReceiptReview_(it);
+        // Dec 11: a reading opens as one step to the books (the full review is a button away). An assistant's
+        // upload still listed as waiting may have been read since the list was drawn: asked afresh.
+        if (it && canEdit && it.status === 'drafted') (isOpsApp_() ? openReadingConfirm_(it) : openReceiptReview_(it));
+        else if (it && canEdit && it.assistant && it.status === 'waiting' && isOpsApp_()) openReadingConfirm_(it, { fallback: true });
         else if (it) openReceiptSheet_(it, canEdit);
       };
     });
@@ -10145,6 +10148,154 @@
 
   // The review: the original (above on a phone, kept in sight and made large on request; beside on a wide
   // screen) and the fields, prefilled from the live draft.
+  // ── A reading to the books in one step (Dec 11, the owner: "the person who opens a new proposal should be
+  //  able to confirm in the same go") ──
+  //  Opening a reading (an assistant's or a person's) shows what was read, the store as two buttons (the one the
+  //  reading or the review would choose already on), and ONE button: "Add to <store>'s books". The server
+  //  takes the reading as read; whatever stops it (a failed check, a duplicate, something unread) is said here,
+  //  with a reason box when a reason settles it. "Check every field" is the full review, as before.
+  function readingStoreOf_(rv, chosen) {
+    if (chosen) return chosen;
+    const d = rv.draft || {};
+    if (d.business && d.business.key) return d.business.key;
+    const p = rv.preChosen && rv.preChosen.business;
+    return p && p.key ? p.key : null;
+  }
+  function readingStoreName_(rv, b) {
+    const n = (rv && rv.businessNames) || {};
+    return (b && n[b]) || b || '';
+  }
+  function readingConfirmHTML_(rv, chosen, answer) {
+    const d = rv.draft;
+    const store = readingStoreOf_(rv, chosen);
+    const a = answer || null;
+    const pre = (rv.preChosen && rv.preChosen.supplier) || null;
+    const supplier = d.supplier.listedName || (pre && pre.displayName) || d.supplier.name;
+    const isNew = !d.supplier.id && !pre && !!d.supplier.name;
+    const row = (k, v) => '<div style="display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid #eef0f3"><span style="color:#6a6e79">' + esc(k) + '</span><span style="font-weight:600;text-align:right">' + v + '</span></div>';
+    const amounts = d.amounts || {};
+    let html = '<div id="rcptBig" style="min-height:60px;display:flex;align-items:center;justify-content:center;background:#f6f7f9;border-radius:8px;margin-bottom:10px;font-size:12px;color:#6a6e79">Loading the original…</div>';
+    html += '<div style="font-size:12px;color:#6a6e79;margin-bottom:4px">Read by ' + esc(d.readBy && d.readBy.name || '') + (d.readBy && d.readBy.keyLabel ? ' (' + esc(d.readBy.keyLabel) + ')' : '') + '. Check it against the original, then add it.</div>';
+    html += row('Supplier', supplier ? esc(supplier) + (isNew ? ' <span style="font-weight:400;color:#6a6e79">(new: added to the list)</span>' : '') : '<span style="color:#b91c1c">not read</span>');
+    html += row('Invoice', d.invoiceNumber ? esc(d.invoiceNumber) : 'none');
+    html += row('Date', d.date ? esc(d.date) : '<span style="color:#b91c1c">not read</span>');
+    if (amounts.hst) html += row('HST', esc(receiptAmount_(amounts.hst, d.document && d.document.currency)));
+    html += row('Total', '<span style="font-size:16px">' + esc(receiptAmount_(amounts.total, d.document && d.document.currency)) + '</span>');
+    html += '<div style="font-size:13px;font-weight:700;margin:12px 0 6px">Store</div><div style="display:flex;gap:8px">' +
+      ['cstore', 'vape'].map(b => '<button class="payroll-btn' + (store === b ? '' : ' payroll-btn-secondary') + '" data-reading-store="' + b + '" style="flex:1">' + esc(readingStoreName_(rv, b)) + '</button>').join('') + '</div>';
+    const failed = (a && a.failed) || (rv.confirm && rv.confirm.failed) || [];
+    const why = (a && a.why) || [];
+    if (failed.length || why.length) {
+      html += '<div style="margin-top:12px;padding:8px 10px;border-radius:8px;background:#fffbeb;color:#92400e;font-size:12px">' +
+        failed.map(f => '<div>' + esc(f.words) + '</div>').concat(why.map(w => '<div style="font-weight:600">' + esc(w) + '</div>')).join('') + '</div>';
+    }
+    const reasonNeeded = a ? !!a.reasonNeeded : !!(rv.confirm && rv.confirm.reasonNeeded);
+    if (reasonNeeded) html += '<div class="sheet-field" style="margin-top:10px"><label>Why add it anyway (3 characters or more)</label><input type="text" id="rdReason" maxlength="300" autocomplete="off"></div>';
+    html += '<div id="rdErr" style="color:#b91c1c;font-size:12px;font-weight:600;min-height:16px;margin-top:6px"></div>';
+    html += '<button class="link-btn" id="rdAside" style="margin-top:4px;font-size:12px">Not a receipt? Set it aside</button>';
+    return html;
+  }
+  function readingAddLabel_(rv, chosen) {
+    const store = readingStoreOf_(rv, chosen);
+    return store ? 'Add to ' + readingStoreName_(rv, store) + '\'s books' : 'Choose the store';
+  }
+  async function openReadingConfirm_(it, opts) {
+    const o = opts || {};
+    let rv;
+    try {
+      rv = await cachedCall('rpcGetReceiptReview', [state.token, { id: it.id }], TTL_LIVE, { force: true });
+    } catch (e) {
+      if (e.message && e.message.indexOf('NOT_LOGGED_IN') !== -1) { handleRpcError(e); return; }
+      if (o.fallback) { openReceiptSheet_(it, true); return; }
+      toast(e.message, 'error');
+      return;
+    }
+    // Not read (yet): the original sheet, with "Enter the figures by hand", as before.
+    if (!rv || !rv.draft || rv.onBooks) {
+      if (o.fallback) { openReceiptSheet_(it, true); return; }
+      toast(rv && rv.onBooks ? 'This receipt is on the books.' : 'There is no draft of this original to review.', 'warning');
+      return;
+    }
+    const st = { it, rv, chosen: null, answer: null, url: null, open: true };
+    const original = rv.original || {};
+    const draw = () => {
+      openSheet({
+        title: 'Add to the books', subtitle: it.fileName || original.fileName || 'Receipt original',
+        bodyHTML: readingConfirmHTML_(rv, st.chosen, st.answer),
+        actionsHTML: '<button class="sheet-cancel" id="rdFull">Check every field</button><button class="sheet-submit" id="rdAdd"' + (readingStoreOf_(rv, st.chosen) ? '' : ' disabled') + '>' + esc(readingAddLabel_(rv, st.chosen)) + '</button>',
+      });
+      wire();
+    };
+    const close = () => { st.open = false; revokeReceiptUrl_(st.url); st.url = null; closeSheet(); };
+    const showOriginal = async () => {
+      const big = $('rcptBig');
+      if (!big) return;
+      if (original.archived) { big.innerHTML = '<button class="payroll-btn payroll-btn-secondary" id="rdOpenOrig" style="margin:10px">Open the original (archived)</button>'; $('rdOpenOrig').onclick = () => { haptic(); fetchOriginal(); }; return; }
+      fetchOriginal();
+    };
+    const fetchOriginal = async () => {
+      try {
+        if (!st.url) {
+          const f = await fetchReceiptOriginal_(it.id);
+          if (!st.open) { revokeReceiptUrl_(f.url); return; }
+          holdReceiptUrl_(f.url);
+          st.url = f.url;
+          st.type = f.type;
+        }
+        const big = $('rcptBig');
+        if (!big) return;
+        const pdf = String(st.type || original.contentType || it.contentType || '').indexOf('pdf') !== -1;
+        if (pdf) {
+          big.innerHTML = '<button class="btn-primary" id="rcptOpenPdf" style="margin:10px">Open the PDF</button>';
+          $('rcptOpenPdf').onclick = () => { haptic(); window.open(st.url, '_blank', 'noopener'); };
+        } else big.innerHTML = '<img alt="Receipt original" src="' + esc(st.url) + '" style="max-width:100%;max-height:45vh;display:block">';
+      } catch (e) {
+        const big = $('rcptBig');
+        if (big && st.open) big.textContent = e.message;
+      }
+    };
+    const wire = () => {
+      $('sheetClose').onclick = close;
+      $('backdrop').onclick = close;
+      const body = $('sheetBody');
+      if (body) body.querySelectorAll('[data-reading-store]').forEach(b => { b.onclick = () => { haptic(); st.chosen = b.dataset.readingStore; st.answer = null; draw(); }; });
+      $('rdFull').onclick = () => { haptic(); close(); openReceiptReview_(it); };
+      $('rdAside').onclick = () => { haptic(); close(); openReceiptAsideSheet_(it); };
+      $('rdAdd').onclick = () => submitReading_(st, draw, close);
+      showOriginal();
+    };
+    draw();
+  }
+  async function submitReading_(st, draw, close) {
+    haptic();
+    const btn = $('rdAdd');
+    const reasonBox = $('rdReason');
+    const reason = reasonBox ? String(reasonBox.value || '').trim() : '';
+    if (reasonBox && reason.length < 3) { $('rdErr').textContent = 'Say why it is right to add it anyway (3 characters or more).'; return; }
+    btn.disabled = true;
+    const input = { originalId: st.it.id, business: readingStoreOf_(st.rv, st.chosen) };
+    if (reason) input.reason = reason;
+    let r;
+    try {
+      r = await call('rpcConfirmReading', state.token, input);
+    } catch (e) {
+      if (e.message && e.message.indexOf('NOT_LOGGED_IN') !== -1) { handleRpcError(e); return; }
+      $('rdErr').textContent = purchaseErr_(e);
+      btn.disabled = false;
+      return;
+    }
+    if (!r || !r.done) {
+      st.answer = r || { why: ['It could not be added.'] };
+      draw();
+      return;
+    }
+    toast('✓ On the books of ' + r.receipt.businessName + ': ' + r.receipt.supplier + ', ' + money(r.receipt.total), 'success');
+    close();
+    // The next reading waiting, straight away; else the list, fresh.
+    if (r.next && r.next.originalId) openReadingConfirm_({ id: r.next.originalId, fileName: '', contentType: '' }, { fallback: false });
+    else loadReceiptsTab(true);
+  }
+
   async function openReceiptReview_(it) {
     let rv;
     try {

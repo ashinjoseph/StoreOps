@@ -3057,3 +3057,11 @@ assistant to use it. Tests in `ops/test/mcp-on-file.test.ts`, and the pinned too
 environments now say `[placement] mode = "off"`; `test/staging-config.test.ts` pins it and was seen failing against the
 previous file.
 
+**A reading goes on the books in one step (Dec 11).** The owner found confirming an assistant's reading too many
+steps. Opening a row under *Read, waiting for review* now shows what was read, the store as two buttons, and one button,
+"Add to <store>'s books"; the next reading opens straight after. A new call, `rpcConfirmReading` (admin, manager), takes
+the reading as read, makes the supplier when it is not on the list yet, and runs the review's own checks; anything that
+stops it is said in words and nothing is written. "Check every field" is the full review as before. An assistant's
+upload still listed as waiting after it was read opens the same sheet. Tests in `ops/test/confirm-reading.test.ts` and
+`tests/suites/ui-confirm-reading.js` were seen failing first.
+

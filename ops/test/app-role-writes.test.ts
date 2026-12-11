@@ -55,6 +55,7 @@ const COVERED: Record<string, string> = {
   rpcSetReceiptAside: "test/receipt-inbox.test.ts", rpcSetReceiptBusiness: "test/receipt-inbox.test.ts",
   // Card UI-B1: the long path of a receipt (a reading, a correction, a confirm) in one call, through the router as ops_app.
   rpcQuickPurchase: "test/quick-purchase.test.ts",
+  rpcConfirmReading: "test/confirm-reading.test.ts",
   rpcUpdateBusiness: "test/businesses.test.ts", rpcAddBusinessSign: "test/businesses.test.ts", rpcRemoveBusinessSign: "test/businesses.test.ts",
   rpcSetTillStore: "test/till-link.test.ts", rpcLinkTillStaff: "test/till-link.test.ts", rpcUnlinkTillStaff: "test/till-link.test.ts",
   rpcRunBackupNow: "test/backup-run.test.ts",

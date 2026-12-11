@@ -109,10 +109,12 @@ const SCREEN = ['receiptSizeText_', 'receiptBusinessLabel_', 'receiptWhen_', 're
   'loadBusinessesTab', 'businessSignText_', 'businessCardHTML_', 'renderBusinessesTab', 'openBusinessEditSheet_', 'openBusinessSignSheet_',
   'legacyCents_', 'legacySupplierHTML_', 'legacySortedWords_', 'legacySpellingHTML_', 'legacyRowHTML_', 'legacyHTML_', 'legacyLoad_', 'legacyToggle_', 'legacyWire_', 'openLegacySpellingSheet_',
   // Card S6: the plain-words path of the file routes, the required marks and the early refusal, the pre-choices, a statement filed in one step.
-  'receiptFetchFailed_', 'receiptRequiredHTML_', 'receiptFieldErrHTML_', 'receiptEntryMissing_', 'receiptPreChosen_', 'receiptSheetToTop_', 'fileReceiptNotCounted_'];
+  'receiptFetchFailed_', 'receiptRequiredHTML_', 'receiptFieldErrHTML_', 'receiptEntryMissing_', 'receiptPreChosen_', 'receiptSheetToTop_', 'fileReceiptNotCounted_',
+  // Dec 11: a reading to the books in one step.
+  'readingStoreOf_', 'readingStoreName_', 'readingConfirmHTML_', 'readingAddLabel_', 'openReadingConfirm_', 'submitReading_'];
 const CALLS = ['rpcGetReceiptInbox', 'rpcSetReceiptAside', 'rpcSetReceiptBusiness', 'rpcGetBusinesses', 'rpcUpdateBusiness', 'rpcAddBusinessSign', 'rpcRemoveBusinessSign', 'rpcGetReceiptDraft', 'rpcEnterReceiptDraft',
   'rpcGetReceiptReview', 'rpcSaveReceiptCorrection', 'rpcConfirmReceipt', 'rpcVoidReceipt', 'rpcGetReceiptSuppliers', 'rpcCreateReceiptSupplier', 'rpcGetReceiptBooks',
-  'rpcGetLegacyPurchases', 'rpcGetLegacySpellings', 'rpcSetLegacyBusiness', 'rpcLinkLegacySupplier', 'rpcGetReceiptEmails', 'rpcAddReceiptCanadianAmount', 'rpcSettleReceiptEmail'];
+  'rpcGetLegacyPurchases', 'rpcGetLegacySpellings', 'rpcSetLegacyBusiness', 'rpcLinkLegacySupplier', 'rpcGetReceiptEmails', 'rpcAddReceiptCanadianAmount', 'rpcSettleReceiptEmail', 'rpcConfirmReading'];
 
 const item = (o) => Object.assign({ id: 'ro' + 'a'.repeat(24), addedAt: '2026-11-27T15:00:00.000Z', addedBy: 'Cleo Marsh', mine: false, business: null, source: 'photo', contentType: 'image/jpeg', size: 2516582, fileName: 'IMG_0042.JPG', note: 'Fictional Grocer', status: 'waiting', setAside: null }, o);
 const ALL = { scope: 'all', status: 'waiting', items: [item({}), item({ id: 'ro' + 'b'.repeat(24), contentType: 'application/pdf', fileName: 'invoice.pdf', addedBy: 'Eli <b>Stone</b>', business: 'vape' })], counts: { waiting: 2, set_aside: 1 }, next: null, canSetAside: true, maxMb: 10 };
@@ -149,7 +151,7 @@ H.uiScripts().forEach(([label, js]) => {
   const lift = n => { const src = H.fnSource(js, n); return js.indexOf('async function ' + n + '(') !== -1 ? 'async ' + src : src; };
   const own = SCREEN.map(lift).join('\n');
   const count = (s, n) => s.split(n).length - 1;
-  t.eq('the twenty-one calls are named only inside the screens\' own functions', CALLS.map(n => count(js, n) > 0 && count(js, n) === count(own, n)), CALLS.map(() => true));
+  t.eq('the receipts\' calls are named only inside the screens\' own functions', CALLS.map(n => count(js, n) > 0 && count(js, n) === count(own, n)), CALLS.map(() => true));
   t.ok('no var in the screens', !/\bvar\b/.test(own));
   t.ok('no "<?" in the screens', own.indexOf('<?') === -1);
   t.ok('no storage, history or address bar in the screens', !/localStorage|sessionStorage|history\.|location\.(hash|href|search)|document\.cookie/.test(own));
@@ -676,7 +678,8 @@ H.uiScripts().forEach(([label, js]) => {
       await m.fns.loadReceiptsTab();
       await m.fns.openReceiptReview_(readItem);
       t.eq(label + ': review: a manager\'s review asks for the original\'s review, fresh', m.calls.filter(c => c[0] === 'rpcGetReceiptReview').map(c => c[1]), [[TOKEN, { id: readItem.id }]]);
-      t.ok(label + ': review: the render routes a read original to the review for admin and manager only', /if \(it && canEdit && it\.status === 'drafted'\) openReceiptReview_\(it\);/.test(H.fnSource(js, 'renderReceiptsTab')));
+      // Dec 11: in the Operations app a read original opens as one step to the books (the review a button away).
+      t.ok(label + ': review: the render routes a read original to the one-step sheet (Operations app) or the review, for admin and manager only', /if \(it && canEdit && it\.status === 'drafted'\) \(isOpsApp_\(\) \? openReadingConfirm_\(it\) : openReceiptReview_\(it\)\);/.test(H.fnSource(js, 'renderReceiptsTab')));
     }
 
     // The review sheet: prefilled and escaped; Save sends exactly what was typed, blanks left out.

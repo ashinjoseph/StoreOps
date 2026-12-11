@@ -50,6 +50,7 @@
     { "name": "rpcGetLegacyPurchases", "params": ["token", "input"], "roles": ["admin", "manager", "payroll_admin"], "needs_session": true },
     { "name": "rpcGetPurchaseSummary", "params": ["token", "input"], "roles": ["admin", "manager", "payroll_admin"], "needs_session": true },
     { "name": "rpcQuickPurchase", "params": ["token", "input"], "roles": ["admin", "manager"], "needs_session": true },
+    { "name": "rpcConfirmReading", "params": ["token", "input"], "roles": ["admin", "manager"], "needs_session": true },
     { "name": "rpcGetLegacySpellings", "params": ["token"], "roles": ["admin", "manager", "payroll_admin"], "needs_session": true },
     { "name": "rpcSetLegacyBusiness", "params": ["token", "input"], "roles": ["admin", "manager"], "needs_session": true },
     { "name": "rpcLinkLegacySupplier", "params": ["token", "input"], "roles": ["admin", "manager"], "needs_session": true },
