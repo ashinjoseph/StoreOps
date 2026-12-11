@@ -974,6 +974,15 @@ at landing, with K7: ops tests 7,475 passed and 1 skipped; parity 1020 passed, 0
 suites 6,409 assertions in 65 suites under UTC and America/Toronto; docs guard 480. The two fixes were not run
 together in a browser by the orchestrator.
 
+**The owner's decision on a till left open overnight (Dec 11; card K9, building).** Asked whether anyone works
+past midnight, the owner said no, then "if so auto close at 12.00". Offered four meanings, the owner chose:
+**paid hours stop at 12:00 midnight; the till stays not closed until someone closes it with the real cash
+count, and it shows as needing attention.** Not chosen: closing the till too with blank figures; only setting
+a typed Schedule end to midnight; leaving it as it is. Today a till forgotten open and closed the next morning
+pays the person through the night, because a day's hours run to its latest till close. K9 caps hours counted
+from tills at the end of the day's own Toronto date, leaves the till's own close and money untouched, leaves a
+hand correction uncapped, rewrites no stored row, and gets its own ADR.
+
 **A number that changes at the switch:** the first real dry run (P4-04) left 4 settings rows out on purpose.
 Once the Sheet's `config` tab has the two freeze settings (`app_read_only`, `app_moved_to_url`: card K1), the
 import leaves 6 out, and the check lists the two new ones as "old-app setting …". The runbook compares against
