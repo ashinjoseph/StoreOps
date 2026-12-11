@@ -3065,3 +3065,10 @@ stops it is said in words and nothing is written. "Check every field" is the ful
 upload still listed as waiting after it was read opens the same sheet. Tests in `ops/test/confirm-reading.test.ts` and
 `tests/suites/ui-confirm-reading.js` were seen failing first.
 
+**An assistant can match the supplier for you (Dec 11).** A new read tool for assistants, `suppliers`, lists the app's
+suppliers with their ids, HST numbers and known spellings, and `receipt_propose` takes an optional `supplier.id`: the
+supplier on the list an invoice is from, even when it prints another name. The one-step sheet then shows the listed name
+with a "Printed as" line, and adding it remembers the printed name as that supplier's spelling, so the next invoice
+printed that way is matched without anyone choosing. Adding or changing a supplier stays a person's step. Tests in
+`ops/test/mcp-suppliers.test.ts` failed with the tool and the id taken out, and in `tests/suites/ui-confirm-reading.js`.
+

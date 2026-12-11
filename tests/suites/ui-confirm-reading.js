@@ -143,6 +143,12 @@ H.uiScripts().forEach(([label, js]) => {
     await r.add();
     t.eq(label + ': with a reason, sent with it', r.calls.filter(c => c[0] === 'rpcConfirmReading').map(c => c[1][1].reason), [undefined, 'Deposit printed apart']);
 
+    // ── A supplier on the list under another name: both shown ──
+    const m = world({ reviews: { [ORIGINAL]: RV({ draft: Object.assign({}, RV().draft, { supplier: { id: 'sp' + '1'.repeat(20), name: 'Pinnacle <Commerce> Inc.', listedName: 'Fictional Cartel' } }) }) } });
+    await m.fns.openReadingConfirm_({ id: ORIGINAL });
+    t.ok(label + ': a match under another name: the listed name, and the printed one beside it (escaped), not called new', />Fictional Cartel</.test(m.body()) && /Printed as<\/span><span[^>]*>Pinnacle &lt;Commerce&gt; Inc\.</.test(m.body()) && !/new: added to the list/.test(m.body()));
+    t.ok(label + ': the same name printed: no second line', !/Printed as/.test(w.body()));
+
     // ── The other ways out ──
     const f = world({ reviews: { [ORIGINAL]: RV() } });
     await f.fns.openReadingConfirm_({ id: ORIGINAL });

@@ -1216,7 +1216,10 @@ supplier (*new: added to the list* when it is not on the list yet), invoice,
 date, HST and total; the store as two buttons, the one the reading or the
 review would choose already on; and one button, **Add to <store>'s books**.
 When no store is known the button reads *Choose the store* and is off until
-one is tapped. **Check every field** is the full review, as before; *Not a
+one is tapped. When the reading is on a supplier of the list under another name
+than the one printed (an assistant named it with `supplier.id`, or the name is
+a known spelling), a *Printed as* line shows the printed name beside it, so the
+match is the person's to judge. **Check every field** is the full review, as before; *Not a
 receipt? Set it aside* is the set-aside sheet.
 
 `rpcConfirmReading { originalId, business?, reason? }` (admin, manager) takes
@@ -1225,7 +1228,9 @@ what the review would pre-choose: the supplier the reading matched, else the
 one on the list for the printed name, else a new one made from it; the store
 the signs decided, else the person's tap, else the review's pre-choice; the
 kind of the supplier's last receipt, else stock. It then runs the same checks
-and confirms through the same code. Whatever stops it (no store, a failed
+and confirms through the same code, remembering the printed name as a spelling
+of the supplier when the review would offer that (the next invoice printed so is
+matched without anyone choosing). Whatever stops it (no store, a failed
 check without a reason, a duplicate for a manager, a reading that may be an
 updated invoice, something unread) is answered in words and **nothing is
 written**, a new supplier included; the sheet then shows the words and, when

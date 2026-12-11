@@ -606,7 +606,7 @@ describe("the audit row when a signed-in person opens an archived original", () 
 
 // ── The assistants' door ──────────────────────────────────
 
-const READ_TOOLS = ["whoami", "businesses", "my_proposals", "receipts_to_read", "receipt_original", "receipts_from_email", "receipts_on_file"];
+const READ_TOOLS = ["whoami", "businesses", "my_proposals", "receipts_to_read", "receipt_original", "receipts_from_email", "receipts_on_file", "suppliers"];
 
 describe("the tools tell an assistant which files are archived", () => {
   it("receipts_to_read flags each original, a recent and an archived one in the same list", async () => {
@@ -673,7 +673,7 @@ describe("the tools tell an assistant which files are archived", () => {
     expect((await read.listTools()).tools.map((t) => t.name)).toEqual(READ_TOOLS);
     await read.close();
     const propose = await sdkClient(w, (await makeKey(w, { right: "propose" })).key);
-    expect((await propose.listTools()).tools.map((t) => t.name)).toEqual([...READ_TOOLS.slice(0, 5), "receipt_upload_start", "receipts_from_email", "receipts_on_file", "receipt_email_done", "receipt_propose"]);
+    expect((await propose.listTools()).tools.map((t) => t.name)).toEqual([...READ_TOOLS.slice(0, 5), "receipt_upload_start", "receipts_from_email", "receipts_on_file", "suppliers", "receipt_email_done", "receipt_propose"]);
     await propose.close();
   });
 

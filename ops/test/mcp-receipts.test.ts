@@ -649,6 +649,7 @@ describe("receipt_original", () => {
       receipts_from_email: { message_ids: ["<a@example.test>"] },
       // Dec 11
       receipts_on_file: { from: "2026-11-01", to: "2026-11-30" },
+      suppliers: {},
       // card P5-13
       receipt_email_done: { message_id: "<a@example.test>", from: "Fictional Corner Supply <billing@example-corner-supply.test>", date: "2026-11-26T09:14:00-05:00", outcome: "nothing_to_file" },
       // card P5-05a

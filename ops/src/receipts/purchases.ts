@@ -396,7 +396,8 @@ export async function quickPurchase(tx: Tx, input: QuickInput, actor: Actor, con
 // reading that is right: open it, check the figures, confirm. This takes the live draft AS IT WAS READ, settles
 // only what the review itself would pre-choose (the supplier on the list for the printed name, or a new one made
 // from it; the business the signs decided, else the person's tap, else the review's pre-choice; the kind of the
-// supplier's last receipt, else stock), runs the same checks, and confirms. Anything the checks or the confirm
+// supplier's last receipt, else stock), runs the same checks, and confirms, remembering the printed name as a
+// spelling of the supplier when the review would offer that. Anything the checks or the confirm
 // rule stop is answered in words and NOTHING is written (a new supplier included): the person then checks every
 // field in the full review. The confirm rules are the review's own (ADR-0029): a failed check needs a reason, a
 // duplicate of a receipt on the books is an admin's, a copy is refused.
@@ -468,7 +469,10 @@ export async function confirmReading(tx: Tx, input: ReadingInput, actor: Actor, 
   if (why.length > 0 || (state.reasonNeeded && reason === "")) {
     return stop({ needBusiness: false, reasonNeeded: state.reasonNeeded, adminOnly: state.adminOnly, failed: state.failed.map((c) => ({ check: c.check, words: c.words })), why });
   }
-  const done = await review.confirm(tx, { originalId, draftId: draft.id, reason: state.reasonNeeded ? reason : undefined, learnSigns: [], rememberSpelling: false }, actor, config, now);
+  // The printed name remembered as a spelling of the supplier, as the review offers it (ticked) when the name is
+  // not yet anyone's: an invoice printed the same way is then matched without anyone choosing.
+  const remember = after.spelling !== null && after.spelling.offered && after.spelling.ticked;
+  const done = await review.confirm(tx, { originalId, draftId: draft.id, reason: state.reasonNeeded ? reason : undefined, learnSigns: [], rememberSpelling: remember }, actor, config, now);
   await tx.query(`release savepoint ${READING_SAVEPOINT}`);
   return {
     done: true,

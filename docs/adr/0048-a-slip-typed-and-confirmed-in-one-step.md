@@ -85,6 +85,12 @@ not on the list; the store; the kind). A reading that may be an updated invoice
 of one on the books always goes to the full review, where the person says
 whether it replaces it.
 
+It also remembers the printed name as a spelling of the supplier, as the
+review offers by default. With the assistant's `supplier.id` (the `suppliers`
+tool), a reading can be on a supplier of the list under another name; the
+sheet then shows both names, and the person's tap is the approval of that
+match.
+
 Rejected: confirming from the list without opening anything. The person has
 to see the original and the figures once; the sheet shows both, and the full
 review is one button away.

@@ -882,9 +882,19 @@ describe("an assistant", () => {
     await client.close();
   });
 
+  const tools0 = () => readFileSync(new URL("../src/mcp/tools.ts", import.meta.url), "utf8");
   it("no tool can confirm, correct or void, and the door does not import the review", () => {
-    expect(TOOLS.map((t) => t.name)).toEqual(["whoami", "businesses", "my_proposals", "receipts_to_read", "receipt_original", "receipt_upload_start", "receipts_from_email", "receipts_on_file", "receipt_email_done", "receipt_propose"]);
-    for (const t of TOOLS) expect(t.name).not.toMatch(/confirm|correct|void|review|supplier/);
+    expect(TOOLS.map((t) => t.name)).toEqual(["whoami", "businesses", "my_proposals", "receipts_to_read", "receipt_original", "receipt_upload_start", "receipts_from_email", "receipts_on_file", "suppliers", "receipt_email_done", "receipt_propose"]);
+    // Dec 11 (the owner): an assistant may READ the supplier list, to name the supplier an invoice is from; adding
+    // or changing a supplier stays a person's (the review, or the one-step confirm a person presses).
+    for (const t of TOOLS) {
+      if (t.name === "suppliers") {
+        expect(t.right).toBe("read");
+        continue;
+      }
+      expect(t.name).not.toMatch(/confirm|correct|void|review|supplier/);
+    }
+    expect(tools0()).not.toMatch(/createSupplier|addSpelling|insert into ops\.suppliers|update ops\.suppliers/);
     const dir = new URL("../src/mcp/", import.meta.url);
     for (const f of readdirSync(dir)) {
       const text = readFileSync(new URL(f, dir), "utf8");

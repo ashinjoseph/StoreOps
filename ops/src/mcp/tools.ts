@@ -33,7 +33,7 @@ import type { Tx } from "../db/tx";
 import type { Config } from "../lib/config";
 import { formatDate, formatDateTime } from "../lib/dates";
 import * as archive from "../receipts/archive";
-import { list as listBusinesses } from "../receipts/businesses";
+import { list as listBusinesses, normalise } from "../receipts/businesses";
 import * as drafts from "../receipts/drafts";
 import * as emails from "../receipts/emails";
 import * as originals from "../receipts/originals";
@@ -419,6 +419,50 @@ const receiptsFromEmail: ToolDef = {
   },
 };
 
+/** suppliers: the most one call answers. */
+export const SUPPLIERS_MAX = 200;
+
+// Dec 11, the owner: so the person who approves a reading does not have to find and match the supplier by hand,
+// an assistant reads the app's supplier list and names the one an invoice is from (receipt_propose supplier.id).
+const suppliersTool: ToolDef = {
+  name: "suppliers",
+  right: "read",
+  title: "The app's supplier list",
+  description:
+    `The active suppliers on the app's list, by name: each with its id, name, HST number (null when not recorded), the other spellings it is known by on receipts, how many of its receipts are on the books, and the businesses (cstore, vape) those were for. Optional q: only suppliers whose name or a spelling contains it (case and spacing ignored). At most ${SUPPLIERS_MAX}: more is refused with words, ask with q. ` +
+    "Use it before receipt_propose: when an invoice is from a supplier on this list (by its name, a spelling, or its HST number) give that supplier's id in supplier.id, with the name still as printed. When it is from none of them, leave supplier.id out: a person approving the reading adds the supplier to the list from the printed name. Never guess an id. " +
+    DATA_SENTENCE,
+  input: z.object({ q: z.string().max(200).optional() }).strict(),
+  screen: "rpcGetReceiptSuppliers",
+  async run(ctx, input) {
+    const q = typeof input["q"] === "string" ? normalise(input["q"] as string) : "";
+    const like = "%" + q.replace(/[\\%_]/g, (c) => "\\" + c) + "%";
+    const rows = await ctx.db.query<{ supplier_id: string; display_name: string; hst_number: string | null; spellings: string[] | null; receipts: number; businesses: string[] | null }>(
+      `select s.supplier_id, s.display_name, s.hst_number,
+              (select array_agg(n.name order by n.name) from ops.supplier_names n where n.supplier_id = s.supplier_id and n.removed_at is null) as spellings,
+              (select count(*)::int from ops.purchase_receipts p where p.supplier_id = s.supplier_id and p.status = 'confirmed') as receipts,
+              (select array_agg(distinct p.business order by p.business) from ops.purchase_receipts p where p.supplier_id = s.supplier_id and p.status = 'confirmed' and p.business is not null) as businesses
+         from ops.suppliers s
+        where s.active
+          and ($1::text = '' or coalesce(s.display_key, lower(s.display_name)) like $2 escape '\\'
+               or exists (select 1 from ops.supplier_names n where n.supplier_id = s.supplier_id and n.removed_at is null and n.name_key like $2 escape '\\'))
+        order by lower(s.display_name), s.supplier_id
+        limit ${SUPPLIERS_MAX + 1}`,
+      [q, like],
+    );
+    if (rows.length > SUPPLIERS_MAX) return { error: `More than ${SUPPLIERS_MAX} suppliers match. Ask with q (part of the name).` };
+    const suppliers = rows.map((r) => ({
+      id: r.supplier_id,
+      name: asData(r.display_name),
+      hst_number: textOrNull(r.hst_number),
+      spellings: (r.spellings ?? []).filter((n) => normalise(n) !== normalise(r.display_name)).map((n) => asData(n)),
+      receipts: r.receipts,
+      businesses: r.businesses ?? [],
+    }));
+    return { summary: `${suppliers.length} supplier${suppliers.length === 1 ? "" : "s"} on the list${q === "" ? "" : " matching that"}.`, data: { suppliers } };
+  },
+};
+
 /** receipts_on_file: the longest range of receipt dates one call covers, and the most receipts it answers. */
 export const ON_FILE_MAX_DAYS = 92;
 export const ON_FILE_MAX = 200;
@@ -605,7 +649,7 @@ const receiptPropose: ToolDef = {
     "2. Report what the document prints about the BUYER (the sold-to or bill-to name, the buyer's HST number, an account or membership number, the last four digits of the card paid with) in buyer, and do not decide the business: the app decides it from those signs (suggested_business is kept as your guess and decides nothing). " +
     "3. Amounts exactly as printed: a number or a decimal string with at most two decimals (12.50, -3.10), no thousands separators or currency sign; a line's unit_price may have up to four decimals (1.459) and its quantity three; only the total is required. " +
     "4. Every kind of document goes through this one tool, as printed: say what it is in document_kind (receipt, invoice, credit_note for a refund, return or credit from a supplier, statement for a summary of several invoices or of an account, other), the currency code if one is printed (USD; leave it out when none is), tax_included true only when the document says its prices or total include HST (an HST it prints as included, such as 'of which HST 7.15', is given in amounts.hst too, as printed), and for each extra charge its kind (deposit, eco_fee, tobacco_tax, duty, delivery, tip, discount, other) and taxed when it is marked; leave out what the document does not say. Work nothing out: never convert a currency (amounts.total_cad is the Canadian amount a person saw leave the account, not a conversion: leave it out), never split a tax out of a tax-included price, never change a sign (a credit note printed 45.20 is reported as 45.20; a discount printed -3.00 as -3.00). " +
-    "Input: original_id; optional supplier { name, hst_number } as printed; invoice_number; date (YYYY-MM-DD, the day printed); paid { how: cash, card, account or other; card_last4 for a card }; amounts { subtotal, hst, total, total_cad, other: [{ label, amount, kind, taxed }] for deposits, fees, duty, tips or discounts }; kind (stock, supplies, equipment, licences_fees, other: the kind of purchase); document_kind; currency (three letters); tax_included; buyer { name, hst_number, account_number, card_last4 }; lines [{ description, code, quantity, unit_price, total, taxed }] (up to 300; leave taxed out when not marked); where_read { field: where on the page, e.g. bottom right, under TOTAL }; note. " +
+    "Input: original_id; optional supplier { name, hst_number } as printed, and supplier.id: the supplier on the app's list it is from, from the suppliers tool, only when you are sure (never a guess; leave it out for a supplier not on the list);  invoice_number; date (YYYY-MM-DD, the day printed); paid { how: cash, card, account or other; card_last4 for a card }; amounts { subtotal, hst, total, total_cad, other: [{ label, amount, kind, taxed }] for deposits, fees, duty, tips or discounts }; kind (stock, supplies, equipment, licences_fees, other: the kind of purchase); document_kind; currency (three letters); tax_included; buyer { name, hst_number, account_number, card_last4 }; lines [{ description, code, quantity, unit_price, total, taxed }] (up to 300; leave taxed out when not marked); where_read { field: where on the page, e.g. bottom right, under TOTAL }; note. " +
     "The app checks the arithmetic (lines to subtotal, parts to total, HST against the rate with the taxed charges, the date, duplicates, the supplier's HST number, the business), and flags what does not fit the document's kind (a credit note with a positive total, a negative total on anything else, a statement, which is kept on file and not counted, another currency, which counts only once a person adds the Canadian amount paid) and keeps the draft even when a check fails, marked needs attention. The answer is the draft as stored, the business decision and why, and each check as passed, not checked, failed, or for a person to settle, in words. Look again once and propose a correction only for a check that failed (look_again: it may be a misreading; the correction replaces your draft, unless a person has started correcting it). A check for a person to settle (for_a_person: the business not decided by what is printed, a possible duplicate, a statement, another currency, a credit note's sign) is not yours to fix: do not propose again for it. Nothing counts until a person confirms it; an original whose receipt is confirmed (on the books) is refused. " +
     DATA_SENTENCE,
   input: drafts.draftInputSchema(true),
@@ -654,7 +698,7 @@ const receiptPropose: ToolDef = {
 };
 
 /** The allowlist. Adding a tool here is the only way to add one (and the pinned list in test/mcp-door.test.ts must change with it). */
-export const TOOLS: readonly ToolDef[] = Object.freeze([whoami, businesses, myProposals, receiptsToRead, receiptOriginal, receiptUploadStart, receiptsFromEmail, receiptsOnFile, receiptEmailDone, receiptPropose]);
+export const TOOLS: readonly ToolDef[] = Object.freeze([whoami, businesses, myProposals, receiptsToRead, receiptOriginal, receiptUploadStart, receiptsFromEmail, receiptsOnFile, suppliersTool, receiptEmailDone, receiptPropose]);
 
 /** Whether a key with `right` may use a tool that needs `needs`. */
 export function rightAllows(right: Right, needs: Right): boolean {

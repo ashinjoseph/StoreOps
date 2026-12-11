@@ -172,6 +172,7 @@ describe("every other tool: what it answers, the screen that shows it, who sees 
     ["receipt_upload_start", undefined, ["admin", "manager", "payroll_admin", "employee"]],
     ["receipts_from_email", "rpcGetReceiptEmails", ["admin", "manager", "payroll_admin"]],
     ["receipts_on_file", "rpcGetReceiptBooks", ["admin", "manager", "payroll_admin"]],
+    ["suppliers", "rpcGetReceiptSuppliers", ["admin", "manager", "payroll_admin"]],
     ["receipt_email_done", "rpcGetReceiptEmails", ["admin", "manager", "payroll_admin"]],
     ["receipt_propose", "rpcEnterReceiptDraft", ["admin", "manager"]],
   ];
