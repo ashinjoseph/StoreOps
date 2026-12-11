@@ -3052,3 +3052,45 @@ the books and those read and waiting for a person, with supplier, invoice number
 over only what is missing. Same roles as the books screen (admin, manager, payroll admin). The scan guide tells the
 assistant to use it. Tests in `ops/test/mcp-on-file.test.ts`, and the pinned tool lists, were seen failing without it.
 
+**Placement switched off by name (Dec 11).** The deploy after the lines were removed still ran the Worker in Seattle
+(`remote-SEA` in its timings line): a setting left out of `ops/wrangler.toml` keeps what the Worker already had. Both
+environments now say `[placement] mode = "off"`; `test/staging-config.test.ts` pins it and was seen failing against the
+previous file.
+
+**A reading goes on the books in one step (Dec 11).** The owner found confirming an assistant's reading too many
+steps. Opening a row under *Read, waiting for review* now shows what was read, the store as two buttons, and one button,
+"Add to <store>'s books"; the next reading opens straight after. A new call, `rpcConfirmReading` (admin, manager), takes
+the reading as read, makes the supplier when it is not on the list yet, and runs the review's own checks; anything that
+stops it is said in words and nothing is written. "Check every field" is the full review as before. An assistant's
+upload still listed as waiting after it was read opens the same sheet. Tests in `ops/test/confirm-reading.test.ts` and
+`tests/suites/ui-confirm-reading.js` were seen failing first.
+
+**An assistant can match the supplier for you (Dec 11).** A new read tool for assistants, `suppliers`, lists the app's
+suppliers with their ids, HST numbers and known spellings, and `receipt_propose` takes an optional `supplier.id`: the
+supplier on the list an invoice is from, even when it prints another name. The one-step sheet then shows the listed name
+with a "Printed as" line, and adding it remembers the printed name as that supplier's spelling, so the next invoice
+printed that way is matched without anyone choosing. Adding or changing a supplier stays a person's step. Tests in
+`ops/test/mcp-suppliers.test.ts` failed with the tool and the id taken out, and in `tests/suites/ui-confirm-reading.js`.
+
+**PDF receipts are shown in the page (Dec 11).** The owner asked for a preview instead of only an "Open the PDF"
+button. Where an original opens (its large view, the review, the one-step sheet and a receipt on the books) a PDF now
+shows in a frame, from the copy the page had already downloaded, with "Open the PDF" below it. No extra download or
+request, so nothing changes on the Cloudflare bill. An iPhone may show only the first page in the frame. Checks in
+`tests/suites/ui-receipts.js` and `tests/suites/ui-confirm-reading.js`.
+
+**The Shopping Helper, step 1: an assistant reads every line (Dec 11).** The owner's Shopping Helper idea (is a shelf
+price a good buy against the last price paid?) rests on a price history built from receipt lines, and the first
+readings on the live app carried none. `receipt_propose` now asks for every product line and answers how many it read
+and how many give a cost; the one-step sheet shows the count; the mailbox-scan guide asks for lines. The rest is
+planned in `docs/plans/2026-12-shopping-helper.md`. Tests in `ops/test/mcp-lines.test.ts` failed against the previous
+code.
+
+**Check a price: the Shopping Helper (Dec 11, cards SH-2 to SH-6).** More → Check a price (admin, manager, Operations app
+only): find a product, see what the store paid per unit (the last price, the median of the last three, the best of six
+months, how old), type the shelf price and the units in the pack, and get GOOD BUY, NEUTRAL or SKIP (5%, a setting) with
+the working; Bought or Skipped is recorded. Link items lists the supplier lines with no product yet, an assistant's
+suggestion first (Approve or Reject), or Link… with the units per pack. Six assistant tools answer the same from a
+conversation: search_products, get_benchmark, get_price_history, check_price, unlinked_items and product_link_propose.
+Migration 0027 adds products, their other names, item links, link proposals and price checks; nothing is changed in
+place or deleted. ADR-0049. Not built yet: camera barcode scanning, working offline, the savings report.
+

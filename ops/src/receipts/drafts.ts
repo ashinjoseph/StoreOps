@@ -222,7 +222,9 @@ export function draftInputSchema(strict: boolean) {
   const obj = <S extends z.ZodRawShape>(shape: S) => (strict ? z.object(shape).strict() : z.object(shape));
   return obj({
     original_id: z.string().max(200),
-    supplier: obj({ name: TEXT, hst_number: TEXT }).nullable().optional(),
+    // `id` (Dec 11): the supplier on the app's list this is from, when the reader knows it (an assistant from its
+    // suppliers tool). Only a proposal uses it; a person's correction sends supplier_id beside the fields.
+    supplier: obj({ name: TEXT, hst_number: TEXT, id: z.string().regex(/^sp[0-9a-f]{20}$/, "a supplier id from the suppliers tool").nullable().optional() }).nullable().optional(),
     invoice_number: TEXT,
     date: TEXT,
     paid: obj({ how: z.enum(PAID_HOW), card_last4: TEXT }).nullable().optional(),
@@ -1042,7 +1044,7 @@ export const ON_THE_BOOKS = "That receipt is on the books (confirmed): it cannot
  * draft a void makes, copied from the voided receipt; it supersedes nothing.
  */
 export type WriteMode =
-  | { mode: "propose" }
+  | { mode: "propose"; supplierId?: string | null }
   | { mode: "correct"; draftId: string | null; business: Business | null; supplierId: string | null }
   | { mode: "redo"; voidedId: string; business: Business | null; supplierId: string | null };
 
@@ -1140,7 +1142,8 @@ export async function runChecks(db: Db, f: Fields, originalId: string, personSai
  * draft and its lines, mark the original drafted, audit. Refusals write nothing.
  */
 export async function propose(tx: Tx, input: Record<string, unknown>, reader: Reader, config: Config, now: Date): Promise<ProposeResult> {
-  return writeReading(tx, readFields(input), reader, { mode: "propose" }, config, now);
+  const sid = objOf(input["supplier"])["id"];
+  return writeReading(tx, readFields(input), reader, { mode: "propose", supplierId: typeof sid === "string" && sid !== "" ? sid : null }, config, now);
 }
 
 /** Who made a reading, as a person reads it. */
@@ -1193,10 +1196,11 @@ export async function writeReading(tx: Tx, f: Fields, reader: Reader, how: Write
   if (how.mode === "redo" && current !== null) throw refuse("This original already has a live draft.");
 
   let chosenSupplier: SupplierRef | null = null;
-  if (how.mode !== "propose" && how.supplierId !== null) {
-    chosenSupplier = await supplierById(tx, how.supplierId);
-    if (chosenSupplier === null) throw refuse("No supplier with that id.");
-    if (!chosenSupplier.active && how.mode === "correct") throw refuse(`${chosenSupplier.displayName} is no longer an active supplier: choose another, or make it active again on the supplier list.`);
+  const wantedSupplier = how.mode === "propose" ? (how.supplierId ?? null) : how.supplierId;
+  if (wantedSupplier !== null) {
+    chosenSupplier = await supplierById(tx, wantedSupplier);
+    if (chosenSupplier === null) throw refuse(how.mode === "propose" ? "No supplier with that id: ask the suppliers tool for the ids, or leave supplier.id out." : "No supplier with that id.");
+    if (!chosenSupplier.active && how.mode !== "redo") throw refuse(`${chosenSupplier.displayName} is no longer an active supplier: choose another, or make it active again on the supplier list.`);
   }
   const chosenBusiness = how.mode === "propose" ? null : how.business;
   const c = await runChecks(tx, f, f.originalId, orig.business, chosenBusiness, chosenSupplier, config, now);

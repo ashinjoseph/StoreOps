@@ -80,6 +80,12 @@ export const LATER_OPS_TABLES: readonly string[] = [
   "staff_change_log",
   // card K2, which environment the database is (0026_environment_marker.sql): the owner's mark, never a Sheet's
   "environment",
+  // the Shopping Helper, products and price checks (0027_products.sql)
+  "products",
+  "product_aliases",
+  "item_products",
+  "product_link_proposals",
+  "price_lookups",
 ];
 
 /** The column each table's rows are grouped by, per month (America/Toronto). null: the table has no date. */

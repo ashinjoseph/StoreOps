@@ -55,6 +55,10 @@ and on/off switch as they are at each call.**
 | `receipt_upload_start` | an upload address | Receipts, "Add a receipt" | every role | already right |
 | `receipts_from_email` | emails checked, the originals from them | Receipts, Emails checked (`rpcGetReceiptEmails`) | admin, manager, payroll admin | refused to anyone else |
 | `receipts_on_file` (Dec 11) | the readings on the books or waiting, by receipt date | On the books (`rpcGetReceiptBooks`) | admin, manager, payroll admin | refused to anyone else |
+| `suppliers` (Dec 11) | the active suppliers, their spellings and HST numbers | Receipts, the supplier list (`rpcGetReceiptSuppliers`) | admin, manager, payroll admin | refused to anyone else |
+| `search_products`, `get_benchmark`, `get_price_history`, `unlinked_items` (Dec 11) | products, what was paid per unit, lines not linked | Check a price (`rpcSearchBuyProducts`, `rpcGetBuyProduct`, `rpcGetBuyProductItems`) | admin, manager | refused to anyone else |
+| `check_price` (Dec 11) | a verdict, kept as a check | Check a price (`rpcCheckPrice`) | admin, manager | refused to anyone else |
+| `product_link_propose` (Dec 11) | a proposed link | Check a price, Link items (`rpcLinkItem`) | admin, manager | refused to anyone else |
 | `receipt_email_done` | records an email, shown on that list | the same | the same | refused to anyone else |
 | `receipt_propose` | a draft, its checks (naming other receipts on file), the business decision | the by-hand sheet (`rpcEnterReceiptDraft`) | admin, manager | refused to anyone else |
 

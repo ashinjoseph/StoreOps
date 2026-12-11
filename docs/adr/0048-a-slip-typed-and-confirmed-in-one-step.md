@@ -71,3 +71,27 @@ review already lets the person confirming choose the store (the correction's
   offers the box but does not ask for it.
 - A sign added later that points at the other store does not change a receipt
   already confirmed; it shows on the next one as a failed check.
+
+## Changed (Dec 11): a reading confirmed as read
+
+The owner found the review too many steps for an assistant's reading that is
+right, and asked that the person who opens it can confirm it in the same go.
+`rpcConfirmReading` does for a reading what `rpcQuickPurchase` does for a
+typed slip: one transaction, the same code, the same checks and confirm rules,
+nothing written when something stops it. The difference is that it changes
+none of the figures: it takes the reading as read and settles only what the
+review itself pre-chooses (the supplier for the printed name, made when it is
+not on the list; the store; the kind). A reading that may be an updated invoice
+of one on the books always goes to the full review, where the person says
+whether it replaces it.
+
+It also remembers the printed name as a spelling of the supplier, as the
+review offers by default. With the assistant's `supplier.id` (the `suppliers`
+tool), a reading can be on a supplier of the list under another name; the
+sheet then shows both names, and the person's tap is the approval of that
+match.
+
+Rejected: confirming from the list without opening anything. The person has
+to see the original and the figures once; the sheet shows both, and the full
+review is one button away.
+

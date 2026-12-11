@@ -390,3 +390,96 @@ export async function quickPurchase(tx: Tx, input: QuickInput, actor: Actor, con
     undo: { receiptId: done.receipt.id },
   };
 }
+
+// ── A reading confirmed as it is (Dec 11, the owner) ──
+// An assistant's reading waits in "Read, waiting for review". The owner found the review too many steps for a
+// reading that is right: open it, check the figures, confirm. This takes the live draft AS IT WAS READ, settles
+// only what the review itself would pre-choose (the supplier on the list for the printed name, or a new one made
+// from it; the business the signs decided, else the person's tap, else the review's pre-choice; the kind of the
+// supplier's last receipt, else stock), runs the same checks, and confirms, remembering the printed name as a
+// spelling of the supplier when the review would offer that. Anything the checks or the confirm
+// rule stop is answered in words and NOTHING is written (a new supplier included): the person then checks every
+// field in the full review. The confirm rules are the review's own (ADR-0029): a failed check needs a reason, a
+// duplicate of a receipt on the books is an admin's, a copy is refused.
+
+export interface ReadingInput {
+  originalId?: unknown;
+  business?: unknown;
+  reason?: unknown;
+}
+export type ReadingResult =
+  | { done: true; receipt: { id: string; business: Business; businessName: string; supplier: string; total: string; date: string | null }; message: string; next: { originalId: string } | null; undo: { receiptId: string } }
+  | { done: false; needBusiness: boolean; reasonNeeded: boolean; adminOnly: boolean; failed: Array<{ check: string; words: string }>; why: string[] };
+
+const READING_SAVEPOINT = "confirm_reading";
+
+/** Admin or manager: the live draft of an original, confirmed as read, in one step. */
+export async function confirmReading(tx: Tx, input: ReadingInput, actor: Actor, config: Config, now: Date): Promise<ReadingResult> {
+  if (!REVIEW_ROLES.includes(actor.role)) throw new Error("Only an admin or a manager can add a purchase to the books.");
+  const originalId = typeof input.originalId === "string" && ORIGINAL.test(input.originalId) ? input.originalId : null;
+  if (originalId === null) throw new Error("No receipt original with that id.");
+  const chosen = input.business === undefined || input.business === null || input.business === "" ? null : input.business;
+  if (chosen !== null && !isBusiness(chosen)) throw new Error("Choose the store: cstore or vape.");
+  const reason = typeof input.reason === "string" ? input.reason.trim() : "";
+
+  const before = await review.getReview(tx, originalId, actor, config, now);
+  if (before.onBooks !== null) throw new Error("That slip is already on the books.");
+  const d = before.draft;
+  if (d === null) throw new Error("That slip has not been read yet: enter its figures by hand.");
+
+  await tx.query(`savepoint ${READING_SAVEPOINT}`);
+  const stop = async (r: Omit<Extract<ReadingResult, { done: false }>, "done">): Promise<ReadingResult> => {
+    await tx.query(`rollback to savepoint ${READING_SAVEPOINT}`);
+    return { done: false, ...r };
+  };
+
+  // The business: the person's tap wins; else what the signs decided; else the review's pre-choice.
+  const business: Business | null = (chosen as Business | null) ?? d.business.key ?? before.preChosen.business?.key ?? null;
+  if (business === null) return stop({ needBusiness: true, reasonNeeded: false, adminOnly: false, failed: [], why: ["Choose the store it was bought for."] });
+
+  // The supplier: the one the reading matched, else the one the review would pre-choose, else a new one made from the printed name.
+  let supplier: { id: string; displayName: string } | null = null;
+  if (d.supplier.id !== null) supplier = { id: d.supplier.id, displayName: d.supplier.listedName ?? d.supplier.name ?? "" };
+  else if (before.preChosen.supplier !== null) supplier = before.preChosen.supplier;
+  else if (d.supplier.name !== null && d.supplier.name.trim() !== "") supplier = (await review.createSupplier(tx, { displayName: d.supplier.name.trim().replace(/\s+/g, " ") }, actor, now)).supplier;
+  if (supplier === null) return stop({ needBusiness: false, reasonNeeded: false, adminOnly: false, failed: [], why: ["The supplier's name was not read: check every field and choose it."] });
+
+  let kind = d.kind;
+  if (kind === null && d.document.kind !== "statement") {
+    const last = await tx.maybeOne<{ kind: string }>(
+      "select kind from ops.purchase_receipts where supplier_id = $1 and status = 'confirmed' and kind is not null order by confirmed_at desc, purchase_id desc limit 1",
+      [supplier.id],
+    );
+    kind = last?.kind ?? "stock";
+  }
+
+  // A new reading only when something had to be settled: the figures themselves are never changed here.
+  let after = before;
+  if (d.supplier.id !== supplier.id || d.business.key !== business || d.kind !== kind) {
+    const fields = drafts.readFields({ ...drafts.inputOf(d), kind });
+    await drafts.writeReading(tx, fields, { kind: "person", staffId: actor.staffId }, { mode: "correct", draftId: d.id, business, supplierId: supplier.id }, config, now);
+    after = await review.getReview(tx, originalId, actor, config, now);
+  }
+  const state = after.confirm;
+  const draft = after.draft;
+  if (state === null || draft === null) throw new Error("The slip could not be read back.");
+  const why = [...state.why];
+  if (state.missing.length > 0) why.push(`To add it, settle ${state.missing.join(", ")}: check every field.`);
+  if (state.revision !== null) why.push("It looks like an updated invoice of a receipt already on the books: check every field to say whether it replaces it.");
+  if (why.length > 0 || (state.reasonNeeded && reason === "")) {
+    return stop({ needBusiness: false, reasonNeeded: state.reasonNeeded, adminOnly: state.adminOnly, failed: state.failed.map((c) => ({ check: c.check, words: c.words })), why });
+  }
+  // The printed name remembered as a spelling of the supplier, as the review offers it (ticked) when the name is
+  // not yet anyone's: an invoice printed the same way is then matched without anyone choosing.
+  const remember = after.spelling !== null && after.spelling.offered && after.spelling.ticked;
+  const done = await review.confirm(tx, { originalId, draftId: draft.id, reason: state.reasonNeeded ? reason : undefined, learnSigns: [], rememberSpelling: remember }, actor, config, now);
+  await tx.query(`release savepoint ${READING_SAVEPOINT}`);
+  return {
+    done: true,
+    receipt: { id: done.receipt.id, business, businessName: displayName(config, business), supplier: supplier.displayName, total: draft.amounts.total, date: draft.date },
+    message: done.message,
+    next: done.next,
+    undo: { receiptId: done.receipt.id },
+  };
+}
+

@@ -15,6 +15,7 @@ import { withTransaction } from "../src/db/tx";
 import worker from "../src/index";
 import * as keys from "../src/mcp/keys";
 import { FILE_TOOLS, TOOLS, type ToolDef } from "../src/mcp/tools";
+import * as products from "../src/products/products";
 import * as originals from "../src/receipts/originals";
 import { handleTicketUpload, NO_TICKET_BODY, type TicketRouteDeps } from "../src/receipts/routes";
 import { NOT_ACCEPTED } from "../src/receipts/sniff";
@@ -649,14 +650,27 @@ describe("receipt_original", () => {
       receipts_from_email: { message_ids: ["<a@example.test>"] },
       // Dec 11
       receipts_on_file: { from: "2026-11-01", to: "2026-11-30" },
+      suppliers: {},
       // card P5-13
       receipt_email_done: { message_id: "<a@example.test>", from: "Fictional Corner Supply <billing@example-corner-supply.test>", date: "2026-11-26T09:14:00-05:00", outcome: "nothing_to_file" },
       // card P5-05a
       receipt_propose: { original_id: id, amounts: { total: "1.00" } },
     };
+    // The Shopping Helper's tools (card SH-6): a product to look at. product_link_propose needs an item from a
+    // confirmed receipt's lines, which this world has none of: its refusal is still one text block, checked below.
+    const product = await withTransaction(w.db, (tx) => products.createProduct(tx, { business: "cstore", name: `Fictional Fizz ${Math.random().toString(36).slice(2, 7)}`, unit: "can" }, { staffId: "S_001", role: "admin" }, new Date()));
+    Object.assign(ARGS, {
+      search_products: { business: "cstore" },
+      get_benchmark: { product_id: product.id },
+      get_price_history: { product_id: product.id },
+      check_price: { product_id: product.id, price: "1.00" },
+      unlinked_items: { business: "cstore" },
+      product_link_propose: { item_id: "it" + "0".repeat(20), product_id: product.id, units_per_pack: 1 },
+    });
+    const MAY_REFUSE = new Set(["product_link_propose"]);
     for (const tool of TOOLS) {
       const r = await client.callTool({ name: tool.name, arguments: ARGS[tool.name] ?? {} });
-      expect(r.isError, tool.name).toBeFalsy();
+      if (!MAY_REFUSE.has(tool.name)) expect(r.isError, tool.name).toBeFalsy();
       const types = (r.content as any[]).map((c) => c.type);
       expect(types, tool.name).toEqual(FILE_TOOLS.includes(tool.name) ? ["text", "image"] : ["text"]);
     }

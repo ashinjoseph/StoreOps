@@ -1205,6 +1205,39 @@ summary loads after the screen is drawn, on its own: a refusal is one line and
 the rest of the screen stays. An employee's screen is unchanged and never asks
 for it; inside Apps Script nothing changes.
 
+### A reading to the books in one step (Dec 11)
+
+The owner found the review too many steps for an assistant's reading that is
+right. In the Operations app, an admin or a manager who taps a row under
+*Read, waiting for review* (or an assistant's upload still listed under
+*Waiting* that has been read since the list was drawn) gets one sheet, **Add
+to the books**: the original (a PDF behind *Open the PDF*), who read it, the
+supplier (*new: added to the list* when it is not on the list yet), invoice,
+date, HST and total; the store as two buttons, the one the reading or the
+review would choose already on; and one button, **Add to <store>'s books**.
+When no store is known the button reads *Choose the store* and is off until
+one is tapped. When the reading is on a supplier of the list under another name
+than the one printed (an assistant named it with `supplier.id`, or the name is
+a known spelling), a *Printed as* line shows the printed name beside it, so the
+match is the person's to judge. *Lines* says how many lines were read, or *none
+read: adds nothing to the price history*. **Check every field** is the full review, as before; *Not a
+receipt? Set it aside* is the set-aside sheet.
+
+`rpcConfirmReading { originalId, business?, reason? }` (admin, manager) takes
+the live reading **as read**: the figures are never changed. It settles only
+what the review would pre-choose: the supplier the reading matched, else the
+one on the list for the printed name, else a new one made from it; the store
+the signs decided, else the person's tap, else the review's pre-choice; the
+kind of the supplier's last receipt, else stock. It then runs the same checks
+and confirms through the same code, remembering the printed name as a spelling
+of the supplier when the review would offer that (the next invoice printed so is
+matched without anyone choosing). Whatever stops it (no store, a failed
+check without a reason, a duplicate for a manager, a reading that may be an
+updated invoice, something unread) is answered in words and **nothing is
+written**, a new supplier included; the sheet then shows the words and, when
+a reason settles it, a reason box. Added: a toast says where it went and the
+next reading waiting opens at once.
+
 ### A slip in one step (card UI-B1)
 
 `rpcQuickPurchase { originalId, business, supplierId | supplierName, total,
@@ -1444,6 +1477,8 @@ Read from the code and the platforms' documentation, not yet tried on a phone:
 | `ops/test/purchase-summary.test.ts` | card UI-A1, through the Worker's own fetch and the real router against a real database: the old list before Dec 10 and the receipts from it, to the cent; the receipts' part equal to the books' totals and to the bookkeeper's file for the same days; a receipt before the cut-over and an old row on or after it counted and said, never added; superseded, voided, statements and unsorted rows out; credit notes as minus; suppliers grouped by the app's supplier (a linked old row joining its receipts) else by spelling, ranked; last month and last month to the same day from the injected clock; roles (an employee refused by the router and by the read) |
 | `tests/suites/ui-purchases.js` | card UI-A2: the Purchases summary on the Receipts screen from both copies of the page: a past month and this month, nothing recorded never $0.00, escaping, the switch, the arrows, a supplier to the books, the bookkeeper's file range, a refusal, an employee never asked, and the screen inside Apps Script byte for byte the frozen copy |
 | `ops/test/quick-purchase.test.ts` | card UI-B1, through the Worker's own fetch and the real router against a real database: a quick purchase lands on the books as the long path would (the same books row and the same audit actions in order); decided by person; HST blank stays NULL; a supplier matched by a spelling (case and spaces ignored) or created once; the kind from the supplier's last; a duplicate or a future date stops it with nothing written (no draft, no audit row, no new supplier, the original still waiting), and goes on with a reason; read, set-aside and on-the-books originals refused; employee and payroll admin refused; Undo is a void |
+| `ops/test/confirm-reading.test.ts` | Dec 11: a reading to the books in one call: as read (figures unchanged), a new supplier made from the printed name or the listed one used, the store from the upload or the person's tap; no store, a failed check without a reason, a duplicate or a possible updated invoice write nothing; a reason recorded; admin and manager only |
+| `tests/suites/ui-confirm-reading.js` | Dec 11: the one-step sheet: what is shown (escaped), the store buttons, one call with the store, a failed check with a reason box and nothing sent without one, the next reading opened, the full review a button away, the routing (Operations app only) |
 | `tests/suites/ui-quick-purchase.js` | card UI-B2: who is offered the quick add, what it sends (the photo once, then the call; HST only when typed), a failed check with its reason box and the two ways on, Undo, the store kept, and each failure said in the page's words |
 | `tests/suites/ui-receipts-fixes.js` | card UI-L (L-R): the books' totals never $0.00 for nothing recorded, date pickers and This month / Last month, Void… secondary, no empty emails heading, no explanation, the store kept, and what is said after a photo is kept |
 | `ops/test/businesses.test.ts` | the seven RPCs' roles in the merged contract; the two seeded businesses, blank until typed; every field rule; the HST number normalised and never shared; each kind of sign, normalised; a sign refused at the other business however it is spaced, dashed or cased, also by the database; two admins at once; removal kept and audited; who may; the assistant's `businesses` tool through the SDK client showing the new fields and nothing else |
@@ -1460,6 +1495,19 @@ Read from the code and the platforms' documentation, not yet tried on a phone:
 | `tests/suites/ui-exports.js` | card S2: who is offered which download button (pay: admin and payroll admin only; none inside Apps Script, for any role); where each button is; what a sheet pre-fills and sends; the ticket and token posted in a hidden form's body, never a URL; a refusal shown in the sheet; the touched functions byte for byte as at a84dc85 with the Operations-only lines taken out |
 
 ## History
+
+- **Dec 11, 2026: a PDF is shown in the page.** Wherever an original opens
+  (the large view, the review, the one-step sheet, a receipt on the books) a
+  PDF is now shown in a frame from the blob the page had already fetched, with
+  *Open the PDF* kept below it for the whole document. No second download and
+  no new request: the same bytes as before. An iPhone may show only the first
+  page in the frame.
+
+- **Dec 11, 2026: a reading to the books in one step.** The owner: "the
+  person who opens a new proposal should be able to confirm in the same go".
+  Opening a reading now shows what was read and one button, *Add to <store>'s
+  books* (`rpcConfirmReading`); the full review is *Check every field*
+  ([ADR-0048](../adr/0048-a-slip-typed-and-confirmed-in-one-step.md#changed-dec-11-a-reading-confirmed-as-read)).
 
 - **Dec 11, 2026: the Purchases card downloads what it shows.** The owner got
   a September file with no rows: the card's button made the books file, which

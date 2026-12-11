@@ -220,9 +220,10 @@ reload the app by itself. Back between screens (with no sheet open) is unchanged
 
 ## Changed (Dec 11): no placement
 
-The first bullet of the decision is reversed: `ops/wrangler.toml` has no
-`[placement]` in either environment, and the Worker runs where the call
-arrives (Toronto). On Dec 11 the owner reported screens slow to load; a
+The first bullet of the decision is reversed: `ops/wrangler.toml` switches
+placement off in both environments (`mode = "off"`; leaving the lines out was
+not enough, the first deploy without them still ran in Seattle), and the
+Worker runs where the call arrives (Toronto). On Dec 11 the owner reported screens slow to load; a
 recording from their browser showed calls held 12 to 81 seconds before the
 placed Worker (`cf-placement: remote-SEA`) ran them, while the Worker's own
 `Server-Timing` was about 100 ms and its `Date` header was as late as the

@@ -91,20 +91,21 @@ describe("wrangler.toml: the staging environment", () => {
   // Toronto edge to the placed Worker is the one step between Cloudflare receiving a call and the Worker running it,
   // so the placement is off in both environments: the Worker runs where the call arrives. A test reads both through
   // wrangler's own reader and the file itself, so the hint cannot come back by accident.
-  it("runs where the call arrives: no placement in the top level (production) or staging", () => {
-    expect(top.placement).toBeUndefined();
-    expect(staging.placement).toBeUndefined();
+  it("runs where the call arrives: placement switched off by name in the top level (production) and staging", () => {
+    // A placement left out keeps what the Worker already had: the first deploy without the lines still answered
+    // remote-SEA (Dec 11). So both say mode = "off", and nothing else about placement.
+    expect(top.placement).toEqual({ mode: "off" });
+    expect(staging.placement).toEqual({ mode: "off" });
     const toml = readFileSync(new URL("wrangler.toml", OPS), "utf8");
-    expect(toml).not.toMatch(/^\[placement\]$/m);
-    expect(toml).not.toMatch(/^\[env\.staging\.placement\]$/m);
-    expect(toml).not.toMatch(/^\s*(region|mode|host|hostname)\s*=/m);
-    // the guides say the same, so nobody follows an old step that puts it back
+    expect(toml).not.toMatch(/^\s*(region|host|hostname)\s*=/m);
+    expect(toml).not.toMatch(/^\s*mode\s*=\s*"smart"/m);
     const guide = (f: string) => readFileSync(new URL(`../../docs/guides/${f}`, import.meta.url), "utf8");
     for (const f of ["hosted-setup-checklist.md", "hosted-deploy.md"]) {
-      expect(guide(f), f).toContain("no placement");
+      expect(guide(f), f).toContain('mode = "off"');
       expect(guide(f), f).not.toContain('region = "aws:us-west-2"');
     }
   });
+
 
   it("the placement change left the Hyperdrive ids as they were; the crons are the one expression of card K3", () => {
     expect(top.hyperdrive).toEqual([{ binding: "HYPERDRIVE", id: PRODUCTION_HYPERDRIVE_ID }]);

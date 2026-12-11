@@ -188,6 +188,16 @@ export const rpcQuickPurchase: RpcHandler = async (ctx, input) => {
   return purchases.quickPurchase(ctx.db, { originalId: o["originalId"], business: o["business"], supplierId: o["supplierId"], supplierName: o["supplierName"], total: o["total"], hst: o["hst"], date: o["date"], reason: o["reason"] }, actor(s), await ctx.config(), ctx.now);
 };
 
+/**
+ * Admin or manager: `{ originalId, business?, reason? }`: the live reading of an original confirmed as read, in one
+ * step (Dec 11). `{ done: false, needBusiness, failed, why, ... }` when something stops it (nothing written).
+ */
+export const rpcConfirmReading: RpcHandler = async (ctx, input) => {
+  const s = caller(ctx, review.REVIEW_ROLES);
+  const o = fields(input);
+  return purchases.confirmReading(ctx.db, { originalId: o["originalId"], business: o["business"], reason: o["reason"] }, actor(s), await ctx.config(), ctx.now);
+};
+
 // ── The old purchase list, as history (card P5-16) ──
 // Never among the receipts: its own tables, its own answers. The session's role is the only identity used.
 
