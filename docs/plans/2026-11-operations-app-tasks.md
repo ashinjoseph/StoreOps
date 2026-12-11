@@ -1008,6 +1008,21 @@ as cards named `UI-A1`, `UI-K2` and so on (so they are not mistaken for cards K1
 checklist, the questions for the owner with the default each card takes, and suggested waves. The reviewers' notes
 and mock-ups are kept beside it. Nothing is built until the owner picks.
 
+**Wave 1 of the UI review, Purchases, built (Dec 11), on the working branch only.** The owner said "Yes" to starting
+wave 1. The session's model was then Opus, so by `CLAUDE.md` the cards were built in the session, not by sub-agents,
+one commit each: UI-A1 `rpcGetPurchaseSummary` (ADR-0047: the old list before Dec 10, 2026, confirmed receipts from it;
+the receipts' part equal to the books and the bookkeeper's file to the cent), UI-A2 the Purchases summary at the top of
+the Receipts screen, UI-B1 `rpcQuickPurchase` (ADR-0048: the long path's three steps in one transaction, the person's
+store deciding on this path only, a failed check stopping it with nothing written), UI-B2 "Add a purchase" (5 taps at
+390 and 320 wide in the browser run), and part of L-R. Differences from the handover plan: the store switch is kept in
+memory while the app is open, not in `localStorage` (the receipts suites forbid storage in the screen's functions); the
+quick add's supplier chips come from the summary already loaded (no change to `rpcGetReceiptSuppliers`). Not done from
+L-R: a new supplier added and confirmed in one tap at Confirm, the books sorted by purchase date, the review bar at
+320 wide, file names and sizes on rows, setting the original aside from the void sheet. Suites changed and why:
+`ui-card-pad` (three new padded cards, 14 to 17), `ui-receipts` (lifts the new functions; the quick add's calls count
+as the screen's own), `ui-costs` (a second caller of the void now comes first in the page), `ui-exports` (the two books
+functions it pinned byte for byte changed on purpose, re-pinned). Not tried on a real iPhone.
+
 **A number that changes at the switch:** the first real dry run (P4-04) left 4 settings rows out on purpose.
 Once the Sheet's `config` tab has the two freeze settings (`app_read_only`, `app_moved_to_url`: card K1), the
 import leaves 6 out, and the check lists the two new ones as "old-app setting …". The runbook compares against
