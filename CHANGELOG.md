@@ -3052,3 +3052,8 @@ the books and those read and waiting for a person, with supplier, invoice number
 over only what is missing. Same roles as the books screen (admin, manager, payroll admin). The scan guide tells the
 assistant to use it. Tests in `ops/test/mcp-on-file.test.ts`, and the pinned tool lists, were seen failing without it.
 
+**Placement switched off by name (Dec 11).** The deploy after the lines were removed still ran the Worker in Seattle
+(`remote-SEA` in its timings line): a setting left out of `ops/wrangler.toml` keeps what the Worker already had. Both
+environments now say `[placement] mode = "off"`; `test/staging-config.test.ts` pins it and was seen failing against the
+previous file.
+

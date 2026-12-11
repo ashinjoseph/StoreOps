@@ -59,9 +59,9 @@ The settings the workflow reads (names only; the values are in GitHub):
 
 ## Where the Worker runs
 
-There is **no placement** (Dec 11): `ops/wrangler.toml` has no `[placement]` and no
-`[env.staging.placement]`, so the Worker runs in the Cloudflare location the
-call arrives at, the one nearest the person (Toronto). The database is in
+There is **no placement** (Dec 11): `ops/wrangler.toml` says `[placement]
+mode = "off"` and `[env.staging.placement] mode = "off"`, so the Worker runs in
+the Cloudflare location the call arrives at, the one nearest the person (Toronto). The database is in
 Oregon, so each database query of a call crosses the continent and back (about
 60 to 70 ms); a call makes several, one after another.
 
@@ -80,8 +80,11 @@ a known, steady cost per query in place of stalls of minutes.
   the `Server-Timing` total, and the Worker's *Request duration* chart has no
   spikes of seconds. If the holds come back without placement, the hand-off
   was not the cause: take the request IDs (`cf-ray`) to Cloudflare support.
+- **Off by name, not by leaving it out.** The first deploy with the lines
+  simply removed still answered `remote-SEA`: a setting left out keeps what the
+  Worker already had. `mode = "off"` turns it off.
 - **Putting placement back** is the same two blocks in `ops/wrangler.toml` and
-  the test that pins their absence (`test/staging-config.test.ts`).
+  the test that pins them (`test/staging-config.test.ts`).
 - Every `/rpc` answer carries a `Server-Timing` header (`total`, `conn`, `db`
   and `q`: milliseconds in all, to open the connection and waiting on
   statements, and the number of statements; numbers only). A **timings** step,
