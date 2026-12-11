@@ -897,6 +897,13 @@ by that run: the WhatsApp and Clover keys themselves, the bucket rules, and the 
 the owner's computer (`main`) are in place; the switch can be any day after the rehearsal. `main` is at
 3f8377d (the library updates). Next: part 2 of the runbook, the rehearsal, which the owner runs.
 
+**The rehearsal, step by step (the owner, from Dec 10).** 2.1: hosted staging emptied and rebuilt (26
+migrations; marked staging; healthy; no seed). 2.2, the dry run from the owner's Windows computer against the
+hosted database: the first time these tools met the real provider. It connected over TLS through the session
+pooler, printed "this database says it is: staging", read 10,786 rows in 14 tables, and rejected the same
+eleven rows as on Nov 27 (now listed by row in the runbook); 6 settings left out; 6 PINs hashed; 2 tills open
+at download.
+
 **A number that changes at the switch:** the first real dry run (P4-04) left 4 settings rows out on purpose.
 Once the Sheet's `config` tab has the two freeze settings (`app_read_only`, `app_moved_to_url`: card K1), the
 import leaves 6 out, and the check lists the two new ones as "old-app setting …". The runbook compares against

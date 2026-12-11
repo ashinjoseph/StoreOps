@@ -467,15 +467,14 @@ eleven.
 | Tab | Row in the Sheet | Why it cannot load |
 |---|---|---|
 | `till_sessions` | 3, 4 | their attendance row does not exist |
-| `sales` | the two rows of those sessions | their session was left out |
-| `cash_handover_items` | the two lines of those sessions | their session was left out |
+| `sales` | 3, 4 | their session (the two above) was left out |
+| `cash_handover_items` | 20, 21 | their session was left out |
 | `till_sessions` | 525, 526 | they repeat the ids of rows 521 and 522 |
 | `sales` | 523, 524 | they point at sessions that are not in the tab |
 | `bonuses` | 3 | it points at a commission run that is not in the tab |
 
-The exact rows of the four dependent lines are in the `rejects.csv` of your
-Nov 27 run and of the rehearsal; the rehearsal's file is the one to compare
-with on the day. **Or remove the eleven from the Sheet before the rehearsal**:
+These are the rows of the rehearsal's `rejects.csv` (Dec 10), the same eleven
+as on Nov 27; that file is the one to compare with on the day. **Or remove the eleven from the Sheet before the rehearsal**:
 then both imports are run without `--accept-rejects` and must say `rejects:
 0`, which is the simpler thing to check on the morning.
 
