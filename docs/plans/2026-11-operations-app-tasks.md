@@ -904,6 +904,24 @@ pooler, printed "this database says it is: staging", read 10,786 rows in 14 tabl
 eleven rows as on Nov 27 (now listed by row in the runbook); 6 settings left out; 6 PINs hashed; 2 tills open
 at download.
 
+**The switch (the owner, the evening of Dec 10, Toronto).** The owner chose to switch the same evening as
+the rehearsal's import, with tills open, instead of waiting for a morning. What was done, in the order it was
+done: (1) the rehearsal's real import into hosted staging with `--open-sessions-blank`, then the check: "no
+unexplained difference", 2 open till rows blanked; (2) with the old app still in normal use: hosted staging
+retired (its deploys paused, its Worker, its Hyperdrive config and its three GitHub secrets deleted), the
+database emptied, and the production workflow run by hand and approved: 26 migrations, marked production, the
+Worker `storeops-ops` healthy, "environment production" (which also proved the production link's password);
+(3) only then the freeze, a fresh download and export, the dry run and the import with
+`--environment production --open-sessions-blank --accept-rejects 11`: `committed.`; (4) the check against
+production: **`RESULT: no unexplained difference.`** 10,786 Sheet rows, 10,769 loaded, the same eleven test
+rows left out, 6 settings left out, 6 PINs hashed. Read from the database afterwards (counts and times only):
+marked production, 6 people, 594 till sessions, two tills of Dec 10 still open as in the Sheet.
+**What the order taught:** deploying production onto the emptied database BEFORE the freeze kept the old app
+frozen for about a quarter of an hour, not ninety minutes; the runbook's part 3 should be rewritten in that
+order. **Not done before the switch, so first proved on the live app:** the restore of a real nightly copy
+(the first copy is the night of Dec 10 to 11), a commission run made by the schedule (Monday Dec 14), and the
+WhatsApp and Clover keys (the first close).
+
 **A number that changes at the switch:** the first real dry run (P4-04) left 4 settings rows out on purpose.
 Once the Sheet's `config` tab has the two freeze settings (`app_read_only`, `app_moved_to_url`: card K1), the
 import leaves 6 out, and the check lists the two new ones as "old-app setting …". The runbook compares against
