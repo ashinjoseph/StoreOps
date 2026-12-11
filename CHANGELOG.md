@@ -3014,3 +3014,10 @@ aside as a copy. Undo takes it off the books. "Only keep the photo" still sends 
 a slip took 5 taps (it took a reviewer 22). A payroll admin and an employee keep today's add. New suite
 `ui-quick-purchase`, seen failing first; `ui-receipts` lifts the new functions, `ui-card-pad` counts the new card.
 
+**Receipts screen: small fixes from the design review (Dec 11, card UI-L, group L-R).** In the Operations app: the books'
+totals say "not recorded" instead of $0.00 when no receipt recorded a subtotal or HST; the books' days are date pickers,
+with This month and Last month in one tap; Void… is no longer the dark main button; "Emails checked (0)" and the
+three-line explanation at the top are gone; the old add keeps the store chosen for the next slip; and after a photo is
+kept, the screen says it does not count until its figures are in, with "Enter the figures now" for admin and manager.
+New suite `ui-receipts-fixes`, seen failing first; `ui-exports` re-pins the two books functions it pinned byte for byte.
+

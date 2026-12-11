@@ -21,8 +21,10 @@ const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const OLD = {
   loadHistoryTab: ['08a301628e36510cf4c75b3df6ff78cd370de7a0174382569c62ecfa855cbbdc', ['      if (isOpsApp_()) historyExportBar_();\n']],
   loadSalesTab: ['7c97891ffc3a1ea0ffd52e055cfa02c4e0a743d51673d75c8e234a5027490f3b', ['      if (isOpsApp_()) salesExportRow_();\n']],
-  receiptBooksHTML_: ['7e29b1172059888dac77ffe0bd87645e3a811c9554a4e5f8763061d349fb66b7', ["' + exportButtonHTML_('books', 'Download (CSV)') + '"]],
-  wireReceiptBooks_: ['b71f1a51c6c9f9eff0983783357ae581f45e61769ea9cb3dcdd5ae0083680256', [
+  // Card UI-L (L-R, Dec 11) changed the two books functions on purpose (date pickers, This month / Last month, "not recorded"
+  // in place of $0.00): re-pinned to that text. The Receipts screen is opsOnly, never drawn inside Apps Script.
+  receiptBooksHTML_: ['d6600383c0ad657b70b0469dacc210f6b8bce49934d36f83c44907d36d9f48f6', ["' + exportButtonHTML_('books', 'Download (CSV)') + '"]],
+  wireReceiptBooks_: ['024eef577c3938fdc047059f52e279f88531f442bf87927e7c4c31652a2301eb', [
     "    const ex = view.querySelector('[data-export=\"books\"]');\n",
     "    if (ex) ex.onclick = () => { haptic(); const f = receiptState_.booksFilter || {}; openExportSheet_('books', { business: b, businessName: r.businessName, from: f.from, to: f.to, kind: f.kind }); };\n",
   ]],
@@ -42,7 +44,7 @@ H.uiScripts().forEach(([label, js]) => {
   for (const [name, [hash, added]] of Object.entries(OLD)) {
     const src = H.fnSource(js, name);
     for (const a of added) t.ok(label + ': ' + name + ' holds the Operations-only text once: ' + a.trim().slice(0, 60), src.split(a).length === 2);
-    t.eq(label + ': with it taken out, ' + name + ' is what it was at a84dc85, byte for byte', sha(added.reduce((s, a) => s.replace(a, ''), src)), hash);
+    t.eq(label + ': with it taken out, ' + name + ' is what it was pinned at (a84dc85; the two books functions at card UI-L), byte for byte', sha(added.reduce((s, a) => s.replace(a, ''), src)), hash);
   }
   t.ok(label + ': the two screens that are shared with Apps Script call the new code only behind isOpsApp_()',
     /if \(isOpsApp_\(\)\) historyExportBar_\(\);/.test(H.fnSource(js, 'loadHistoryTab')) && /if \(isOpsApp_\(\)\) salesExportRow_\(\);/.test(H.fnSource(js, 'loadSalesTab')));

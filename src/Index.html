@@ -8796,7 +8796,7 @@
       '</div>' +
       '<div id="rcptPreview"></div>' +
       '<div class="sheet-field"><label>Which business</label><select id="rcptBusiness">' +
-        '<option value="">Not sure</option><option value="cstore">cstore</option><option value="vape">vape</option></select></div>' +
+        ['', 'cstore', 'vape'].map(v => '<option value="' + v + '"' + ((receiptState_.lastBusiness || '') === v && v ? ' selected' : '') + '>' + (v || 'Not sure') + '</option>').join('') + '</select></div>' +
       '<div class="sheet-field"><label>Note (optional)</label><input type="text" id="rcptNote" maxlength="300" autocomplete="off"></div>' +
       '<div id="rcptMsg" style="font-size:12px;font-weight:600;min-height:16px;margin-bottom:8px"></div>' +
       '<button class="btn-primary" id="rcptSend" disabled>Send</button>' +
@@ -8924,6 +8924,8 @@
     const items = (data && data.items) || [];
     receiptState_.emails = {};
     items.forEach(e => { receiptState_.emails[e.id] = e; });
+    // Card UI-L (L-R): nothing to show when no email was ever checked (the Operations app).
+    if (!total && typeof isOpsApp_ === 'function' && isOpsApp_()) return '';
     let html = '<div style="font-size:13px;font-weight:700;margin:14px 0 6px">Emails checked (' + esc(total) + ')</div>' +
       '<div style="font-size:11px;color:#6a6e79;margin-bottom:6px">Every email the assistant has dealt with, whatever came of it, so it is not looked at twice. ' +
       esc(c.filed || 0) + ' filed, ' + esc(c.nothing_to_file || 0) + ' with nothing to file, ' + esc(c.could_not_read || 0) + ' that could not be read' +
@@ -8993,7 +8995,8 @@
     receiptState_.maxMb = (data && data.maxMb) || 10;
     const items = (data && data.items) || [];
     let html = moreBack();
-    html += '<div style="font-size:13px;font-weight:700;margin-bottom:4px">Receipts</div>' +
+    // Card UI-L (L-R): the Operations app drops the three-line explanation; the summary and the add say what they do.
+    if (!(typeof isOpsApp_ === 'function' && isOpsApp_())) html += '<div style="font-size:13px;font-weight:700;margin-bottom:4px">Receipts</div>' +
       '<div style="font-size:11px;color:#6a6e79;margin-bottom:12px">Every purchase receipt or invoice is kept as it was received, for the books and for an audit. What is read from it counts for nothing until a person confirms it.</div>';
     // Cards UI-A1, UI-A2: what each store bought, above the add (the Operations app, for those who see every original).
     if (typeof isOpsApp_ === 'function' && isOpsApp_() && data && data.scope === 'all') html += '<div id="rcptSummary"></div>';
@@ -9531,6 +9534,7 @@
     send.textContent = 'Sending ' + receiptSizeText_(file.size) + '…';
     msg.style.color = '#4a4e59';
     msg.textContent = 'Sending…';
+    receiptState_.lastBusiness = $('rcptBusiness').value;
     const out = await sendReceiptOriginal_(file, { source: receiptState_.source, business: $('rcptBusiness').value, note: $('rcptNote').value });
     send.textContent = 'Send';
     if (!out.ok) {
@@ -9547,6 +9551,15 @@
     await loadReceiptsTab(true);
     const again = $('rcptMsg');
     if (again) { again.style.color = r.duplicate ? '#b45309' : '#15803d'; again.textContent = words; }
+    // Card UI-L (L-R): a photo kept is not on the books yet. Say so; whoever may type its figures gets the button.
+    const rec = r.record;
+    if (again && !r.duplicate && rec && typeof isOpsApp_ === 'function' && isOpsApp_()) {
+      const mayType = !!state.me && (state.me.role === 'admin' || state.me.role === 'manager');
+      again.innerHTML = esc(words) + ' It does not count until its figures are in.' +
+        (mayType ? ' <button type="button" class="link-btn" id="rcptEnterNow" style="min-height:44px">Enter the figures now</button>' : '');
+      const now = $('rcptEnterNow');
+      if (now) now.onclick = () => { haptic(); openReceiptDraftEntry_(rec); };
+    }
   }
 
   // The original, large. Admin and manager may set it aside, put it back, or change its business.
@@ -10524,16 +10537,19 @@
     const opt = (v, label) => '<option value="' + esc(v) + '"' + ((f.kind || '') === v ? ' selected' : '') + '>' + esc(label) + '</option>';
     let html = '<div style="font-size:14px;font-weight:800;color:#1a2540;margin:8px 0 4px">On the books of ' + esc(r.businessName) + '</div>';
     html += '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:flex-end;margin-bottom:8px">' +
-      '<div class="sheet-field" style="flex:1 1 110px;margin:0"><label>From</label><input type="text" id="rbFrom" placeholder="YYYY-MM-DD" value="' + esc(f.from || '') + '"></div>' +
-      '<div class="sheet-field" style="flex:1 1 110px;margin:0"><label>To</label><input type="text" id="rbTo" placeholder="YYYY-MM-DD" value="' + esc(f.to || '') + '"></div>' +
+      '<div class="sheet-field" style="flex:1 1 110px;margin:0"><label>From</label><input type="date" id="rbFrom" value="' + esc(f.from || '') + '"></div>' +
+      '<div class="sheet-field" style="flex:1 1 110px;margin:0"><label>To</label><input type="date" id="rbTo" value="' + esc(f.to || '') + '"></div>' +
       '<div class="sheet-field" style="flex:1 1 130px;margin:0"><label>Kind</label><select id="rbKind">' + opt('', 'Every kind') + Object.keys(RECEIPT_KINDS).map(k => opt(k, RECEIPT_KINDS[k])).join('') + '</select></div>' +
-      '<button class="payroll-btn payroll-btn-secondary" id="rbApply">Show</button>' + exportButtonHTML_('books', 'Download (CSV)') + '</div>';
+      '<button class="payroll-btn payroll-btn-secondary" id="rbApply">Show</button>' + exportButtonHTML_('books', 'Download (CSV)') + '</div>' +
+      '<div style="display:flex;gap:6px;margin-bottom:8px"><button type="button" class="seg-btn" data-books-range="this" style="min-height:40px">This month</button><button type="button" class="seg-btn" data-books-range="last" style="min-height:40px">Last month</button></div>';
     // What was left out, or counted otherwise, each with its count, in the server's words (card P5-05c).
     const notes = Array.isArray(t.notes)
       ? t.notes.map(x => '<div class="payroll-rate" data-books-note="' + esc(x.about) + '">' + esc(x.words) + '</div>').join('')
       : (t.voided ? '<div class="payroll-rate">' + esc(t.voided) + ' voided, shown and not counted</div>' : '') +
         (t.noSubtotal || t.noHst ? '<div class="payroll-rate">' + [t.noSubtotal ? esc(t.noSubtotal) + ' with no subtotal on the receipt' : '', t.noHst ? esc(t.noHst) + ' with no HST on the receipt' : ''].filter(Boolean).join(' · ') + '</div>' : '');
-    html += '<div class="payroll-card card-pad" style="margin-bottom:8px;font-size:12px"><b>' + esc(t.count) + ' receipt' + (t.count === 1 ? '' : 's') + '</b> · subtotal ' + esc(money(t.subtotal)) + ' · HST ' + esc(money(t.hst)) + ' · total <b>' + esc(money(t.total)) + '</b>' + notes + '</div>';
+    // Card UI-L (L-R): a sum none of the receipts recorded says "not recorded", never $0.00 (ADR-0004).
+    const sum = (label, amount, missing) => !t.count ? '' : missing >= t.count ? ' · ' + label + ' not recorded' : ' · ' + label + ' ' + esc(money(amount)) + (missing ? ' (not recorded on ' + esc(missing) + ')' : '');
+    html += '<div class="payroll-card card-pad" style="margin-bottom:8px;font-size:12px"><b>' + esc(t.count) + ' receipt' + (t.count === 1 ? '' : 's') + '</b>' + sum('subtotal', t.subtotal, t.noSubtotal || 0) + sum('HST', t.hst, t.noHst || 0) + (t.count ? ' · total <b>' + esc(money(t.total)) + '</b>' : '') + notes + '</div>';
     if (!items.length) html += '<div style="font-size:12px;color:#6a6e79">Nothing on the books for this choice.</div>';
     items.forEach(x => {
       const v = x.status === 'voided';
@@ -10570,6 +10586,16 @@
     };
     const more = $('rbMore');
     if (more) more.onclick = () => { haptic(); loadReceiptBooks_(b, { before: r.next }); };
+    // This month / Last month: the range in one tap (Toronto's month).
+    view.querySelectorAll('[data-books-range]').forEach(el => {
+      el.onclick = () => {
+        haptic();
+        const today = torontoToday_();
+        const month = el.dataset.booksRange === 'last' ? purchaseMonthShift_(today.slice(0, 7), -1) : today.slice(0, 7);
+        receiptState_.booksFilter = { from: month + '-01', to: el.dataset.booksRange === 'last' ? purchaseMonthEnd_(month) : today, kind: (receiptState_.booksFilter || {}).kind || '' };
+        loadReceiptBooks_(b, {});
+      };
+    });
     const ex = view.querySelector('[data-export="books"]');
     if (ex) ex.onclick = () => { haptic(); const f = receiptState_.booksFilter || {}; openExportSheet_('books', { business: b, businessName: r.businessName, from: f.from, to: f.to, kind: f.kind }); };
     view.querySelectorAll('[data-books-id]').forEach(el => { el.onclick = () => { haptic(); openReceiptOnBooks_(el.dataset.booksId); }; });
@@ -10821,7 +10847,7 @@
     // Admin and manager (the same roles as Void, as the server says): the one thing a confirmed receipt can be given.
     const canAddCad = canVoid && rc.counts && rc.counts.group === 'waiting';
     openSheet({ title: (v ? 'Voided: ' : 'On the books: ') + ((rc.supplier || {}).listedName || (rc.supplier || {}).name || 'receipt'), subtitle: (rc.date || '') + ' · ' + receiptAmount_(rc.amounts.total, (rc.document || {}).currency), bodyHTML,
-      actionsHTML: '<button class="sheet-cancel" id="rbClose">Close</button>' + (canAddCad ? '<button class="sheet-cancel" id="rbAddCad">Add the Canadian amount paid</button>' : '') + (canVoid ? '<button class="sheet-submit" id="rbVoid">Void…</button>' : '') });
+      actionsHTML: '<button class="sheet-cancel" id="rbClose">Close</button>' + (canAddCad ? '<button class="sheet-cancel" id="rbAddCad">Add the Canadian amount paid</button>' : '') + (canVoid ? '<button class="sheet-cancel" id="rbVoid" style="color:#b91c1c;font-weight:700">Void…</button>' : '') });
     let url = null;
     const close = () => { revokeReceiptUrl_(url); url = null; $('sheetClose').onclick = closeSheet; closeSheet(); };
     $('sheetClose').onclick = close;

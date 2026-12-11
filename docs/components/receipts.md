@@ -1445,6 +1445,7 @@ Read from the code and the platforms' documentation, not yet tried on a phone:
 | `tests/suites/ui-purchases.js` | card UI-A2: the Purchases summary on the Receipts screen from both copies of the page: a past month and this month, nothing recorded never $0.00, escaping, the switch, the arrows, a supplier to the books, the bookkeeper's file range, a refusal, an employee never asked, and the screen inside Apps Script byte for byte the frozen copy |
 | `ops/test/quick-purchase.test.ts` | card UI-B1, through the Worker's own fetch and the real router against a real database: a quick purchase lands on the books as the long path would (the same books row and the same audit actions in order); decided by person; HST blank stays NULL; a supplier matched by a spelling (case and spaces ignored) or created once; the kind from the supplier's last; a duplicate or a future date stops it with nothing written (no draft, no audit row, no new supplier, the original still waiting), and goes on with a reason; read, set-aside and on-the-books originals refused; employee and payroll admin refused; Undo is a void |
 | `tests/suites/ui-quick-purchase.js` | card UI-B2: who is offered the quick add, what it sends (the photo once, then the call; HST only when typed), a failed check with its reason box and the two ways on, Undo, the store kept, and each failure said in the page's words |
+| `tests/suites/ui-receipts-fixes.js` | card UI-L (L-R): the books' totals never $0.00 for nothing recorded, date pickers and This month / Last month, Void… secondary, no empty emails heading, no explanation, the store kept, and what is said after a photo is kept |
 | `ops/test/businesses.test.ts` | the seven RPCs' roles in the merged contract; the two seeded businesses, blank until typed; every field rule; the HST number normalised and never shared; each kind of sign, normalised; a sign refused at the other business however it is spaced, dashed or cased, also by the database; two admins at once; removal kept and audited; who may; the assistant's `businesses` tool through the SDK client showing the new fields and nothing else |
 | `ops/test/mcp-door.test.ts` | the `businesses` tool's exact keys; the pinned tool list (with `receipt_propose`, card P5-05a) |
 | `ops/test/receipt-by-hand.test.ts` | card S6, through the real router against a real database: the supplier pre-chosen by its exact name and not on a tie (a name and another's spelling); the business from the uploader's only business, from what was said at upload, a tie between the two, the signs pointing at both, decided by the signs; from the uploader's last receipt on the books, and the tie of two confirmed at one instant; an untouched pre-choice saved and confirmed counting 0, a corrected total counting 1 with the choices listed; a statement filed with no kind and no reason, out of the books' totals and the cost history, anything else still needing its kind; *of which HST 7.15* passing and reaching the books' HST total to the cent, with a subtotal holding the HST; every person-facing sentence of a review, a confirm with an update, a void and the replaced invoice free of any id |
@@ -1460,6 +1461,16 @@ Read from the code and the platforms' documentation, not yet tried on a phone:
 
 ## History
 
+- **Dec 11, 2026 (card UI-L, L-R): small fixes from the design review.** In the
+  Operations app: the books' totals say *not recorded* (or *not recorded on N*)
+  instead of $0.00; the days are date pickers with *This month* and *Last
+  month*; *Void…* is a red secondary button; *Emails checked (0)* and the
+  three-line explanation are gone; today's add keeps the store chosen; after a
+  photo is kept the line says it does not count until its figures are in, and
+  admin and manager get *Enter the figures now*. Not done from that list: a new
+  supplier added and confirmed in one tap at Confirm, the books sorted by
+  purchase date, the review bar's buttons at 320 wide, file names and sizes on
+  rows, and "set the original aside" on the void sheet.
 - **Dec 11, 2026 (card UI-B2): Add a purchase in five taps.** Admin and manager
   in the Operations app: photo, store, supplier, total, Add. A failed check is
   said with a reason box; Undo is a void. Built on `rpcQuickPurchase` (card
