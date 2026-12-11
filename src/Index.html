@@ -8727,8 +8727,11 @@
   // the phone's own viewer (an iPhone may show only the first page in the frame). The frame is a PDF the server
   // checked is one when it was kept (receipts/sniff.ts), never a page of the app.
   function receiptPdfHTML_(url, buttonId, height) {
-    return '<iframe src="' + esc(url) + '" title="The PDF original" style="width:100%;height:' + esc(height || '60vh') + ';border:0;border-radius:8px;background:#fff;display:block"></iframe>' +
-      '<button class="btn-primary" id="' + esc(buttonId) + '" style="margin:10px">Open the PDF</button>';
+    // One block, so the button sits under the frame even in a box that lays its children out in a row.
+    return '<div style="width:100%">' +
+      '<iframe src="' + esc(url) + '" title="The PDF original" style="width:100%;height:' + esc(height || '60vh') + ';border:0;border-radius:8px;background:#fff;display:block"></iframe>' +
+      '<button class="btn-primary" id="' + esc(buttonId) + '" style="margin:10px 0">Open the PDF</button>' +
+      '</div>';
   }
 
   async function fetchReceiptOriginal_(id) {
@@ -9645,7 +9648,7 @@
         holdReceiptUrl_(o.url);
         url = o.url;
         const big = $('rcptBig');
-        if (isPdf) {
+        if (isPdf || String(o.type || '').indexOf('pdf') !== -1) {
           big.innerHTML = receiptPdfHTML_(url, 'rcptOpenPdf');
           $('rcptOpenPdf').onclick = () => { haptic(); window.open(url, '_blank', 'noopener'); };
         } else {
@@ -10328,6 +10331,10 @@
     // A review still open (never closed, a "next" opened over it) lets go of its original first.
     if (receiptState_.review) { receiptState_.review.open = false; revokeReceiptUrl_(receiptState_.review.url); receiptState_.review.url = null; }
     // On a wide screen the original sits beside the fields, as tall as the screen allows.
+    // "Review the next one" knows only the next original's id (Dec 11, the owner: a PDF drawn as a broken
+    // photo): its name and kind come from the server's own record of the original.
+    const o = rv.original || {};
+    it = Object.assign({}, it, { fileName: it.fileName || o.fileName || '', contentType: it.contentType || o.contentType || '' });
     const st = { it, rv, url: null, open: true, large: !!(window.innerWidth && window.innerWidth >= 760), lines: [], other: [], pre: receiptPreChosen_(rv) };
     receiptState_.review = st;
     drawReceiptReview_(st);
@@ -10376,7 +10383,7 @@
       }
       return;
     }
-    if (st.it.contentType === 'application/pdf') {
+    if (String(st.type || st.it.contentType || '').indexOf('pdf') !== -1) {
       box.innerHTML = receiptPdfHTML_(st.url, 'rvOpenPdf', st.large ? '75vh' : '45vh');
       $('rvOpenPdf').onclick = () => { haptic(); window.open(st.url, '_blank', 'noopener'); };
     } else {

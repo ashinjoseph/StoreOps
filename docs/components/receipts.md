@@ -1496,6 +1496,11 @@ Read from the code and the platforms' documentation, not yet tried on a phone:
 
 ## History
 
+- **Dec 11, 2026: "Review the next one" shows a PDF as a PDF.** The next
+  original was opened knowing only its id, so the review drew a PDF as a
+  broken photo and titled it "Receipt original". The review now takes the
+  original's name and kind from the server's record, and also trusts the
+  fetched file's own kind. "Open the PDF" sits under the frame, not beside it.
 - **Dec 11, 2026: a PDF is shown in the page.** Wherever an original opens
   (the large view, the review, the one-step sheet, a receipt on the books) a
   PDF is now shown in a frame from the blob the page had already fetched, with

@@ -684,6 +684,24 @@ H.uiScripts().forEach(([label, js]) => {
       t.ok(label + ': review: the render routes a read original to the one-step sheet (Operations app) or the review, for admin and manager only', /if \(it && canEdit && it\.status === 'drafted'\) \(isOpsApp_\(\) \? openReadingConfirm_\(it\) : openReceiptReview_\(it\)\);/.test(H.fnSource(js, 'renderReceiptsTab')));
     }
 
+    // Dec 11 (the owner: a PDF drawn as a broken photo): "Review the next one" knows only the next original's id.
+    // Its name and kind come from the server's record, so a PDF is a frame with "Open the PDF" under it.
+    {
+      const pdfOrig = Object.assign({}, RV().original, { contentType: 'application/pdf', fileName: 'INV_<b>9</b>.pdf' });
+      const nx = world({ role: 'manager', answers: { rpcGetReceiptReview: RV({ original: pdfOrig }) }, fetch: () => ({ ok: true, status: 200, blob: async () => ({ type: 'application/pdf' }) }) });
+      await nx.fns.openReceiptReview_({ id: readItem.id, fileName: '', contentType: '' });
+      await tick();
+      const ob = nx.els.rvOrig.innerHTML;
+      t.ok(label + ': review the next one: a PDF original is a frame with "Open the PDF" under it, never a photo',
+        /<iframe src="blob:[^"]*" title="The PDF original"/.test(ob) && /<\/iframe><button class="btn-primary" id="rvOpenPdf"/.test(ob) && ob.indexOf('<img') === -1);
+      t.eq(label + ': review the next one: the title is the original\'s own name', nx.sheets[nx.sheets.length - 1].title, 'Review: INV_<b>9</b>.pdf');
+      // The file's own kind is enough even when no name or kind was given at all.
+      const bare = world({ role: 'manager', answers: { rpcGetReceiptReview: RV({ original: Object.assign({}, pdfOrig, { contentType: '' }) }) }, fetch: () => ({ ok: true, status: 200, blob: async () => ({ type: 'application/pdf' }) }) });
+      await bare.fns.openReceiptReview_({ id: readItem.id, fileName: '', contentType: '' });
+      await tick();
+      t.ok(label + ': review: the fetched file\'s own kind decides PDF or photo', /<iframe src="blob:/.test(bare.els.rvOrig.innerHTML) && bare.els.rvOrig.innerHTML.indexOf('<img') === -1);
+    }
+
     // The review sheet: prefilled and escaped; Save sends exactly what was typed, blanks left out.
     const m = world({ role: 'manager', answers: { rpcGetReceiptReview: RV(), rpcSaveReceiptCorrection: { replaced: RD.id, review: RV() }, rpcConfirmReceipt: { message: 'On the books of Fictional Corner Mart.', learnt: { signs: [], spelling: null }, next: null, receipt: {} }, rpcGetReceiptInbox: inbox } });
     await m.fns.openReceiptReview_(readItem);

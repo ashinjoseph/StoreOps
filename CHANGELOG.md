@@ -3094,3 +3094,7 @@ conversation: search_products, get_benchmark, get_price_history, check_price, un
 Migration 0027 adds products, their other names, item links, link proposals and price checks; nothing is changed in
 place or deleted. ADR-0049. Not built yet: camera barcode scanning, working offline, the savings report.
 
+**A PDF opened by "Review the next one" shows as a PDF (Dec 11).** The next receipt's review was opened with only
+its id, so a PDF was drawn as a broken photo under the title "Receipt original". The review now reads the
+original's name and kind from the server, and the fetched file's own kind decides frame or photo. "Open the PDF"
+sits under the frame instead of beside it.
