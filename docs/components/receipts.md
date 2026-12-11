@@ -1461,6 +1461,12 @@ Read from the code and the platforms' documentation, not yet tried on a phone:
 
 ## History
 
+- **Dec 11, 2026: the Purchases card downloads what it shows.** The owner got
+  a September file with no rows: the card's button made the books file, which
+  never holds the old list. It is now *Download this month (CSV)*, a purchases
+  file of the old list's rows before Dec 10 and receipts from it, summing to
+  the card's total ([downloads](../guides/exports.md#purchases),
+  [ADR-0047](../adr/0047-purchases-are-read-as-one-per-store-summary.md#changed-dec-11-the-cards-download)).
 - **Dec 11, 2026: "Show these rows" on the old list scrolls to the rows.** The
   owner found it did not seem to respond: the filtered rows are drawn below
   every spelling card. The button now says *Loading…* and the screen scrolls

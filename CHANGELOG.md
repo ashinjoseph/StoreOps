@@ -3032,3 +3032,11 @@ R8), ran them; the Worker's own work was about 100 ms. `ops/wrangler.toml` no lo
 environment, so the Worker runs in Toronto and each database query crosses to Oregon and back (about 60 to 70 ms).
 `test/staging-config.test.ts` now pins the absence; it was seen failing against the old settings. The deploy's timings
 line says "no placement" when Cloudflare sends no `cf-placement` header. ADR-0040 records the change.
+
+**The Purchases card downloads what it shows (Dec 11).** The owner downloaded September from the card and got files
+with no rows: the button made the bookkeeper's books file, which holds receipts only and never the old list, and
+every September purchase is on the old list. The button now reads "Download this month (CSV)" and makes a new
+`purchases` file: one row per purchase the card counts (the old list before Dec 10, receipts on the books from it),
+with a column saying which, summing to the card's total to the cent. The books file is unchanged under On the books.
+Tests in `ops/test/purchase-summary.test.ts` and `tests/suites/ui-purchases.js` were seen failing first.
+

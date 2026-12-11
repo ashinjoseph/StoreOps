@@ -3,7 +3,7 @@
 // which file each may make is decided here, from the session only (the pay file: viewerCanSeePay). The file
 // itself is sent by POST /files/export/<file> (exports/route.ts).
 //
-// `{ file: "books" | "pay" | "sales", from, to, business?, kind?, withVoided? }`. In this call's transaction:
+// `{ file: "books" | "purchases" | "pay" | "sales", from, to, business?, kind?, withVoided? }`. In this call's transaction:
 // the request checked (a range of real days, at most 370; a business for the books), the rows counted (one
 // statement; more than 20,000 refused with words), and the ticket made (one export.ticket audit row).
 // Answers `{ action, ticket, fileName, rows, expiresAt }`: the address to POST the ticket to, the ticket
@@ -17,7 +17,7 @@ export const rpcStartExport: RpcHandler = async (ctx, input) => {
   if (!ctx.session) throw new Error("NOT_LOGGED_IN");
   const asked = typeof input === "object" && input !== null ? (input as Record<string, unknown>)["file"] : undefined;
   // Who may make the file is checked before anything about the request is said.
-  if (asked === "pay" || asked === "books" || asked === "sales") requireMayMake(ctx.session, asked);
+  if (asked === "pay" || asked === "books" || asked === "purchases" || asked === "sales") requireMayMake(ctx.session, asked);
   const parsed = parseSpec(input);
   if (!parsed.ok) throw new Error(parsed.error);
   const spec = parsed.spec;

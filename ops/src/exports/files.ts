@@ -6,6 +6,9 @@
 //          or replaced receipt is not a row (it is not on the books); the option "with voided and replaced"
 //          adds them, with a status. The figures that count are the books' own (BOOKS_JOIN_SQL, the one rule
 //          the screen's totals use), so the file's sums are the screen's to the cent.
+//   purchases  Receipts, the Purchases card (Dec 11): one row per purchase the card counts, for ONE store: the old
+//          list's rows dated before CUTOVER_DAY and receipts on the books dated from it (ADR-0047). The old list
+//          is never in the books file; this file is the card's, so its sum is the card's total to the cent.
 //   pay    Payroll / History: one row per payment item (a worked day or a bonus paid), by the day paid, every
 //          person, voided payments included and marked. Only someone who may see everyone's pay
 //          (viewerCanSeePay: admin, payroll admin).
@@ -24,10 +27,11 @@ import { roundMoney } from "../lib/money";
 import { totalForRow } from "../modules/sales";
 import { BUSINESSES, displayName, isBusiness, type Business } from "../receipts/businesses";
 import { KINDS } from "../receipts/drafts";
+import { CUTOVER_DAY } from "../receipts/purchases";
 import { BOOKS_JOIN_SQL, READ_ROLES } from "../receipts/review";
 import type { Column } from "./csv";
 
-export const FILES = ["books", "pay", "sales"] as const;
+export const FILES = ["books", "purchases", "pay", "sales"] as const;
 export type FileKind = (typeof FILES)[number];
 export const isFileKind = (v: unknown): v is FileKind => typeof v === "string" && (FILES as readonly string[]).includes(v);
 
@@ -70,7 +74,7 @@ function dayNumber(v: unknown): number | null {
 export function parseSpec(input: unknown): { ok: true; spec: ExportSpec } | { ok: false; error: string } {
   const o = typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
   const file = o["file"];
-  if (!isFileKind(file)) return { ok: false, error: "Choose a file: books, pay or sales." };
+  if (!isFileKind(file)) return { ok: false, error: "Choose a file: books, purchases, pay or sales." };
   const from = dayNumber(o["from"]);
   const to = dayNumber(o["to"]);
   if (from === null || to === null) return { ok: false, error: "Give the first and the last day of the file as dates (YYYY-MM-DD)." };
@@ -78,7 +82,7 @@ export function parseSpec(input: unknown): { ok: true; spec: ExportSpec } | { ok
   if (to - from + 1 > RANGE_MAX_DAYS) return { ok: false, error: `A file covers at most ${RANGE_MAX_DAYS} days. Choose a shorter range, or make two files.` };
   const b = o["business"];
   let business: Business | null = null;
-  if (file === "books") {
+  if (file === "books" || file === "purchases") {
     if (!isBusiness(b)) return { ok: false, error: "Choose one business: cstore or vape. The two are never in one file." };
     business = b;
   } else if (file === "sales") {
@@ -104,7 +108,7 @@ export function requireMayMake(session: Session | null | undefined, file: FileKi
     if (!viewerCanSeePay(session)) throw new Error(payViewerRefusal(session.role));
     return session;
   }
-  requireRole(session, file === "books" ? BOOKS_ROLES : SALES_ROLES);
+  requireRole(session, file === "books" || file === "purchases" ? BOOKS_ROLES : SALES_ROLES);
   return session as Session;
 }
 
@@ -121,6 +125,7 @@ export function mayMake(session: Session | null | undefined, file: FileKind): bo
 /** The file's name: plain letters, digits and dashes only. */
 export function fileName(spec: ExportSpec): string {
   if (spec.file === "books") return `books-${spec.business}${spec.withVoided ? "-with-voided" : ""}-${spec.from}-${spec.to}.csv`;
+  if (spec.file === "purchases") return `purchases-${spec.business}-${spec.from}-${spec.to}.csv`;
   if (spec.file === "pay") return `pay-${spec.from}-${spec.to}.csv`;
   return `sales-${spec.business ?? "both"}-${spec.from}-${spec.to}.csv`;
 }
@@ -135,6 +140,30 @@ export function auditOf(spec: ExportSpec, rows: number): Record<string, unknown>
 interface Statement {
   sql: string;
   params: unknown[];
+}
+
+// What the Purchases card counts (receipts/purchases.ts summary): the old list's rows not superseded, of this
+// store, dated before the cut-over; and receipts confirmed, of this store, dated from it, counted by the books'
+// one rule (a statement and one waiting for its Canadian amount are not counted; a credit note is minus).
+function purchasesStatement(spec: ExportSpec): Statement {
+  return {
+    sql: `select * from (
+            select p.receipt_date as day, p.business, coalesce(s.display_name, p.supplier_name) as supplier,
+                   b.total::numeric(14, 2)::text as amount, 2 as source, p.invoice_number as note, p.purchase_id as ref, p.confirmed_at as at
+              from ops.purchase_receipts p
+              ${BOOKS_JOIN_SQL}
+              left join ops.suppliers s on s.supplier_id = p.supplier_id
+             where p.status = 'confirmed' and g.grp in ('counted', 'credit_note', 'foreign') and p.business = $1
+               and p.receipt_date >= greatest($2::date, $4::date) and p.receipt_date <= $3::date
+            union all
+            select l.purchase_date, l.business, coalesce(s.display_name, l.supplier_text), l.amount::numeric(14, 2)::text, 1, nullif(l.note, ''), l.row_id, null::timestamptz
+              from ops.legacy_purchases l
+              left join ops.suppliers s on s.supplier_id = l.supplier_id
+             where l.superseded_at is null and l.business = $1
+               and l.purchase_date >= $2::date and l.purchase_date <= $3::date and l.purchase_date < $4::date
+          ) q order by day, source, at, ref`,
+    params: [spec.business, spec.from, spec.to, CUTOVER_DAY],
+  };
 }
 
 function booksStatement(spec: ExportSpec): Statement {
@@ -192,7 +221,7 @@ function salesStatement(spec: ExportSpec): Statement {
 }
 
 function statementOf(spec: ExportSpec): Statement {
-  return spec.file === "books" ? booksStatement(spec) : spec.file === "pay" ? payStatement(spec) : salesStatement(spec);
+  return spec.file === "books" ? booksStatement(spec) : spec.file === "purchases" ? purchasesStatement(spec) : spec.file === "pay" ? payStatement(spec) : salesStatement(spec);
 }
 
 /** How many rows the file would have now. One statement. */
@@ -249,6 +278,15 @@ export const BOOKS_VOIDED_COLUMNS: readonly Column[] = [
   { name: "Why voided", type: "text" },
   { name: "Replaced by", type: "text" },
 ];
+export const PURCHASES_COLUMNS: readonly Column[] = [
+  { name: "Date", type: "date" },
+  { name: "Store", type: "text" },
+  { name: "Supplier", type: "text" },
+  { name: "Amount (CAD)", type: "money" },
+  { name: "From", type: "text" },
+  { name: "Invoice or note", type: "text" },
+  { name: "Reference", type: "text" },
+];
 export const PAY_COLUMNS: readonly Column[] = [
   { name: "Paid on", type: "date" },
   { name: "Person", type: "text" },
@@ -287,6 +325,10 @@ export const SALES_COLUMNS: readonly Column[] = [
 ];
 
 type Row = Record<string, any>;
+
+function purchasesRow(r: Row, config: Config): unknown[] {
+  return [r["day"], displayName(config, r["business"] as Business), r["supplier"], r["amount"], r["source"] === 1 ? "Old list (no slip)" : "Receipt", r["note"], r["ref"]];
+}
 
 function booksRow(r: Row, spec: ExportSpec, config: Config): unknown[] {
   const base = [
@@ -388,6 +430,7 @@ export async function readRows(db: Db, spec: ExportSpec, config: Config): Promis
   const s = statementOf(spec);
   const raw = await db.query<Row>(`${s.sql} limit ${MAX_ROWS + 1}`, s.params);
   if (spec.file === "books") return { columns: spec.withVoided ? [...BOOKS_COLUMNS, ...BOOKS_VOIDED_COLUMNS] : BOOKS_COLUMNS, rows: raw.map((r) => booksRow(r, spec, config)) };
+  if (spec.file === "purchases") return { columns: PURCHASES_COLUMNS, rows: raw.map((r) => purchasesRow(r, config)) };
   if (spec.file === "pay") return { columns: PAY_COLUMNS, rows: raw.map(payRow) };
   return { columns: SALES_COLUMNS, rows: raw.map(salesRow) };
 }

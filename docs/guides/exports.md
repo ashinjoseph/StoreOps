@@ -1,4 +1,4 @@
-# Downloads: the books, pay and sales by day
+# Downloads: the books, purchases, pay and sales by day
 
 Three CSV files for the bookkeeper's month end, in the Operations app only. Each
 is offered on the screen that already shows its rows, for a range of days you
@@ -9,6 +9,7 @@ screen's for the same range, to the cent. Why it is built this way:
 | File | Where the button is | Who can make it | Name |
 |---|---|---|---|
 | The books | Receipts → *On the books* of one business, beside *Show* | admin, manager, payroll admin | `books-cstore-2026-11-01-2026-11-30.csv` (`books-cstore-with-voided-…` with the voided ones) |
+| Purchases | Receipts → the *Purchases* card of one store, *Download this month (CSV)* | admin, manager, payroll admin | `purchases-cstore-2026-09-01-2026-09-30.csv` |
 | Pay | History, under *← More* | admin, payroll admin only | `pay-2026-11-01-2026-11-30.csv` |
 | Sales by day | Sales, at the foot of the filters card | admin, manager, payroll admin | `sales-both-…`, `sales-cstore-…`, `sales-vape-…` |
 
@@ -81,6 +82,31 @@ totals do not change.
 Not in it: the receipt's lines (a later card), the original file, the checks
 and what was changed at review, receipts still waiting to be read or confirmed,
 the old purchase list.
+
+## Purchases
+
+What the *Purchases* card counts, one row per purchase, for one store and the
+days chosen (the card's month by default). Before Dec 10, 2026 the rows come
+from the old purchase list; from that day, from receipts on the books, counted
+as the books count them. Its sum is the card's total to the cent. The old list
+is never in the books file, which is for the bookkeeper: that is why a month
+before Dec 10 gave a books file with no rows
+([ADR-0047](../adr/0047-purchases-are-read-as-one-per-store-summary.md#changed-dec-11-the-cards-download)).
+
+| Column | What it holds |
+|---|---|
+| Date | the purchase's date as typed in the old list, or the receipt's own date |
+| Store | the store's name as the app calls it (Settings) |
+| Supplier | the supplier on the app's list when linked, else as typed or printed |
+| Amount (CAD) | as typed in the old list (a refund is minus); for a receipt, its total on the books |
+| From | *Old list (no slip)* or *Receipt* |
+| Invoice or note | a receipt's invoice number, or the old list's note; blank when none |
+| Reference | the old row's (`lp…`) or the receipt's (`pr…`) reference in the app |
+
+Not in it, as the card leaves them out: rows of the old list nobody gave a
+store, rows replaced by a later import, old rows dated Dec 10 or later,
+receipts dated before Dec 10, statements, voided receipts, and receipts still
+waiting for their Canadian amount.
 
 ## Pay
 

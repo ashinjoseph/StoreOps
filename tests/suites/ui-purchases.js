@@ -153,7 +153,10 @@ H.uiScripts().forEach(([label, js]) => {
     box.wired['[data-purchase-sup]'].find(b => b.dataset.purchaseSup === 'cstore|s:sp1').onclick();
     t.eq(label + ': a supplier opens that store\'s books for the month', a.books, [['cstore', { from: '2026-11-01', to: '2026-11-30' }, {}]]);
     box.wired['[data-purchase-books]'].find(b => b.dataset.purchaseBooks === 'cstore').onclick();
-    t.eq(label + ': the bookkeeper\'s file for that store and the same days', a.exports, [['books', { business: 'cstore', businessName: 'Fictional <Corner> Mart', from: '2026-11-01', to: '2026-11-30' }]]);
+    // Dec 11: the owner pressed it for September and got the bookkeeper's file, with no rows: the card counts the
+    // old list and that file never holds it. The card's button now makes the card's own file, the whole month.
+    t.eq(label + ': the card\'s download is the purchases file of that store for the whole month', a.exports, [['purchases', { business: 'cstore', businessName: 'Fictional <Corner> Mart', from: '2026-11-01', to: '2026-11-30' }]]);
+    t.ok(label + ': the card\'s download says what it is', /data-purchase-books="cstore"[^>]*>⬇ Download this month \(CSV\)</.test(box.innerHTML) && !/For the bookkeeper/.test(box.innerHTML));
     box.wired['[data-purchase-add]'][0].onclick();
     t.eq(label + ': + Add a purchase brings the add into view', a.els.rcptAdd.scrolled, 1);
 

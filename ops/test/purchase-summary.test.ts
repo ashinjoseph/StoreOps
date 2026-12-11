@@ -322,6 +322,67 @@ describe("rpcGetPurchaseSummary: one month, both stores", () => {
   });
 });
 
+/** The Purchases card's own file (Dec 11): one store, a range, the old list before Dec 10 and receipts from it. */
+async function purchasesFile(by: string, business: string, from: string, to: string): Promise<{ name: string; rows: Array<Record<string, string>> }> {
+  const t = await ok("rpcStartExport", [T[by], { file: "purchases", business, from, to }]);
+  const res = await worker.fetch(
+    new Request(`${ORIGIN}/files/export/purchases`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", origin: ORIGIN },
+      body: new URLSearchParams({ ticket: t.ticket, token: T[by] as string }).toString(),
+    }),
+    env(),
+  );
+  expect(res.status).toBe(200);
+  const text = new TextDecoder("utf-8", { ignoreBOM: true, fatal: false }).decode(await res.arrayBuffer());
+  const [head, ...body] = parseCsv(text);
+  expect(head).toEqual(["Date", "Store", "Supplier", "Amount (CAD)", "From", "Invoice or note", "Reference"]);
+  return { name: t.fileName as string, rows: body.map((r) => Object.fromEntries((head as string[]).map((h, i) => [h, r[i] as string]))) };
+}
+
+// The owner pressed the card's download for September and got a file with no rows: the card counted the old
+// list, the books file never holds it. The card's download is now this file, which holds what the card counts.
+describe("the purchases file: what the card counts, row by row", () => {
+  it("December for cstore: the old list's rows before Dec 10 and the receipts from it; its sum is the card's total to the cent", async () => {
+    const a = store(await ok("rpcGetPurchaseSummary", [T[ADMIN], { month: "2026-12" }]), "cstore");
+    const f = await purchasesFile(ADMIN, "cstore", "2026-12-01", "2026-12-31");
+    expect(f.name).toBe("purchases-cstore-2026-12-01-2026-12-31.csv");
+    const days = f.rows.map((r) => r["Date"] as string);
+    expect(days).toEqual([...days].sort());
+    expect(f.rows.map((r) => [r["Date"], r["From"], r["Amount (CAD)"]].join(" ")).sort()).toEqual([
+      "2026-12-02 Old list (no slip) 20.00",
+      "2026-12-08 Old list (no slip) -4.00",
+      "2026-12-09 Old list (no slip) 5.25",
+      "2026-12-10 Receipt -11.30",
+      "2026-12-10 Receipt 113.00",
+      "2026-12-10 Receipt 41.15",
+    ]);
+    expect(f.rows.reduce((s, r) => s + cents(r["Amount (CAD)"]), 0)).toBe(a.totalCents);
+    expect(new Set(f.rows.map((r) => r["Store"]))).toEqual(new Set(["Fictional Corner Mart"]));
+    // A linked old row is named by its supplier, an unlinked one as typed; a receipt by its supplier.
+    expect(f.rows.find((r) => r["Date"] === "2026-12-09")?.["Supplier"]).toBe("Fictional Harbour Wholesale");
+    expect(f.rows.find((r) => r["Date"] === "2026-12-02")?.["Supplier"]).toBe("Maplefield Grocer");
+    // Left out, as the card leaves them out: the superseded row, the Dec 10 old row, the unsorted row, the
+    // statement, the voided receipt, the receipt dated Dec 5, and every vape row.
+    for (const v of ["77.00", "999.00", "9.99", "999.99", "500.00", "70.00", "56.50"]) expect(f.rows.map((r) => r["Amount (CAD)"])).not.toContain(v);
+  });
+
+  it("a month wholly before the cut-over (November): the old list only, never empty when the card is not", async () => {
+    const a = store(await ok("rpcGetPurchaseSummary", [T[ADMIN], { month: "2026-11" }]), "cstore");
+    const f = await purchasesFile(MANAGER, "cstore", "2026-11-01", "2026-11-30");
+    expect(f.rows.length).toBe(3);
+    expect(f.rows.every((r) => r["From"] === "Old list (no slip)")).toBe(true);
+    expect(f.rows.reduce((s, r) => s + cents(r["Amount (CAD)"]), 0)).toBe(a.totalCents);
+  });
+
+  it("vape: its own rows only; a payroll admin may make it; an employee is refused", async () => {
+    const f = await purchasesFile(PAYROLL, "vape", "2026-11-01", "2026-12-31");
+    expect(f.rows.map((r) => r["Amount (CAD)"]).sort()).toEqual(["30.00", "56.50"]);
+    expect(await refused("rpcStartExport", [T[EMPLOYEE], { file: "purchases", business: "vape", from: "2026-12-01", to: "2026-12-31" }])).toMatch(/FORBIDDEN/);
+    expect(await refused("rpcStartExport", [T[ADMIN], { file: "purchases", from: "2026-12-01", to: "2026-12-31" }])).toContain("Choose one business");
+  });
+});
+
 describe("the month, from the injected clock", () => {
   const actor = { staffId: ADMIN, role: "admin" };
   const config = Config.fromRows([]);

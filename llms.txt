@@ -105,7 +105,7 @@ Server code is `src/*.gs` (one module object per file, one global scope); the UI
 - [The switch: from the Sheet app to the Operations app](docs/guides/cutover.md): This is the runbook for card P4-05 in the task cards
 - [Keeping the docs current](docs/guides/docs-process.md): The docs are part of the change, not a follow-up
 - [Scan the mailbox for invoices](docs/guides/email-invoice-scan.md): How to have your assistant (Muse, later Claude) look through your email once a day, hand every supplier invoice and receipt it finds to the Operations app's receipts, and tell…
-- [Downloads: the books, pay and sales by day](docs/guides/exports.md): Three CSV files for the bookkeeper's month end, in the Operations app only
+- [Downloads: the books, purchases, pay and sales by day](docs/guides/exports.md): Three CSV files for the bookkeeper's month end, in the Operations app only
 - [The hosted staging deploy](docs/guides/hosted-deploy.md): The Operations app (`ops/`) now has a place on the internet for the hosted rehearsal
 - [The hosted setup: one checklist](docs/guides/hosted-setup-checklist.md): Everything the Operations app needs when it stops running on your own computer and runs hosted
 - [Import the old purchase list](docs/guides/import-the-old-purchase-list.md): For years the purchases were kept as a list in a spreadsheet

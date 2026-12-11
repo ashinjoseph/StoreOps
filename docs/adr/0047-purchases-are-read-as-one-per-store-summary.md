@@ -72,3 +72,19 @@ slips begin on the switch day.
   month.
 - If the cut-over day were ever wrong, changing the constant changes every
   month before it; the test pins Dec 10, 2026.
+
+## Changed (Dec 11): the card's download
+
+The card's button was *For the bookkeeper*: the books file of the month's days
+from the cut-over. For September the owner got a file with no rows while the
+card showed every purchase, because the books file never holds the old list
+(decision 6). The button is now *Download this month (CSV)* and makes a
+purchases file (`file: "purchases"`, `ops/src/exports/files.ts`): one row per
+purchase the card counts, by the same rules, with a column saying where each
+came from. Decision 6 still holds: the old list is never on the books or in the
+books file; the books file is still under *On the books*.
+
+Rejected: putting the old rows into the books file marked "no slip". The
+bookkeeper's file would then hold rows with no original and no tax figure, the
+reason the old list was kept apart.
+

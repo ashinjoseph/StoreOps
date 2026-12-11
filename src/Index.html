@@ -9162,7 +9162,7 @@
     });
     if (sup.length > 6) html += '<button class="payroll-btn payroll-btn-secondary" data-purchase-more="' + esc(st.business) + '" style="width:100%;margin-top:6px">' + (open ? 'Show fewer' : 'Show all ' + esc(sup.length) + ' suppliers') + '</button>';
     (st.notes || []).forEach(n => { html += '<div style="font-size:11px;color:#6a6e79;margin-top:6px">' + esc(n.words) + '.</div>'; });
-    html += '<button class="payroll-btn payroll-btn-secondary" data-purchase-books="' + esc(st.business) + '" style="width:100%;margin-top:10px">⬇ For the bookkeeper</button>';
+    html += '<button class="payroll-btn payroll-btn-secondary" data-purchase-books="' + esc(st.business) + '" style="width:100%;margin-top:10px">⬇ Download this month (CSV)</button>';
     return html + '</div>';
   }
   function purchaseSummaryHTML_(s) {
@@ -9249,8 +9249,9 @@
       el.onclick = () => {
         haptic();
         const st = (s.stores || []).find(x => x.business === el.dataset.purchaseBooks) || {};
-        const range = purchaseBooksRange_(s);
-        openExportSheet_('books', { business: st.business, businessName: st.businessName, from: range.from, to: range.to });
+        // The card's own file: the whole month the card shows, old list and receipts as the card counts them
+        // (the bookkeeper's file, receipts only, stays under On the books).
+        openExportSheet_('purchases', { business: st.business, businessName: st.businessName, from: s.month + '-01', to: purchaseMonthEnd_(s.month) });
       };
     });
     box.querySelectorAll('[data-purchase-add]').forEach(el => {
@@ -13082,10 +13083,11 @@
   //  and the session token in its body (never in a URL) to /files/export/<file>. The answer is an attachment,
   //  so the browser saves it or offers to share it, and the page stays where it is; nothing is built here.
   //  Inside Apps Script exportOffered_ is false: no button is drawn and nothing is asked.
-  const EXPORT_ROLES_ = { books: ['admin', 'manager', 'payroll_admin'], pay: ['admin', 'payroll_admin'], sales: ['admin', 'manager', 'payroll_admin'] };
-  const EXPORT_TITLES_ = { books: 'Download the books', pay: 'Download pay', sales: 'Download sales by day' };
+  const EXPORT_ROLES_ = { books: ['admin', 'manager', 'payroll_admin'], purchases: ['admin', 'manager', 'payroll_admin'], pay: ['admin', 'payroll_admin'], sales: ['admin', 'manager', 'payroll_admin'] };
+  const EXPORT_TITLES_ = { books: 'Download the books', purchases: 'Download purchases', pay: 'Download pay', sales: 'Download sales by day' };
   const EXPORT_WHAT_ = {
     books: 'One row per receipt on the books, by the receipt\'s date: supplier, invoice, kind, subtotal, HST, other charges, total, how it was paid, who confirmed it. The totals are the list\'s.',
+    purchases: 'One row per purchase the Purchases card counts: before Dec 10 from the old list (no slip), from Dec 10 the receipts on the books. Date, store, supplier, amount. The total is the card\'s.',
     pay: 'One row per thing paid (a worked day or a bonus), by the day it was paid, for everyone: hours, rate, amount, method, who paid, and whether the payment was undone.',
     sales: 'One row per close (a till\'s day), by date: the cashier, every figure the close recorded, the cash counted and the variance. The totals are the Sales screen\'s.',
   };
@@ -13118,6 +13120,9 @@
         (p.kind ? ', ' + esc(RECEIPT_KINDS[p.kind] || p.kind) + ' only (as the list is filtered)' : '') + '.</div>' +
         '<label style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" id="exVoided"> Add the voided and replaced receipts, marked (they are not on the books)</label>';
     }
+    if (file === 'purchases') {
+      body += '<div class="payroll-rate" style="margin-bottom:6px">The purchases of <b>' + esc(p.businessName || p.business || '') + '</b>.</div>';
+    }
     if (file === 'sales') {
       const opt = (v, label) => '<option value="' + esc(v) + '"' + ((p.business || '') === v ? ' selected' : '') + '>' + esc(label) + '</option>';
       body += '<div class="sheet-field"><label>Till</label><select id="exTill">' + opt('', 'Both tills') + opt('cstore', 'cstore') + opt('vape', 'vape') + '</select></div>';
@@ -13138,6 +13143,7 @@
         if (p.kind) input.kind = p.kind;
         input.withVoided = !!($('exVoided') && $('exVoided').checked);
       }
+      if (file === 'purchases') input.business = p.business;
       if (file === 'sales' && $('exTill').value) input.business = $('exTill').value;
       try {
         const r = await call('rpcStartExport', state.token, input);

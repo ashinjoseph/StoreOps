@@ -122,3 +122,9 @@ browser fetches it once, with a single-use ticket made by a signed-in call.**
   that silently does not add up.
 - **QuickBooks or another accounting layout**: waits on the bookkeeper's
   answers; a later card. So do receipt lines, attendance and scheduled emails.
+
+## Changed (Dec 11): a fourth file
+
+`purchases`, made from the *Purchases* card, through the same tickets, limits
+and audit ([ADR-0047](0047-purchases-are-read-as-one-per-store-summary.md#changed-dec-11-the-cards-download)).
+

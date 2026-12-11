@@ -317,7 +317,7 @@ describe("the range and the row limit", () => {
     expect(await refused("rpcStartExport", [T[ADMIN], { file: "sales", from: "2026-03-02", to: "2026-03-01" }])).toBe("The last day is before the first day.");
     expect(await refused("rpcStartExport", [T[ADMIN], { file: "books", ...NOV }])).toBe("Choose one business: cstore or vape. The two are never in one file.");
     expect(await refused("rpcStartExport", [T[ADMIN], { file: "books", business: "both", ...NOV }])).toBe("Choose one business: cstore or vape. The two are never in one file.");
-    expect(await refused("rpcStartExport", [T[ADMIN], { file: "everything", ...NOV }])).toBe("Choose a file: books, pay or sales.");
+    expect(await refused("rpcStartExport", [T[ADMIN], { file: "everything", ...NOV }])).toBe("Choose a file: books, purchases, pay or sales.");
     expect(await refused("rpcStartExport", [T[ADMIN], { file: "sales", business: "lotto", ...NOV }])).toBe("Choose a till: cstore, vape, or both.");
   });
 
