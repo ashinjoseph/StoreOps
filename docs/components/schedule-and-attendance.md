@@ -48,6 +48,8 @@ stateDiagram-v2
   (a split shift); 30 minutes or less, such as moving from one till to the
   other, counts as worked. With no such stretch the hours are exactly the old
   span ([ADR-0037](../adr/0037-a-day-can-reopen-and-a-manager-can-correct-it.md)).
+  No time after the end of the day's own Toronto date counts
+  ([below](#hours-from-tills-stop-at-midnight)).
 - The **rate is snapshotted** (`rate_at_attendance`) when the day completes.
   A raise next month doesn't re-price this month. In the Operations app a
   person whose hourly rate is blank gets a **blank** snapshot, not 0 (the Apps
@@ -56,6 +58,46 @@ stateDiagram-v2
   already holding 0 are not rewritten.
 - **`hours_basis`** records whether a manager chose `scheduled` or `actual`.
   Changing the clock times clears it (`rpcEditAttendanceTimes`, an admin call that no screen uses, and a correction in the Operations app both do), so the day gets reviewed again.
+
+## Hours from tills stop at midnight
+
+Operations app (card K9, the owner on Dec 11:
+[ADR-0046](../adr/0046-hours-from-tills-stop-at-the-days-midnight.md)). *"Stop
+the hours: a shift still open at midnight has its paid hours end at 12:00. The
+till stays marked 'not closed' until a manager closes it with the real cash
+count, and it shows as needing attention."*
+
+- When the close completes a day, **no time after 00:00 Toronto on the date
+  after the day's own** counts (`dayCap`; a 23- or 25-hour day on a clock
+  change ends at its real midnight). Each till stretch is clipped to that
+  instant **before** the 30-minute gap rule runs, and the day's end is no
+  later than it (`capTills`). A reopened day's kept hours plus the tills opened
+  since are counted the same way.
+- The day's **`actual_end` is that midnight**, not the till's real end, so the
+  recorded span is the paid span: *actual* on the "hours differ" flag pays the
+  same hours, a day opened in *Correct this day* and saved unchanged keeps its
+  times and hours (rule 7, card S1), and a reopen reads it as counted from its
+  tills (a day stored before K9 too).
+- **Said, not silent:** the notes gain *"Till closed at 08:10 on Fri Dec 11;
+  paid hours stop at midnight: 15.00h."* and the `attendance.complete` audit
+  row's `after` gains `cap` (`at`, `tillEnd`, `hoursUncapped`). A day whose
+  tills all closed by its midnight is computed exactly as before and gets
+  neither.
+- **Not capped:** a correction typed by an admin or a manager (rule 7 keeps an
+  end up to 24 hours after the start), *Add a day worked*, an entered missed
+  shift, the admin time edit; scheduled hours; the till's own close time, cash,
+  sales and reconcile. **Nothing stored is rewritten**: days completed before
+  keep what they hold.
+- **A day in progress with no till** (*Started at…, still working*) is not ended
+  by anything: the next morning it still reads *still open: needs an end time*
+  on the grid for a manager or admin, who gives it an end with a correction.
+
+**Worked example 5 — a till left open overnight.** Cleo opens vape at 09:00 on
+Thursday Dec 10 and goes home without closing it. Friday at 08:10 Ben (a
+manager) sees *"Open since Thu Dec 10. Paid hours stopped at midnight. Count
+the cash and close it."* on My Shift, counts the drawer and closes it for her.
+The till's close time is 08:10 Friday; Cleo's Thursday is worked, 09:00 to
+00:00, **15.00h** (not 23.17h), and its notes say why.
 
 ## Corrections after the fact
 
@@ -317,6 +359,7 @@ name.
 | UI | `src/Index.html`: `renderScheduleTab`, `editScheduleCell` |
 | Corrections (Operations app) | `ops/src/modules/attendance-corrections.ts` (`getDay`, `correct`, `give`, `actorMayFix`, `whoseDayRefusal`, `payHiddenFor`, `markOwn`), `ops/src/rpc/handlers/attendance-corrections.ts`; page: `scheduleCellOffers_`, `managerMayFix_`, `scheduleTarget_`, `scheduleRoles_`, `scheduleStillOpen_`, `torontoInstant_`, `openDayCorrection_`, `openStartedStill_`, `openGiveShift_` |
 | A day that reopens (Operations app) | `ops/src/modules/attendance.ts`: `openOrPromote` (calls `reopen`), `complete`, `dayHours`, `splitGapMs`, `SPLIT_GAP_MS`; `ops/src/modules/till-sessions.ts` `open` (the `-2` id) |
+| Hours stop at midnight (Operations app) | `ops/src/modules/attendance.ts`: `dayCap`, `capTills`, `capNote`, used by `complete` and `reopen` |
 
 ## Tests
 
@@ -327,6 +370,7 @@ name.
 | `ops/test/manager-own-day.test.ts` | card R5: a manager's own day and another manager's accepted, an admin's and a payroll admin's refused, by each role, for the four calls and both people of a give; pay shown on their own day only, the paid-day words; the `Own day: ` audit mark; the current role mid-session |
 | `ops/test/second-till.test.ts` | card R4: the hours table (the old span against the new rule), a second till and the same till again through the real router, a cancelled day, a corrected day reopened, pay end to end, two opens at once, a correction racing a close, and every report for a day with two tills |
 | `ui-schedule-corrections` | the correction controls for an admin, and for a manager on an employee's cell, their own row and a manager's (card R5), never an admin's, in the Operations app; a manager's own day with their pay; today or earlier; "started at", "give this shift", "still open"; Toronto instants across both clock changes; the Apps Script grid and cell sheet byte for byte a frozen copy for every role, and its old calls unchanged |
+| `ops/test/midnight-cap.test.ts` | card K9: hours from tills stop at the day's Toronto midnight (each case in [shifts and close](shifts-and-close.md#tests)); a capped day saved unchanged keeps its hours; a typed correction past midnight is not capped |
 | `ops/test/day-correction-unchanged.test.ts` | card S1, through the real router: a day closed at 16:00:37 and opened at 08:00:12, corrected with the times the sheet sends (to the minute), keeps its times to the second and its hours; a real edit still changes them |
 | `ops/test/attendance.test.ts` | the Operations app's port of the schedule calls |
 | `ops/test/no-rate.test.ts` | the till close stores a blank rate blank, a real 0 as 0 and a rate as itself, every other column as before; the Schedule answers for people with a rate pinned against the pre-change code (card P4-11b) |
@@ -342,6 +386,9 @@ state machine and the paid-day guard is on the
 
 ## History
 
+- **Dec 11, 2026 (card K9, the owner):** hours counted from tills stop at the end of the day's own Toronto date; the
+  day's end is that midnight, its notes and audit row say so; typed corrections are not capped; nothing stored is
+  rewritten ([ADR-0046](../adr/0046-hours-from-tills-stop-at-the-days-midnight.md)).
 - **Dec 11, 2026 (card K7, a design review of the live app):** Save on the Schedule's cell sheet said *Saved* when
   nothing was saved (both boxes blank), cancelled a shift when its boxes were cleared, cancelled before asking for the
   new times (a refusal left the shift gone) and took free text for times. Now (Operations app only): both times

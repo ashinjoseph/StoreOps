@@ -1,0 +1,211 @@
+// The functions card K9 changed, frozen as they were at commit e21233b (before K9). tests/suites/ui-overnight-till.js
+// runs the current page inside Apps Script against these, byte for byte, and the Operations app for a till opened today. Do not edit: it is the "before".
+function renderShiftCard(card, lotto) {
+    const companyLabel = card.company.toUpperCase();
+    let stateClass = '', pillClass = '', pillText = '', detailHTML = '', btnHTML = '';
+
+    // Cstore card carries the lotto reserve balance in every state — the
+    // cashier needs to know what's in the pot before they start paying wins.
+    let lottoHTML = '';
+    if (card.company === 'cstore' && lotto && lotto.enabled && lotto.lastCounted != null) {
+      const short = Number(lotto.expected) - Number(lotto.lastCounted);
+      lottoHTML = '<div>Lotto reserve: <strong>' + money(lotto.lastCounted) + '</strong>' +
+        (short > 0.01 ? ' <span class="lotto-short">short ' + money(short) + '</span>' : '') +
+        '</div>';
+    }
+
+    if (card.state === 'open_by_me') {
+      stateClass = 'state-open';
+      pillClass = 'open';
+      pillText = 'Open';
+      detailHTML =
+        '<div><strong>Started:</strong> ' + esc(fmtTime(card.detail.startTime)) + '</div>' +
+        '<div><strong>Running:</strong> <span class="running-time" data-running="' + esc(card.company) + '">—</span></div>' +
+        '<div><strong>Float:</strong> ' + money(card.detail.openingFloat) + '</div>';
+      btnHTML = '<button class="card-btn card-btn-close" data-action="close" ' +
+                'data-company="' + esc(card.company) + '" data-session-id="' + esc(card.detail.sessionId) + '" ' +
+                'data-expected="' + Number(card.expectedFloat || 0) + '">' +
+                'Close ' + esc(companyLabel) + '</button>';
+    } else if (card.state === 'open_by_other') {
+      stateClass = 'state-other';
+      pillClass = 'other';
+      pillText = 'In use';
+      detailHTML =
+        '<div><strong>Open by:</strong> ' + esc(card.detail.staffName) + '</div>' +
+        '<div><strong>Started:</strong> ' + esc(fmtTime(card.detail.startTime)) + '</div>';
+      btnHTML = '<button class="card-btn card-btn-disabled" disabled>In use by another</button>';
+      if (typeof isOpsApp_ === 'function' && isOpsApp_()) {
+        // Operations app: say whose it is and since when (the day too, when it was not opened today). A manager or
+        // admin gets a button to close it for them; everyone else is told the name.
+        detailHTML =
+          '<div><strong>Open by:</strong> ' + esc(card.detail.staffName) + '</div>' +
+          '<div><strong>Since:</strong> ' + esc(sinceText_(card.detail.startTime)) + '</div>';
+        btnHTML = card.closeFor
+          ? '<button class="card-btn card-btn-close" data-action="close-for" data-company="' + esc(card.company) + '" ' +
+            'data-session-id="' + esc(card.closeFor.sessionId) + '" data-for-name="' + esc(card.closeFor.staffName) + '" ' +
+            'data-opening-float="' + Number(card.closeFor.openingFloat || 0) + '" data-expected="' + Number(card.expectedFloat || 0) + '">Close for ' + esc(card.closeFor.staffName) + '</button>'
+          : '<button class="card-btn card-btn-disabled" disabled>In use by ' + esc(card.detail.staffName) + '</button>';
+      }
+    } else {
+      pillClass = 'closed';
+      pillText = 'Closed';
+      detailHTML =
+        '<div>Expected float: ' + money(card.expectedFloat) + '</div>';
+      if (card.authorized) {
+        btnHTML = '<button class="card-btn card-btn-open" data-action="open" data-company="' + esc(card.company) +
+                  '" data-expected="' + Number(card.expectedFloat || 0) + '">' +
+                  'Open ' + esc(companyLabel) + '</button>';
+      } else {
+        btnHTML = '<button class="card-btn card-btn-disabled" disabled>Not authorized</button>';
+      }
+    }
+
+    return '<div class="company-card ' + stateClass + '">' +
+      '<div class="company-header">' +
+        '<div class="company-name">' + esc(companyLabel) + '</div>' +
+        '<div class="status-pill ' + pillClass + '"><span class="status-dot"></span>' + esc(pillText) + '</div>' +
+      '</div>' +
+      '<div class="company-detail">' + detailHTML + lottoHTML + '</div>' +
+      btnHTML +
+    '</div>';
+  }
+
+function renderShiftTab(data) {
+    const view = $('view-shift');
+    if (!data || !data.today) {
+      view.innerHTML = '<div class="empty"><div class="empty-icon">⚠️</div>' +
+        'Could not load shift state. Check the Apps Script execution log for details.' +
+        '<br><br><button class="card-btn card-btn-open" onclick="loadShiftTab()" style="display:inline-block;width:auto;padding:8px 16px;margin-top:8px">Retry</button>' +
+        '</div>';
+      return;
+    }
+    const dateLabel = new Date(data.today + 'T00:00:00').toLocaleDateString('en-US',
+      { weekday: 'long', month: 'long', day: 'numeric' });
+
+    // Stash for the close sheet — it needs the expected balance to pre-fill
+    // the reserve field and to decide whether a reason is required, and the
+    // per-till card shape to decide whether to ask for credit and debit or for
+    // one card figure.
+    state.lotto = data.lotto || null;
+    state.cardSplit = {};
+    (data.cards || []).forEach(c => { state.cardSplit[c.company] = c.cardSplit !== false; });
+
+    let html = '<div class="date-label">' + esc(dateLabel) + '</div>';
+    html += '<div class="company-cards">';
+    data.cards.forEach(card => {
+      html += renderShiftCard(card, data.lotto);
+    });
+    html += '</div>';
+
+    // Cash still in this person's hands from closed shifts. Only when there
+    // is some — an empty "$0.00 in hand" strip is noise on every other day.
+    const cih = data.cashInHand;
+    if (cih && cih.total > 0.005) {
+      html += '<div class="cash-inhand-strip" id="cashInHandStrip">' +
+        '<div>' +
+          '<div class="cash-inhand-cap">Cash in your hands</div>' +
+          '<div class="cash-inhand-sub">' + cih.shifts + ' shift' +
+            (cih.shifts === 1 ? '' : 's') +
+            (cih.oldest ? ' since ' + esc(cih.oldest) : '') + '</div>' +
+        '</div>' +
+        '<div class="cash-inhand-right">' +
+          '<span class="cash-inhand-amt">' + money(cih.total) + '</span>' +
+          '<span class="cash-inhand-go">Hand over ›</span>' +
+        '</div>' +
+      '</div>';
+    }
+
+    // TODAY summary (only when both closed OR a session is open)
+    if (data.todaySummary && data.todaySummary.status === 'worked') {
+      const t = data.todaySummary;
+      html += '<div class="today-card show">' +
+        '<div class="today-card-label">TODAY · COMPLETED</div>' +
+        '<div class="today-stats">' +
+          '<div>Hours: <strong class="num">' + t.hoursWorked.toFixed(2) + '</strong></div>' +
+          '<div>Sessions: <strong>' + t.sessionsClosed + '</strong></div>' +
+        '</div>' +
+      '</div>';
+    }
+
+    // Recent shifts
+    if (data.recentTill && data.recentTill.length > 0) {
+      html += '<div class="recent-section">';
+      html += '<div class="recent-title">RECENT SHIFTS</div>';
+      data.recentTill.forEach(r => {
+        const startEnd = fmtTime(r.startTime) + ' – ' + fmtTime(r.endTime);
+        const varCls = r.varianceStatus ? 'variance-' + r.varianceStatus : '';
+        const vText = r.varianceStatus
+          ? (r.varianceStatus === 'OK' ? '✓ OK' :
+             r.varianceStatus === 'minor' ? '± ' + money(r.variance) :
+             '⚠ ' + money(r.variance))
+          : '—';
+        html += '<div class="recent-item">' +
+          '<div>' +
+            '<div><strong>' + esc(r.company.toUpperCase()) + '</strong> · ' + esc(fmtDate(r.date)) + '</div>' +
+            '<div class="recent-meta">' + esc(startEnd) + '</div>' +
+          '</div>' +
+          '<div class="variance-pill ' + varCls + '">' + esc(vText) + '</div>' +
+        '</div>';
+      });
+      html += '</div>';
+    }
+
+    // Lotto reserve log — collapsed by default, open to every role.
+    if (data.lotto && data.lotto.enabled && data.lotto.entries.length > 0) {
+      html += '<details class="recent-section lotto-log">' +
+        '<summary class="recent-title">LOTTO RESERVE · EXPECTED ' +
+          esc(money(data.lotto.expected)) + '</summary>';
+      data.lotto.entries.forEach(e => {
+        const short = Number(e.shortfall) || 0;
+        const cls = short > 30.01 ? 'variance-investigate' : (short > 0.01 ? 'variance-minor' : 'variance-OK');
+        const meta = [];
+        if (e.staffName) meta.push(e.staffName);
+        if (e.topup > 0.01) meta.push('topped up ' + money(e.topup) + ' from till');
+        if (e.note) meta.push(e.note);
+        html += '<div class="recent-item">' +
+          '<div>' +
+            '<div><strong>' + esc(fmtDate(e.date)) + '</strong></div>' +
+            (meta.length ? '<div class="recent-meta">' + esc(meta.join(' · ')) + '</div>' : '') +
+          '</div>' +
+          '<div class="variance-pill ' + cls + '">' + esc(money(e.counted)) + '</div>' +
+        '</div>';
+      });
+      html += '</details>';
+    }
+
+    view.innerHTML = html;
+
+    const cihStrip = $('cashInHandStrip');
+    if (cihStrip) cihStrip.onclick = () => { haptic(); switchTab('cash'); };
+
+    // Wire up card buttons
+    view.querySelectorAll('[data-action]').forEach(btn => {
+      const action = btn.dataset.action;
+      const company = btn.dataset.company;
+      const sessionId = btn.dataset.sessionId;
+      const expected = parseFloat(btn.dataset.expected) || 0;
+      btn.onclick = () => {
+        haptic();
+        if (action === 'open') openShiftForm(company, expected);
+        // Hand the float straight over: the close sheet needs it to work out
+        // what's spare for the lotto reserve, and waiting on its own fetch
+        // left that calculation blind on first paint.
+        else if (action === 'close') closeShiftForm(sessionId, company, expected);
+        // Operations app, admin or manager: close a till someone else left open, in their name.
+        else if (action === 'close-for') closeShiftForm(sessionId, company, expected, { forName: btn.dataset.forName, openingFloat: Number(btn.dataset.openingFloat) || 0 });
+      };
+    });
+
+    // Start running-time timers for open shifts
+    data.cards.forEach(card => {
+      if (card.state === 'open_by_me' && card.detail.startTime) {
+        const el = view.querySelector('[data-running="' + card.company + '"]');
+        if (el) {
+          const startTs = new Date(card.detail.startTime).getTime();
+          const tick = () => { el.textContent = fmtDuration(Date.now() - startTs); };
+          tick();
+          state.runningTimers.push(setInterval(tick, 30000));   // update every 30s
+        }
+      }
+    });
+  }

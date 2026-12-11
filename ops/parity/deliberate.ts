@@ -4,6 +4,8 @@
 // purpose, the comparison says exactly how, and checks the new answer against that, never "anything goes".
 import { payViewerRefusal } from "../src/auth/roles";
 import { ERROR_PREFIXED } from "../src/rpc/registry";
+import { addDays, parseDate, wallClock } from "../src/lib/dates";
+import { roundMoney } from "../src/lib/money";
 import type { Outcome } from "./old-world";
 
 // ── The report link (A4 with A12; ADR-0035) ────────────────
@@ -85,9 +87,52 @@ export function selfHandoverRefused(n: Outcome): string | null {
   return n.kind === "error" && n.message === SELF_HANDOVER_WORDS ? null : `expected the refusal "${SELF_HANDOVER_WORDS}"; answered ${n.kind === "ok" ? "ok" : JSON.stringify(n)}`;
 }
 
+// ── Hours from tills stop at midnight (card K9, ADR-0046) ──
+
+export const MIDNIGHT_CAP_RULE =
+  "hours counted from tills stop at the end of the day's own Toronto date (card K9, the owner, Dec 11): for an attendance day the case completed (a fresh attendance.complete audit row on the old side) whose old actual_end is after 00:00 Toronto on the date after the day's own (the date in its id), the old row is compared as the new app must hold it: actual_end that midnight, hours_worked the old hours less the hours after it (rounded to cents), notes with \"Till closed at HH:MM on Ddd Mmm D; paid hours stop at midnight: H.HHh.\" appended (after \" | \" when there were notes), and that audit row's after with those hours and cap {capped, at, tillEnd, hoursUncapped}; every other column and row is compared as before, and a day that closed by its midnight is not touched";
+
+interface CapRows {
+  rows: Record<string, unknown>[];
+}
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const p2 = (n: number): string => String(n).padStart(2, "0");
+
+/**
+ * MIDNIGHT_CAP_RULE, on the OLD side's rows of attendance and audit_log (in place, before keying), given every
+ * old row of both tables and which audit rows this case wrote. Returns the days it applied to.
+ */
+export function midnightCapOld(attendance: CapRows | null, audit: CapRows | null, fresh: (auditRow: Record<string, unknown>) => boolean): string[] {
+  if (!attendance || !audit) return [];
+  const completes = audit.rows.filter((r) => r["action"] === "attendance.complete" && r["target_type"] === "attendance" && fresh(r));
+  const applied: string[] = [];
+  for (const a of attendance.rows) {
+    const id = String(a["attendance_id"]);
+    const log = completes.find((r) => r["target_id"] === id);
+    const m = /^A_(\d{4})(\d{2})(\d{2})_/.exec(id);
+    if (!log || !m || a["actual_end"] === null || a["actual_end"] === undefined) continue;
+    const end = new Date(a["actual_end"] as string | Date);
+    const cap = addDays(parseDate(`${m[1]}-${m[2]}-${m[3]}`) as Date, 1);
+    if (!(end.getTime() > cap.getTime())) continue;
+    const before = Number(a["hours_worked"]);
+    const hours = roundMoney(before - (end.getTime() - cap.getTime()) / 3_600_000);
+    const w = wallClock(end);
+    const sentence = `Till closed at ${p2(w.hour)}:${p2(w.minute)} on ${WEEKDAYS[w.dow]} ${MONTHS[w.month - 1]} ${w.day}; paid hours stop at midnight: ${hours.toFixed(2)}h.`;
+    a["actual_end"] = a["actual_end"] instanceof Date ? cap : cap.toISOString();
+    a["hours_worked"] = typeof a["hours_worked"] === "number" ? hours : hours.toFixed(2);
+    a["notes"] = (a["notes"] ? String(a["notes"]) + " | " : "") + sentence;
+    const after = JSON.parse(String(log["after"])) as Record<string, unknown>;
+    log["after"] = JSON.stringify({ ...after, hoursWorked: hours, cap: { capped: true, at: cap.toISOString(), tillEnd: end.toISOString(), hoursUncapped: before } });
+    applied.push(id);
+  }
+  return applied;
+}
+
 /** Every rule of this file, for the report. */
 export const DELIBERATE_RULES: readonly { name: string; text: string }[] = [
   { name: "REPORT_LINK_RULE", text: REPORT_LINK_RULE },
   { name: "PAY_RULE", text: PAY_RULE },
   { name: "SELF_HANDOVER_RULE", text: SELF_HANDOVER_RULE },
+  { name: "MIDNIGHT_CAP_RULE", text: MIDNIGHT_CAP_RULE },
 ];

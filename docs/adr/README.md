@@ -58,6 +58,7 @@ requests and the code. Their dates are when the decision took effect.
 | [0043](0043-exports-are-plain-csv-through-single-use-tickets.md) | Exports are plain CSV made by the server, fetched once with a ticket bound to the person and the export; no cell can run as a formula; every download audited | Accepted | 2026-12 |
 | [0044](0044-the-old-app-is-frozen-by-one-setting.md) | The old app is frozen by one setting (`app_read_only`), every write call refused first with one sentence, no message or Monday run, proved by a snapshot of every tab after every call | Accepted | 2026-12 |
 | [0045](0045-the-database-says-which-environment-it-is.md) | The database says which environment it is (staging, production or local), written only by the owner role; workflows, the seed and every scheduled job check it before acting; production deploys from main only, with its own secrets | Accepted | 2026-12 |
+| [0046](0046-hours-from-tills-stop-at-the-days-midnight.md) | Hours counted from tills stop at the end of the day's own Toronto date (each till stretch clipped, the day's end no later); `actual_end` is that midnight; the till still needs a person's count; a typed correction is not capped; nothing stored rewritten | Accepted | 2026-12 |
 
 ## When to write one
 

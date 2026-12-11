@@ -367,7 +367,8 @@ database. In the Operations app the card now says whose it is and since when
 - **What the server records:** the till stays the cashier's. The session keeps
   its cashier, so the cash counted is theirs; the sales row is theirs; their
   attendance for the day is completed (worked, hours up to the moment of the
-  close, with the manager named as the one who completed it). The audit row
+  close, or up to that day's midnight when the close is on a later day, with
+  the manager named as the one who completed it). The audit row
   `till.close` is the manager's, names whose till it was
   (`closedForStaffId`) and carries the reason. The cashier is not asked
   anything.
@@ -376,6 +377,30 @@ database. In the Operations app the card now says whose it is and since when
   anyone's till without a reason (the comparison harness pins that rule); the
   screen never uses it for someone else's till
   ([ADR-0036](../adr/0036-closing-someone-elses-till-is-its-own-call-with-a-reason.md)).
+
+## A till left open past midnight (Operations app)
+
+Card K9, the owner on Dec 11 ([ADR-0046](../adr/0046-hours-from-tills-stop-at-the-days-midnight.md)):
+*"Stop the hours: a shift still open at midnight has its paid hours end at
+12:00. The till stays marked 'not closed' until a manager closes it with the
+real cash count, and it shows as needing attention."*
+
+- Nothing closes a till by itself: it closes when a person counts the cash, and
+  its close time, cash, sales, variance and reconcile are that real close.
+- The **hours** the close completes the day with stop at the end of the day's
+  own Toronto date (00:00 on the next date; right on both clock-change days):
+  a till opened at 09:00 Thursday and closed at 08:10 Friday makes **15.00h**,
+  not 23.17h. The day's `actual_end` is that midnight; its notes say *"Till
+  closed at 08:10 on Fri Dec 11; paid hours stop at midnight: 15.00h."*; the
+  `attendance.complete` audit row carries `cap`. See
+  [schedule and attendance](schedule-and-attendance.md#hours-from-tills-stop-at-midnight).
+- On **My Shift**, a till whose day is before today in Toronto says so on the
+  cashier's own card and on the card a manager or admin closes it from (*Close
+  for <name>*): *"Open since Thu Dec 10. Paid hours stopped at midnight. Count
+  the cash and close it."*, with the card's border red. A till opened today
+  reads as before. Someone who cannot close it is not told to count it. The
+  close's toast shows no hours, so nothing else changes on screen.
+- Inside Apps Script the card is exactly as it was, and the old app does not cap.
 
 ## When the session ends mid-close (Operations app)
 
@@ -409,7 +434,9 @@ button enabled. Apps Script keeps its old `call`.
   of "fed".
 - **Hours are wall-clock**, from the first open to the last close. Running two
   tills doesn't double the hours. In the Operations app a stretch over 30
-  minutes with no till open is taken off (a split shift).
+  minutes with no till open is taken off (a split shift), and no time after
+  the day's own midnight counts (card K9); the till's own close time is never
+  changed.
 - **One open session per till.** In the Apps Script app also one shift per
   person per till per day; in the Operations app the same till can be opened
   again after it closes (`-2`, `-3`), and the day reopens.
@@ -434,6 +461,7 @@ button enabled. Apps Script keeps its old `call`.
 | RPC | `src/WebApp.gs`: `rpcGetMyShiftState`, `rpcOpenShift`, `rpcCloseShift`, `rpcNotifyShiftOpen` |
 | UI | `src/Index.html`: `renderShiftTab`, `renderShiftCard`, `openShiftForm` |
 | Close for someone else (Operations app) | `ops/src/rpc/handlers/shifts.ts` (`rpcCloseTillFor`, `rpcGetOpenTillsToClose`), the optional `reason` on `close` in `ops/src/modules/till-sessions.ts`; page: `withCloseFor_`, `sinceText_`, the `forOther` argument of `closeShiftForm` |
+| A till left open past midnight (Operations app) | `ops/src/modules/attendance.ts`: `dayCap`, `capTills`, `complete`; page: `overnightText_` in `renderShiftCard` |
 | One path for a failed call (Operations app) | `src/Index.html`: `call`, `failedCall_`, `plainRpcMessage_`, `signInAgainInPlace_`, `handleRpcError` |
 | Corrections (Operations app) | `ops/src/modules/till-corrections.ts` (`getCorrection`, `correct`, `shapeForDate`), the shared arithmetic `closeFigures` in `ops/src/modules/till-sessions.ts`, `ops/src/rpc/handlers/till-corrections.ts`; page: `tillRowOffers_`, `tillCorrectionHTML_`, `openTillCorrection_` |
 | Missed shifts (Operations app) | `ops/src/modules/missed-shifts.ts` (`preview`, `enter`), `ops/src/rpc/handlers/missed-shifts.ts`; page: `missedShiftOffers_`, `missedShiftControl_`, `missedShiftFiguresHTML_`, `openMissedShift_` |
@@ -452,6 +480,8 @@ button enabled. Apps Script keeps its old `call`.
 | `ui-missed-shifts` | "Enter a shift that was not put in" for an admin or a manager in the Operations app, on a day before today; a manager offered employees only and shown no pay; the Apps Script Sales screen byte for byte a frozen copy for every role; the close's inputs per till and card shape; the server's preview and refusals; a blank in words; card R10: the commission line in the preview and the result for each role, escaped, byte for byte the frozen copy inside Apps Script |
 | `ops/test/close-for.test.ts` | closing someone else's till through the real router: with a reason the till and cash stay the cashier's, their day completes, the manager is the actor and the reason is on the audit row; without one (none, blank, 2 or 301 characters, a line break) nothing is closed; an employee and a payroll admin may not; a manager's own till is refused here; `rpcCloseShift` is as it was |
 | `ui-close-for` | "Close for <name>" only for an admin or manager in the Operations app; an employee reads "In use by <name>"; Apps Script's card byte-identical to a frozen copy; the sheet's line, the required reason, `rpcCloseTillFor`; an ordinary close unchanged |
+| `ops/test/midnight-cap.test.ts` | card K9, through the real router: a till closed the next morning pays to midnight (15.00h, not 23.17h), one closed 23:59 its own day exactly as before; two tills with a gap; a reopened day with kept hours; a manager's close for someone; both 2027 clock changes; 23:50 to 00:20; a stretch after midnight; the note and the audit `cap` only when capped; the till's end time, cash and sales the same either way; a capped day saved unchanged in a correction; a correction past midnight not capped; a capped day reopened read as counted from its tills |
+| `ui-overnight-till` | card K9: the sentence on the cashier's own card and on a manager's or admin's Close for card for a till from an earlier Toronto day, none for today's; Toronto's day, not UTC's; Apps Script byte for byte a frozen copy |
 | `ui-errors` | a failed call is plain words; an expired session mid-close keeps every figure, the same person signing back in finishes the close, a different person is told and the figures discarded; Apps Script's `call` unchanged |
 | `ui-dates` | a day is shown on the right day in four process time zones; "today" is Toronto's; Recent shifts, the lotto log and the close sheet's hint byte-identical to a frozen copy inside Apps Script |
 | `ops/test/second-till.test.ts` | a second till the same day (card R4): the hours table (old span against the new rule: no gap, 30 and 31 minutes, three sessions, overlap, a corrected start, both clock changes, across midnight, 500 random days); through the real router the split shift, the same till twice (`-2`, `-3`), two people one after the other, a cancelled day, the refusals that stay; a corrected day reopened; pay end to end through `rpcPayShifts` and the owed summaries (part paid, paid, a raise between, no rate); two opens at once; a correction racing a close; sales, reconcile, commissions, cash held and the no-login report for one person with two tills and a long gap |
@@ -462,6 +492,9 @@ button enabled. Apps Script keeps its old `call`.
 
 ## History
 
+- **K9 (Dec 11, the owner):** a till left open past midnight stops paying at
+  that midnight; the till still closes with a person's count, and My Shift says
+  it needs one ([ADR-0046](../adr/0046-hours-from-tills-stop-at-the-days-midnight.md)).
 - **R10 (Dec 6, the owner):** a till correction and a missed shift (its
   preview too) say what they did to a commission already worked out: an admin
   who was paid how much too much, a manager only that a commission changed and

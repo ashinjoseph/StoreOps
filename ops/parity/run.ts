@@ -319,6 +319,7 @@ export async function runCase(c: ParityCase, opts: { handlers?: RpcHandlers } = 
         exempt: (table, column) => columnExempt.some((e) => e.table === table && e.column === column),
       });
       result.diffs.push(...tables.diffs);
+      result.deliberate.push(...tables.deliberate);
       result.hidden += tables.hidden;
       result.notCompared = tables.notCompared;
     }

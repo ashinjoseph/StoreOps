@@ -2967,3 +2967,18 @@ while that step is on its way, and no step is counted. Back with a sheet open cl
 typed); Back with none open leaves the app as it always did. Operations app only; Apps Script is unchanged. New
 suite `ui-sheet-history` (a small browser history, Chromium's and WebKit's timing), seen failing first; `ui-phone`
 changed where it lifted the old variables and expected the step back at once. ADR-0040 has a dated section.
+
+**A till left open past midnight stops paying at midnight (Dec 11, card K9, ADR-0046).** A day's paid hours were
+counted from its first till to its last till close, so a till forgotten open overnight and closed at 08:10 the next
+morning paid its cashier about 23 hours for a 09:00 start. The owner's decision: "Stop the hours: a shift still open
+at midnight has its paid hours end at 12:00. The till stays marked 'not closed' until a manager closes it with the
+real cash count, and it shows as needing attention." Now, in the Operations app, hours counted from tills stop at the
+end of the day's own Toronto date (right on both clock-change days): each till is counted up to that midnight before
+the 30-minute gap rule, and the day's recorded end is that midnight; the day's notes say so in one sentence ("Till
+closed at 08:10 on Fri Dec 11; paid hours stop at midnight: 15.00h.") and the audit row records the cap. The till's
+own close time, cash, sales and reconcile are untouched; a correction typed by a person is not capped; a day that
+closed by its midnight is computed exactly as before; nothing already stored is rewritten. On My Shift a till still
+open from an earlier day says "Open since Thu Dec 10. Paid hours stopped at midnight. Count the cash and close it.",
+on the cashier's own card and on the card a manager or admin closes it from. Apps Script is unchanged. New tests
+`ops/test/midnight-cap.test.ts` and suite `ui-overnight-till`, seen failing first; `ui-close-for` lifts the new
+helper; one parity rule (`MIDNIGHT_CAP_RULE`) for the one case that closes a till the next morning.

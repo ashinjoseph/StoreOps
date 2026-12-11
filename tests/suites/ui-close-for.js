@@ -18,7 +18,7 @@ const FROZEN = fs.readFileSync(path.join(__dirname, '_lib', 'screens-before-r3.t
 const ROLES = ['admin', 'manager', 'payroll_admin', 'employee'];
 const HOSTILE = '<img src=x onerror="alert(1)">';
 const pending = [];
-const NEEDED = ['esc', 'money', 'fmtDate', 'fmtTime', 'fmtDuration', 'isOpsApp_', 'torontoWall_', 'torontoToday_', 'sinceText_', 'withCloseFor_', 'moneyInput', 'wireMoneyInputs',
+const NEEDED = ['esc', 'money', 'fmtDate', 'fmtTime', 'fmtDuration', 'isOpsApp_', 'torontoWall_', 'torontoToday_', 'sinceText_', 'overnightText_', 'withCloseFor_', 'moneyInput', 'wireMoneyInputs',
   'renderShiftCard', 'renderShiftTab', 'loadShiftTab', 'closeShiftForm', 'cacheFresh', '_ckey', 'handleRpcError'];
 
 const card = (company, st, extra) => Object.assign({ company, state: st, authorized: true, expectedFloat: company === 'cstore' ? 250 : 100, cardSplit: true,

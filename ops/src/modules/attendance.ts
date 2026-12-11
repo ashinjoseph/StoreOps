@@ -600,6 +600,39 @@ export function dayHours(dayStart: Date, dayEnd: Date, stretches: readonly Stret
   return roundMoney(diffHours(dayStart, new Date(dayEnd.getTime() - gaps)));
 }
 
+// ── Hours from tills stop at midnight (card K9, ADR-0046) ──
+
+/**
+ * The end of a day's own Toronto date: 00:00 Toronto on the next date (a 23- or 25-hour day on a clock
+ * change ends at its real midnight). Null when the row has no readable date (then nothing is capped).
+ */
+export function dayCap(date: string | null): Date | null {
+  const d = date ? parseDate(date) : null;
+  if (!d || Number.isNaN(d.getTime())) return null;
+  return addDays(d, 1);
+}
+
+/**
+ * A day's tills as hours count them, with the cap: each stretch clipped to end (and start) no later than
+ * `cap`, and the day's end the latest till end but no later than `cap`. `applied` is whether a till ended
+ * after the cap, `tillEnd` that latest real end. A null cap, or one not after the day's start (a row whose
+ * start is past its own date: not a day the tills make), leaves everything as it was.
+ */
+export function capTills(dayStart: Date, tillEnd: Date, stretches: readonly Stretch[], cap: Date | null): { dayEnd: Date; stretches: Stretch[]; applied: boolean } {
+  if (!cap || cap.getTime() <= dayStart.getTime() || tillEnd.getTime() <= cap.getTime()) return { dayEnd: tillEnd, stretches: [...stretches], applied: false };
+  const clip = (d: Date | null): Date | null => (d instanceof Date && d.getTime() > cap.getTime() ? cap : d);
+  return { dayEnd: cap, stretches: stretches.map((s) => ({ start: clip(s.start), end: clip(s.end) })), applied: true };
+}
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** The sentence a capped day's notes gain: "Till closed at 08:10 on Fri Dec 11; paid hours stop at midnight: 15.00h." */
+function capNote(tillEnd: Date, hours: number): string {
+  const w = wallClock(tillEnd);
+  return "Till closed at " + clock(tillEnd) + " on " + WEEKDAYS[w.dow] + " " + MONTHS[w.month - 1] + " " + w.day + "; paid hours stop at midnight: " + hours.toFixed(2) + "h.";
+}
+
 /** What a reopen keeps of a day whose hours were set by hand: the start they ran from, those hours, up to that end, and when it reopened (ISO). */
 export interface Kept {
   start: string;
@@ -671,10 +704,16 @@ async function reopen(db: Tx, existing: AttendanceRecord, actorId: string, now: 
     const sessions = await closedSessions(db, id);
     const ends = sessions.map((s) => s.end_time).filter((d): d is Date => d instanceof Date);
     const lastEnd = ends.length ? new Date(Math.max(...ends.map((d) => d.getTime()))) : null;
-    const byTills =
-      lastEnd !== null &&
-      lastEnd.getTime() === existing.actualEnd.getTime() &&
-      Math.abs(dayHours(existing.actualStart, lastEnd, sessions.map((s) => ({ start: s.start_time, end: s.end_time }))) - existing.hoursWorked) < 0.005;
+    // What the tills make, as the close counts them now (card K9: capped at the day's midnight) or as a close
+    // before K9 counted them (a row stored then is not rewritten, so it still reads as counted from its tills).
+    const raw = sessions.map((s) => ({ start: s.start_time, end: s.end_time }));
+    const matches = (end: Date, stretches: readonly Stretch[]): boolean =>
+      end.getTime() === (existing.actualEnd as Date).getTime() && Math.abs(dayHours(existing.actualStart as Date, end, stretches) - existing.hoursWorked) < 0.005;
+    let byTills = false;
+    if (lastEnd !== null) {
+      const capped = capTills(existing.actualStart, lastEnd, raw, dayCap(existing.date));
+      byTills = matches(capped.dayEnd, capped.stretches) || matches(lastEnd, raw);
+    }
     if (!byTills) kept = { start: existing.actualStart.toISOString(), hours: existing.hoursWorked, until: existing.actualEnd.toISOString(), since: now.toISOString() };
   }
 
@@ -727,6 +766,11 @@ async function lastReopen(db: Db, id: string): Promise<{ kept: Kept | null } | n
  * does not re-price the first part; the Staff screen's re-rate decides that). When the reopen kept hours
  * set by hand, and the start has not been changed since, the hours are those kept hours plus the tills
  * opened since the reopen, counted from the kept end with the same gap rule; the notes say so.
+ *
+ * A till closed after the day's own Toronto date (card K9, ADR-0046): the hours stop at that date's
+ * midnight (capTills), actual_end is that midnight, the notes gain one sentence (capNote) and the audit
+ * row's `after` a `cap` (the instant, the till's real end, the hours it would have made). A day whose tills
+ * all closed by its midnight is computed exactly as before and gets neither.
  */
 export async function complete(db: Tx, id: string, now: Date, actorId: string): Promise<AttendanceRecord> {
   if (typeof id === "string") await lockRow(db, "attendance", id);
@@ -749,25 +793,37 @@ export async function complete(db: Tx, id: string, now: Date, actorId: string): 
   if (allStarts.length === 0 || allEnds.length === 0) throw new Error("Cannot compute hours: missing till_session start/end times");
 
   const dayStart = existing.actualStart || new Date(Math.min(...allStarts.map((d) => d.getTime())));
-  let dayEnd = new Date(Math.max(...allEnds.map((d) => d.getTime())));
-  const stretches = sessions.map((s) => ({ start: s.start_time, end: s.end_time }));
-  let hours = dayHours(dayStart, dayEnd, stretches);
+  const tillEnd = new Date(Math.max(...allEnds.map((d) => d.getTime())));
+  const raw = sessions.map((s) => ({ start: s.start_time, end: s.end_time }));
+  // Card K9 (ADR-0046): no time after the end of the day's own Toronto date counts. The tills keep their
+  // real end; only what the hours count from them is clipped.
+  const cap = capTills(dayStart, tillEnd, raw, dayCap(existing.date));
 
   // A reopened day: kept hours set by hand, or counted again when the start has changed since.
   const reopened = await lastReopen(db, id);
   const kept = reopened ? reopened.kept : null;
+  const keptApplies = !!(kept && existing.actualStart && kept.start === existing.actualStart.toISOString());
+  /** The day's end and hours from these tills (the cap applied to them or not), and the note a kept day gains. */
+  const count = (end: Date, stretches: readonly Stretch[]): { dayEnd: Date; hours: number; note: string | null } => {
+    if (kept && keptApplies) {
+      const until = new Date(kept.until);
+      const since = new Date(kept.since).getTime();
+      const later = stretches.filter((s) => s.start instanceof Date && s.start.getTime() >= since);
+      const dayEnd = end.getTime() < until.getTime() ? until : end;
+      const added = dayHours(until, dayEnd, [{ start: until, end: until }, ...later]);
+      const hours = roundMoney(kept.hours + added);
+      return { dayEnd, hours, note: "Closed at " + clock(dayEnd) + ": " + kept.hours.toFixed(2) + "h kept + " + added.toFixed(2) + "h from the tills opened since = " + hours.toFixed(2) + "h." };
+    }
+    const hours = dayHours(dayStart, end, stretches);
+    return { dayEnd: end, hours, note: kept ? "Closed at " + clock(end) + ": the start was changed after the day reopened, so all its tills were counted again from the new start: " + hours.toFixed(2) + "h." : null };
+  };
+  const counted = count(cap.dayEnd, cap.stretches);
+  const dayEnd = counted.dayEnd;
+  const hours = counted.hours;
   let notes = existing.notes;
-  if (kept && existing.actualStart && kept.start === existing.actualStart.toISOString()) {
-    const until = new Date(kept.until);
-    const since = new Date(kept.since).getTime();
-    const later = stretches.filter((s) => s.start instanceof Date && s.start.getTime() >= since);
-    if (dayEnd.getTime() < until.getTime()) dayEnd = until;
-    const added = dayHours(until, dayEnd, [{ start: until, end: until }, ...later]);
-    hours = roundMoney(kept.hours + added);
-    notes = appendNote(notes, "Closed at " + clock(dayEnd) + ": " + kept.hours.toFixed(2) + "h kept + " + added.toFixed(2) + "h from the tills opened since = " + hours.toFixed(2) + "h.");
-  } else if (kept) {
-    notes = appendNote(notes, "Closed at " + clock(dayEnd) + ": the start was changed after the day reopened, so all its tills were counted again from the new start: " + hours.toFixed(2) + "h.");
-  }
+  if (counted.note !== null) notes = appendNote(notes, counted.note);
+  const capped = cap.applied ? { capped: true, at: cap.dayEnd.toISOString(), tillEnd: tillEnd.toISOString(), hoursUncapped: count(tillEnd, raw).hours } : null;
+  if (capped) notes = appendNote(notes, capNote(tillEnd, hours));
 
   // The rate as stored: a blank is NULL here, where the old code copied 0 (`Number(x) || 0`).
   const rates = await staff.hourlyRatesOf(db, [existing.staffId]);
@@ -793,7 +849,7 @@ export async function complete(db: Tx, id: string, now: Date, actorId: string): 
       targetType: "attendance",
       targetId: id,
       before: { status: existing.status, hoursWorked: existing.hoursWorked },
-      after: { status: "worked", hoursWorked: hours, rate },
+      after: capped ? { status: "worked", hoursWorked: hours, rate, cap: capped } : { status: "worked", hoursWorked: hours, rate },
     },
     { now },
   );

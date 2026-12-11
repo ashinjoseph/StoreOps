@@ -21,6 +21,7 @@ import { connect } from "../src/db/client";
 import { readContract } from "../src/import/load";
 import { translateTab, type Contract } from "../src/import/sheet-to-db";
 import { MAX_DIFFS, MISSING, Normaliser, diffValues, idsIn, render, type Diff } from "./compare";
+import { midnightCapOld } from "./deliberate";
 import type { OldWorld } from "./old-world";
 import { reconcileRows } from "./reconcile-cashiers";
 import { signInRows } from "./sign-in";
@@ -307,6 +308,8 @@ export interface TableComparison {
   hidden: number;
   /** Declared tables with nothing on one side to compare against. */
   notCompared: string[];
+  /** Where MIDNIGHT_CAP_RULE (deliberate.ts) was applied: "MIDNIGHT_CAP_RULE table attendance [A_…]". */
+  deliberate: string[];
 }
 
 export async function compareTables(opts: {
@@ -320,9 +323,17 @@ export async function compareTables(opts: {
   now: Date;
   exempt: (table: string, column: string) => boolean;
 }): Promise<TableComparison> {
-  const out: TableComparison = { diffs: [], hidden: 0, notCompared: [] };
+  const out: TableComparison = { diffs: [], hidden: 0, notCompared: [], deliberate: [] };
+  // MIDNIGHT_CAP_RULE (deliberate.ts): the old side's rows of a day completed past its midnight, as the new app holds them.
+  const capOld: { attendance: View | null; audit_log: View | null } = { attendance: null, audit_log: null };
+  if (opts.tables.includes("attendance") || opts.tables.includes("audit_log")) {
+    capOld.attendance = oldView(opts.old, "attendance", opts.now);
+    capOld.audit_log = oldView(opts.old, "audit_log", opts.now);
+    const fresh = (r: Record<string, unknown>): boolean => idsIn(String(r["log_id"])).some((id) => opts.norms.old.isGenerated(id));
+    for (const id of midnightCapOld(capOld.attendance, capOld.audit_log, fresh)) out.deliberate.push(`MIDNIGHT_CAP_RULE table attendance [${id}]`);
+  }
   for (const table of opts.tables) {
-    const o = oldView(opts.old, table, opts.now);
+    const o = table === "attendance" || table === "audit_log" ? capOld[table] : oldView(opts.old, table, opts.now);
     const n = await newView(opts.appUrl, table, opts.newTokens, opts.now);
     if (o === null || n === null) {
       out.notCompared.push(`${table}: ${o === null ? "the old app has no such tab" : "the new schema has no such table"}`);

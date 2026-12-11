@@ -983,6 +983,23 @@ pays the person through the night, because a day's hours run to its latest till 
 from tills at the end of the day's own Toronto date, leaves the till's own close and money untouched, leaves a
 hand correction uncapped, rewrites no stored row, and gets its own ADR.
 
+**Card K9 landed (Dec 11), on the working branch only** (ADR-0046). A day's hours counted from its tills stop
+at 00:00 Toronto on the date after the row's own date; `actual_end` on such a day is that midnight, and the
+till keeps its real `end_time`, cash and sales. The day's notes gain one sentence and the `attendance.complete`
+audit row a `cap` field; a same-day close is computed exactly as before and gets neither. Typed corrections,
+added days and missed shifts are not capped; no stored row was rewritten. On My Shift a till from an earlier
+Toronto day says "Open since …. Paid hours stopped at midnight. Count the cash and close it." Parity gained one
+declared rule (`MIDNIGHT_CAP_RULE`, applied in the one case that closes a till the next morning); case
+exemptions stay 26. Known edge, covered by no test: on the fall-back day (25 hours) a till opened before 01:00
+and left open past midnight makes a capped day longer than 24 hours, which "Correct this day" refuses to save
+unchanged. A day in progress with no till is still ended only by a manager's correction. Open with the owner:
+whether a capped day should also stand out on the Schedule grid. Checks at landing: ops tests 7,489 passed and
+1 skipped in 125 files; parity 1020 passed, 0 failed, 0 not ported; root suites 6,443 assertions in 66 suites
+under UTC and America/Toronto; docs guard 485.
+
+**Cards K7 and K8 merged to `main` on the owner's word (Dec 11)**, as 547c303; the production run waits for the
+owner's approval.
+
 **A number that changes at the switch:** the first real dry run (P4-04) left 4 settings rows out on purpose.
 Once the Sheet's `config` tab has the two freeze settings (`app_read_only`, `app_moved_to_url`: card K1), the
 import leaves 6 out, and the check lists the two new ones as "old-app setting …". The runbook compares against

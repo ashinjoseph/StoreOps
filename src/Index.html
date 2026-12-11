@@ -198,6 +198,9 @@
     min-height: 50px;
   }
   .company-detail strong { color: #1a1a1a; font-weight: 600; }
+  /* Operations app (card K9): a till still open from an earlier Toronto day needs a person to count it and close it. */
+  html.ops-app .company-card.till-late { border-color: #dc2626; }
+  html.ops-app .till-late-note { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: #fef2f2; border: 1px solid #fca5a5; color: #991b1b; font-size: 13px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
   .running-time { font-variant-numeric: tabular-nums; }
 
   .card-btn {
@@ -2922,6 +2925,18 @@
     });
   }
 
+  // Operations app (card K9): the words for a till still open from an earlier Toronto day than today, from its
+  // start (the day it was opened is its attendance day), or '' for a till opened today. Its paid hours stopped at
+  // that day's midnight; the till itself waits for a person to count the cash.
+  function overnightText_(iso) {
+    const w = iso ? torontoWall_(iso) : null;
+    if (!w || !(w.date < torontoToday_())) return '';
+    const p = {};
+    new Intl.DateTimeFormat('en-US', { timeZone: 'America/Toronto', weekday: 'short', month: 'short', day: 'numeric' })
+      .formatToParts(new Date(iso)).forEach(x => { p[x.type] = x.value; });
+    return 'Open since ' + p.weekday + ' ' + p.month + ' ' + p.day + '. Paid hours stopped at midnight. Count the cash and close it.';
+  }
+
   function renderShiftCard(card, lotto) {
     const companyLabel = card.company.toUpperCase();
     let stateClass = '', pillClass = '', pillText = '', detailHTML = '', btnHTML = '';
@@ -2982,12 +2997,24 @@
       }
     }
 
+    // Operations app (card K9): a till left open from an earlier day says so, on the holder's own card and on the card a
+    // manager or admin can close it from. Apps Script: nothing here, the card is as it was.
+    let lateHTML = '';
+    if (typeof isOpsApp_ === 'function' && isOpsApp_()) {
+      const late = card.state === 'open_by_me' ? overnightText_(card.detail && card.detail.startTime)
+        : (card.state === 'open_by_other' && card.closeFor) ? overnightText_(card.closeFor.startTime || (card.detail && card.detail.startTime)) : '';
+      if (late) {
+        stateClass += ' till-late';
+        lateHTML = '<div class="till-late-note">' + esc(late) + '</div>';
+      }
+    }
+
     return '<div class="company-card ' + stateClass + '">' +
       '<div class="company-header">' +
         '<div class="company-name">' + esc(companyLabel) + '</div>' +
         '<div class="status-pill ' + pillClass + '"><span class="status-dot"></span>' + esc(pillText) + '</div>' +
       '</div>' +
-      '<div class="company-detail">' + detailHTML + lottoHTML + '</div>' +
+      '<div class="company-detail">' + detailHTML + lottoHTML + lateHTML + '</div>' +
       btnHTML +
     '</div>';
   }
