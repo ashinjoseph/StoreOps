@@ -36,6 +36,7 @@ import * as archive from "../receipts/archive";
 import { list as listBusinesses, normalise } from "../receipts/businesses";
 import * as drafts from "../receipts/drafts";
 import * as emails from "../receipts/emails";
+import * as products from "../products/products";
 import * as originals from "../receipts/originals";
 import { CONTENT_TYPES, type ContentType } from "../receipts/sniff";
 import type { ReceiptStorage } from "../receipts/storage";
@@ -463,6 +464,204 @@ const suppliersTool: ToolDef = {
   },
 };
 
+// ── The Shopping Helper (card SH-6; docs/components/shopping-helper.md) ──
+// Is a shelf price a good buy against the last price the store paid? The assistant sees the shelf (a photo, a
+// spoken price); the app answers from the store's own receipts. Admin and manager keys only (the screens'
+// roles). check_price keeps the check, as the app's own screen does; nothing else here writes but the proposal.
+
+const PRODUCT_ID_TEXT = z.string().regex(/^pd[0-9a-f]{20}$/, "a product id from search_products");
+const STORE = z.enum(["cstore", "vape"]);
+const keyActor = (ctx: ToolContext): products.Actor => ({ staffId: ctx.key.staffId, role: ctx.key.role });
+const productForAssistant = (p: products.ProductView) => ({
+  id: p.id,
+  business: p.business,
+  name: asData(p.name),
+  unit: p.unit,
+  barcode: p.barcode,
+  other_names: p.aliases.map((a) => asData(a.alias)),
+  items_linked: p.items,
+  last: p.last === null ? null : { per_unit: p.last.perUnit, date: p.last.date, supplier: asData(p.last.supplier) },
+});
+const benchmarkForAssistant = (b: products.Benchmark | null) =>
+  b === null
+    ? null
+    : {
+        purchases: b.purchases,
+        last: { per_unit: b.last.perUnit, date: b.last.date, supplier: asData(b.last.supplier), pack_price: b.last.packPrice, units_per_pack: b.last.unitsPerPack, receipt_id: b.last.receiptId },
+        median_of_last: { per_unit: b.median.perUnit, of: b.median.of },
+        best_6_months: b.best === null ? null : { per_unit: b.best.perUnit, date: b.best.date, supplier: asData(b.best.supplier) },
+        age_days: b.ageDays,
+        freshness: b.freshness,
+        caution: b.caution,
+      };
+// The products module refuses with a plain Error in words; anything else (a database error, a role code) is thrown on.
+const refused = (err: unknown): { error: string } | null => (err instanceof Error && err.constructor === Error && !/^[A-Z_]+(:|$)/.test(err.message) ? { error: err.message } : null);
+
+const searchProducts: ToolDef = {
+  name: "search_products",
+  right: "read",
+  title: "Find a product the store buys",
+  description:
+    "The products of one store (business: cstore or vape) found by name, another name, or barcode (q; empty: the first ones by name), at most 20 (limit up to 50): each with its id, name, unit (can, bottle, pack, piece, box, bag, litre, kg), barcode, other names, how many supplier items are linked to it, and the last price paid per unit with its date and supplier. " +
+    "These are candidates: when more than one could be the shelf item, ask which, never pick one silently. Then get_benchmark or check_price with its id. " +
+    DATA_SENTENCE,
+  input: z.object({ business: STORE, q: z.string().max(120).optional(), limit: z.number().int().min(1).max(50).optional() }).strict(),
+  screen: "rpcSearchBuyProducts",
+  async run(ctx, input) {
+    const r = await products.searchProducts(ctx.db, { business: input["business"], q: input["q"], limit: input["limit"] }, keyActor(ctx));
+    return { summary: `${r.products.length} product${r.products.length === 1 ? "" : "s"} found for ${r.business}.`, data: { business: r.business, products: r.products.map(productForAssistant) } };
+  },
+};
+
+const getBenchmark: ToolDef = {
+  name: "get_benchmark",
+  right: "read",
+  title: "What the store pays for a product",
+  description:
+    "For one product (product_id from search_products): the price the store last paid per unit, with date, supplier, the pack price and units per pack it came from, and its receipt; the median of the last three purchases; the lowest of the last six months with date and supplier; how many purchases it rests on; the age of the last one (freshness: fresh, getting_stale, stale) and a caution when the figures are thin or old. null when nothing is linked to it yet. " +
+    DATA_SENTENCE,
+  input: z.object({ product_id: PRODUCT_ID_TEXT }).strict(),
+  screen: "rpcGetBuyProduct",
+  async run(ctx, input) {
+    try {
+      const p = await products.getProduct(ctx.db, { productId: input["product_id"] }, keyActor(ctx), ctx.config, ctx.now);
+      const b = p.benchmark;
+      return {
+        summary: b === null ? `${p.name}: no purchase linked yet.` : `${p.name}: last paid ${b.last.perUnit} a ${p.unit} on ${b.last.date} from ${b.last.supplier} (${b.purchases} purchase${b.purchases === 1 ? "" : "s"}, ${b.freshness}).`,
+        data: { product: productForAssistant(p), benchmark: benchmarkForAssistant(b) },
+      };
+    } catch (err) {
+      const r = refused(err);
+      if (r !== null) return r;
+      throw err;
+    }
+  },
+};
+
+const getPriceHistory: ToolDef = {
+  name: "get_price_history",
+  right: "read",
+  title: "Every price paid for a product",
+  description:
+    "For one product (product_id): every purchase on the books of the supplier items linked to it, newest first (at most 200), each with its date, supplier, the line as printed, the pack price, units per pack, the price per unit, and its receipt. Optional supplier: only purchases from suppliers whose name contains it. " +
+    DATA_SENTENCE,
+  input: z.object({ product_id: PRODUCT_ID_TEXT, supplier: z.string().max(120).optional() }).strict(),
+  screen: "rpcGetBuyProduct",
+  async run(ctx, input) {
+    try {
+      const p = await products.getProduct(ctx.db, { productId: input["product_id"] }, keyActor(ctx), ctx.config, ctx.now);
+      const want = typeof input["supplier"] === "string" ? (input["supplier"] as string).toLowerCase().replace(/\s+/g, "") : "";
+      const rows = p.history.filter((h) => want === "" || h.supplier.toLowerCase().replace(/\s+/g, "").includes(want));
+      return {
+        summary: `${p.name}: ${rows.length} purchase${rows.length === 1 ? "" : "s"}, newest first.`,
+        data: {
+          product: { id: p.id, name: asData(p.name), unit: p.unit },
+          purchases: rows.map((h) => ({ date: h.date, supplier: asData(h.supplier), line: asData(h.line), code: textOrNull(h.code), pack_price: h.packPrice, units_per_pack: h.unitsPerPack, per_unit: h.perUnit, receipt_id: h.receiptId })),
+        },
+      };
+    } catch (err) {
+      const r = refused(err);
+      if (r !== null) return r;
+      throw err;
+    }
+  },
+};
+
+const checkPriceTool: ToolDef = {
+  name: "check_price",
+  right: "read",
+  title: "Is this shelf price a good buy?",
+  description:
+    "Check a shelf price against the last price the store paid, per unit. Input: product_id (from search_products), price (the shelf price of the pack on the shelf, such as 30.00), units (how many of the product's units that pack holds, such as 30 for a 30-can case; default 1). " +
+    "Answers the verdict (good_buy at the store's threshold or more below the last price paid, skip more than the threshold above, neutral between, no_history when nothing is on record), the difference per unit and in percent, the difference for the whole pack, the figures behind it (last price, median, best of six months, freshness, a caution), and a sentence to say. Always give the buyer the working with the verdict. The check is kept with the store's other checks. " +
+    DATA_SENTENCE,
+  input: z.object({ product_id: PRODUCT_ID_TEXT, price: z.union([z.string().max(20), z.number()]), units: z.union([z.string().max(20), z.number()]).optional() }).strict(),
+  screen: "rpcCheckPrice",
+  async run(ctx, input) {
+    try {
+      const r = await products.checkPrice(ctx.db, { productId: input["product_id"], price: input["price"], units: input["units"] }, { staffId: ctx.key.staffId, role: ctx.key.role, via: "assistant", keyId: ctx.key.keyId }, ctx.config, ctx.now);
+      return {
+        summary: asData(r.words, 280),
+        data: {
+          verdict: r.verdict,
+          words: asData(r.words, 600),
+          product: { id: r.product.id, name: asData(r.product.name), unit: r.product.unit, business: r.product.business },
+          shelf: { price: r.shelf.price, units: r.shelf.units, per_unit: r.shelf.perUnit },
+          difference: r.difference === null ? null : { per_unit: r.difference.perUnit, percent: r.difference.percent, direction: r.difference.direction },
+          per_pack: r.perPack,
+          threshold_percent: r.thresholdPercent,
+          benchmark: benchmarkForAssistant(r.benchmark),
+          check_id: r.lookupId,
+        },
+      };
+    } catch (err) {
+      const r = refused(err);
+      if (r !== null) return r;
+      throw err;
+    }
+  },
+};
+
+const unlinkedItems: ToolDef = {
+  name: "unlinked_items",
+  right: "read",
+  title: "Supplier lines not read as a product yet",
+  description:
+    "The supplier items of one store (business) with a cost on the books but no product yet, those with a pending proposal first, then the newest cost first (at most 20; limit up to 50; q: part of the line or code): each with its id, supplier, the line and code as printed, the last pack price and date, how many costs it has, and any pending proposal. For product_link_propose. " +
+    DATA_SENTENCE,
+  input: z.object({ business: STORE, q: z.string().max(120).optional(), limit: z.number().int().min(1).max(50).optional() }).strict(),
+  screen: "rpcGetBuyProductItems",
+  async run(ctx, input) {
+    const r = await products.listItems(ctx.db, { business: input["business"], q: input["q"], limit: input["limit"] }, keyActor(ctx));
+    return {
+      summary: `${r.items.length} item${r.items.length === 1 ? "" : "s"} of ${r.business} not linked to a product.`,
+      data: {
+        business: r.business,
+        items: r.items.map((i) => ({
+          id: i.itemId,
+          supplier: asData(i.supplier),
+          line: asData(i.line),
+          code: textOrNull(i.code),
+          last_pack_price: i.lastCost,
+          last_date: i.lastDate,
+          costs: i.costs,
+          proposal: i.proposal === null ? null : { id: i.proposal.id, product: asData(i.proposal.product), new_product: i.proposal.isNew, units_per_pack: i.proposal.unitsPerPack },
+        })),
+      },
+    };
+  },
+};
+
+const productLinkPropose: ToolDef = {
+  name: "product_link_propose",
+  right: "propose",
+  title: "Propose the product a supplier line is",
+  description:
+    "Propose that one supplier item (item_id from unlinked_items) is a product: product_id (from search_products) or new_product { name (brand, product and size, such as 'Red Bull 250ml'), unit: can, bottle, pack, piece, box, bag, litre or kg }, with units_per_pack: how many of the product's units ONE of the item's units holds, as the line's own words say (a line priced per 24-pack of cans: 24; per single can: 1). Only from what the line prints or the product list shows; never guess a pack size: leave the item if the line does not say. " +
+    "Nothing changes until an admin or a manager approves it on the Check a price screen; a newer proposal for the same item replaces yours. A product of the other store, or an item linked already, is refused. " +
+    DATA_SENTENCE,
+  input: z
+    .object({
+      item_id: z.string().regex(/^it[0-9a-f]{20}$/, "an item id from unlinked_items"),
+      product_id: PRODUCT_ID_TEXT.optional(),
+      new_product: z.object({ name: z.string().min(2).max(120), unit: z.enum(products.UNITS) }).strict().optional(),
+      units_per_pack: z.union([z.string().max(20), z.number()]),
+      note: z.string().max(300).optional(),
+    })
+    .strict(),
+  screen: "rpcLinkItem",
+  async run(ctx, input) {
+    try {
+      const r = await products.proposeLink(ctx.db, { itemId: input["item_id"], productId: input["product_id"], newProduct: input["new_product"], unitsPerPack: input["units_per_pack"], note: input["note"] }, { keyId: ctx.key.keyId, staffId: ctx.key.staffId }, ctx.now);
+      return { summary: `Proposal ${r.proposalId} kept for a person to approve${r.replaced === null ? "" : `; it replaces ${r.replaced}`}. Nothing changes until they do.`, data: { proposal_id: r.proposalId, replaced: r.replaced } };
+    } catch (err) {
+      const r = refused(err);
+      if (r !== null) return r;
+      throw err;
+    }
+  },
+};
+
 /** receipts_on_file: the longest range of receipt dates one call covers, and the most receipts it answers. */
 export const ON_FILE_MAX_DAYS = 92;
 export const ON_FILE_MAX = 200;
@@ -721,7 +920,7 @@ const receiptPropose: ToolDef = {
 };
 
 /** The allowlist. Adding a tool here is the only way to add one (and the pinned list in test/mcp-door.test.ts must change with it). */
-export const TOOLS: readonly ToolDef[] = Object.freeze([whoami, businesses, myProposals, receiptsToRead, receiptOriginal, receiptUploadStart, receiptsFromEmail, receiptsOnFile, suppliersTool, receiptEmailDone, receiptPropose]);
+export const TOOLS: readonly ToolDef[] = Object.freeze([whoami, businesses, myProposals, receiptsToRead, receiptOriginal, receiptUploadStart, receiptsFromEmail, receiptsOnFile, suppliersTool, receiptEmailDone, receiptPropose, searchProducts, getBenchmark, getPriceHistory, checkPriceTool, unlinkedItems, productLinkPropose]);
 
 /** Whether a key with `right` may use a tool that needs `needs`. */
 export function rightAllows(right: Right, needs: Right): boolean {

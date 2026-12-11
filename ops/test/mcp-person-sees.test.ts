@@ -175,6 +175,12 @@ describe("every other tool: what it answers, the screen that shows it, who sees 
     ["suppliers", "rpcGetReceiptSuppliers", ["admin", "manager", "payroll_admin"]],
     ["receipt_email_done", "rpcGetReceiptEmails", ["admin", "manager", "payroll_admin"]],
     ["receipt_propose", "rpcEnterReceiptDraft", ["admin", "manager"]],
+    ["search_products", "rpcSearchBuyProducts", ["admin", "manager"]],
+    ["get_benchmark", "rpcGetBuyProduct", ["admin", "manager"]],
+    ["get_price_history", "rpcGetBuyProduct", ["admin", "manager"]],
+    ["check_price", "rpcCheckPrice", ["admin", "manager"]],
+    ["unlinked_items", "rpcGetBuyProductItems", ["admin", "manager"]],
+    ["product_link_propose", "rpcLinkItem", ["admin", "manager"]],
   ];
   it("each tool names its screen; the list covers every tool", () => {
     expect(TOOLS.map((t) => [t.name, t.screen])).toEqual(TABLE.map(([n, s]) => [n, s]));
