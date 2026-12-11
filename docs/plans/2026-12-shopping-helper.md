@@ -1,6 +1,6 @@
 # The Shopping Helper: is this a good buy?
 
-Status: step 1 built (Dec 11); the rest planned, not started. From the owner's
+Status: step 1 and cards SH-2 to SH-6 built (Dec 11): see [Check a price](../components/shopping-helper.md) and [ADR-0049](../adr/0049-a-product-groups-supplier-items.md). SH-7 (offline) and SH-8 (insight) not started; barcode scanning with the camera (part of SH-5) not built: a barcode can be typed into the search. From the owner's
 requirements document of Dec 7 ("Shopping Helper Implementation
 Requirements"), which gives each requirement an id (CAP-, MAT-, BEN-, FLD-,
 MCP-, NFR-). This page maps those ids onto what the Operations app already has
@@ -61,6 +61,8 @@ product from a photo inside the app, is left to the assistant the buyer is
 already talking to (it sees the photo; the app supplies the store's figures).
 
 ## Questions for the owner
+
+Built with the defaults below (Dec 11); each can change.
 
 1. Who may check a price? The document's *lookup only* role: an employee seeing
    benchmarks but no receipts, or admin and manager only. Default: admin and

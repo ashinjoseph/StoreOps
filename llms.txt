@@ -42,6 +42,7 @@ Server code is `src/*.gs` (one module object per file, one global scope); the UI
 - [Schedule and attendance](docs/components/schedule-and-attendance.md): Plan the week, then let the tills record who actually worked and for how long
 - [Settings](docs/components/settings.md): An admin changes the floats, limits, WhatsApp recipients and Clover address from a screen, where it used to be a cell of the Sheet's `config` tab
 - [Shifts and the close](docs/components/shifts-and-close.md): A cashier opens a till, works the shift, and closes it in one sheet
+- [Check a price (the Shopping Helper)](docs/components/shopping-helper.md): Standing in a supplier's aisle: is this shelf price a good buy, against the last price the store actually paid, per can, per bottle, per bag?
 - [Shopping list](docs/components/shopping-list.md): Anyone who notices something running low adds it from the catalogue in a tap
 - [Staff](docs/components/staff-admin.md): Add a person, change them, deactivate them, set their PIN and give a raise, in the Operations app, where it used to be typing into the Sheet's `staff` tab
 - [Till link](docs/components/till-link.md): The one place the Operations app calls the vape till's API, a fake till to test every card against, and what is built on it
@@ -97,6 +98,7 @@ Server code is `src/*.gs` (one module object per file, one global scope); the UI
 - [0046. Hours counted from tills stop at the day's midnight; the till still needs a person's count](docs/adr/0046-hours-from-tills-stop-at-the-days-midnight.md)
 - [0047. Purchases are read as one per-store summary: the old list before the switch day, confirmed receipts from it, never stored together](docs/adr/0047-purchases-are-read-as-one-per-store-summary.md)
 - [0048. A slip typed and confirmed in one step: the person's choice of store decides, the checks still stop it](docs/adr/0048-a-slip-typed-and-confirmed-in-one-step.md)
+- [0049. A product groups supplier items, with the units in each pack; the verdict is per unit, against the last price paid](docs/adr/0049-a-product-groups-supplier-items.md)
 
 ## Guides
 
@@ -128,7 +130,7 @@ Server code is `src/*.gs` (one module object per file, one global scope); the UI
 - [The till's API for Operations — what was agreed, and the review](docs/plans/2026-11-till-api-agreed.md): Status: agreed, contract 1.1.0 (2026-11-22). Every ask from Operations' review is done, and the contract lints clean. Part 1 is the till side's covering note, kept as sent…
 - [What Operations needs from the till — API v1](docs/plans/2026-11-till-api-for-operations.md): Status: answered (2026-11-21). The agreed contract is `ops/contracts/till-api.v1.yaml`; what changed from this request, and Operations' review, are in what was agreed. This…
 - [Review before real data (Dec 5, 2026)](docs/plans/2026-12-review-before-real-data.md): Status: sections A and B are fixed (Dec 5 and 6, cards R1 to R10 and S1 to S6; what each did, and what was left as found, is in the task ledger). Section C (after the switch)…
-- [The Shopping Helper: is this a good buy?](docs/plans/2026-12-shopping-helper.md): Status: step 1 built (Dec 11); the rest planned, not started. From the owner's requirements document of Dec 7 ("Shopping Helper Implementation Requirements"), which gives each…
+- [The Shopping Helper: is this a good buy?](docs/plans/2026-12-shopping-helper.md): Status: step 1 and cards SH-2 to SH-6 built (Dec 11): see Check a price and ADR-0049. SH-7 (offline) and SH-8 (insight) not started; barcode scanning with the camera (part of…
 - [UI review findings (Dec 11, 2026)](docs/plans/2026-12-ui-review-findings.md): The six design reviewers' notes, kept as they wrote them so the handover plan's sources survive
 - [UI review handover: what the six reviewers recommended, as cards](docs/plans/2026-12-ui-review-handover.md): Written Dec 11, 2026, at c2aedbb, for the owner and for the session that will brief one builder per card
 - [Changelog](CHANGELOG.md): every batch of work since v1, with the reasoning

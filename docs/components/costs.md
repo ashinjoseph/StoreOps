@@ -239,6 +239,11 @@ has no cost row, so without it the catch-up could not tell it had been done).
 
 ## History
 
+- **Dec 11, 2026: products group items.** An item stays a supplier's own line;
+  [Check a price](shopping-helper.md) links items to products with the units in
+  each pack, so a cost can be read per unit across suppliers
+  ([ADR-0049](../adr/0049-a-product-groups-supplier-items.md)). Nothing here changed.
+
 - **Nov 2026 (card P5-05c):** a foreign-currency document's, a statement's and a
   credit note's lines are not observed; the cost summary says so and why
   ([ADR-0032](../adr/0032-one-receipt-form-for-every-kind.md)).

@@ -1551,6 +1551,7 @@
     <div class="view" id="view-receipts"></div>
     <div class="view" id="view-businesses"></div>
     <div class="view" id="view-costs"></div>
+    <div class="view" id="view-buy"></div>
     <div class="view" id="view-shopping"></div>
     <div class="view" id="view-suppliers"></div>
     <div class="view" id="view-products"></div>
@@ -2619,7 +2620,7 @@
 
   // Tabs accessed only via the "More" drawer (no direct bottom-bar button).
   // Every role gets the More drawer; History/Shopping/Suppliers live there for all.
-  const DRAWER_TABS = ['shopping', 'suppliers', 'products', 'history', 'payroll', 'sales', 'commissions', 'rules', 'cash', 'recon', 'settings', 'staff', 'assistants', 'audit', 'receipts', 'businesses', 'costs'];
+  const DRAWER_TABS = ['shopping', 'suppliers', 'products', 'history', 'payroll', 'sales', 'commissions', 'rules', 'cash', 'recon', 'settings', 'staff', 'assistants', 'audit', 'receipts', 'businesses', 'costs', 'buy'];
 
   // Items shown in the "More" drawer, with role visibility.
   const ALL_ROLES = ['admin', 'manager', 'payroll_admin', 'employee'];
@@ -2641,6 +2642,7 @@
     { tab: 'receipts',    icon: '🧾', label: 'Receipts',         meta: 'Add a photo or PDF of a receipt',  roles: ALL_ROLES, opsOnly: true },
     { tab: 'businesses',  icon: '🏢', label: 'Businesses',       meta: 'Legal names, HST numbers, signs',  roles: ['admin', 'manager', 'payroll_admin'], opsOnly: true },
     { tab: 'costs',       icon: '💲', label: 'Costs',            meta: 'What items cost, and price rises', roles: ['admin', 'manager', 'payroll_admin'], opsOnly: true },
+    { tab: 'buy',         icon: '🏷️', label: 'Check a price',    meta: 'Good buy or skip, against what we paid', roles: ['admin', 'manager'], opsOnly: true },
   ];
 
   // A screen that only the Operations app has is listed with `opsOnly: true` (ADR-0023).
@@ -2713,7 +2715,7 @@
     return {
       shift: loadShiftTab, schedule: loadScheduleTab, mypay: loadMyPayTab,
       payroll: loadPayrollTab, sales: loadSalesTab, history: loadHistoryTab,
-      commissions: loadCommissionsTab, rules: loadRulesTab, settings: loadSettingsTab, staff: loadStaffAdminTab, assistants: loadAssistantsTab, audit: loadAuditLogTab, receipts: loadReceiptsTab, businesses: loadBusinessesTab, costs: loadCostsTab, more: loadMoreTab,
+      commissions: loadCommissionsTab, rules: loadRulesTab, settings: loadSettingsTab, staff: loadStaffAdminTab, assistants: loadAssistantsTab, audit: loadAuditLogTab, receipts: loadReceiptsTab, businesses: loadBusinessesTab, costs: loadCostsTab, buy: loadBuyTab, more: loadMoreTab,
       shopping: loadShoppingTab, suppliers: loadSuppliersTab,
       products: loadProductsTab, cash: loadCashTab, recon: loadReconTab,
     };
@@ -2731,7 +2733,7 @@
     const titles = {
       shift: 'My Shift', schedule: 'Schedule', mypay: 'My Pay',
       payroll: 'Payroll', sales: 'Sales', history: 'History',
-      commissions: 'Commissions', rules: 'Commission Rules', settings: 'Settings', staff: 'Staff', assistants: 'Assistants', audit: 'Audit log', receipts: 'Receipts', businesses: 'Businesses', costs: 'Costs', more: 'More',
+      commissions: 'Commissions', rules: 'Commission Rules', settings: 'Settings', staff: 'Staff', assistants: 'Assistants', audit: 'Audit log', receipts: 'Receipts', businesses: 'Businesses', costs: 'Costs', buy: 'Check a price', more: 'More',
       shopping: 'Shopping List', suppliers: 'Suppliers',
       products: 'Product Master', cash: 'Cash Handling', recon: 'Reconcile',
     };
@@ -13239,6 +13241,358 @@
         } catch (e) { toast(e.message, 'error'); btn.disabled = false; }
       };
     });
+  }
+
+  // ============================================================
+  //  ░░  CHECK A PRICE: the Shopping Helper (Operations app only; cards SH-2 to SH-5)  ░░
+  // ============================================================
+  //  Is a shelf price a good buy against the last price the store paid? Admin and manager. One store at a time.
+  //  "Check": find a product (name, other name or barcode), see what was paid per unit, type the shelf price and
+  //  the units in that pack, get GOOD BUY / NEUTRAL / SKIP with the working, then say Bought or Skipped.
+  //  "Link items": the supplier lines with a cost and no product yet (an assistant's suggestions first: Approve or
+  //  Reject), or Link… to choose a product and the units one of the line's packs holds. Nothing here changes a
+  //  receipt, a cost or a till. Docs: docs/components/shopping-helper.md.
+  const buyState_ = { business: 'cstore', mode: 'check', q: '', results: null, product: null, check: null, packs: '', items: null };
+  const BUY_UNITS_ = ['can', 'bottle', 'pack', 'piece', 'box', 'bag', 'litre', 'kg'];
+  const BUY_VERDICT_ = {
+    good_buy: { label: 'GOOD BUY', bg: '#dcfce7', fg: '#166534' },
+    neutral: { label: 'NEUTRAL', bg: '#fef9c3', fg: '#854d0e' },
+    skip: { label: 'SKIP', bg: '#fee2e2', fg: '#991b1b' },
+    no_history: { label: 'NO PRICE ON RECORD', bg: '#f3f4f6', fg: '#374151' },
+  };
+  const BUY_FRESH_ = { fresh: '', getting_stale: 'getting stale', stale: 'stale: low confidence' };
+  // A per-unit figure as the server sends it ("1.10", "0.3333"): exact text, never rounded here.
+  function buyAmt_(t) { return '$' + String(t == null ? '' : t); }
+  function buyErr_(e) {
+    const raw = (e && e.message) || String(e);
+    return plainRpcMessage_(raw, rpcCodeOf_(raw), false);
+  }
+  // Money typed as dollars and cents to whole cents, or null.
+  function buyCents_(v) {
+    const m = /^\$?\s*(\d{1,7})(?:\.(\d{1,2}))?$/.exec(String(v == null ? '' : v).trim());
+    return m ? Number(m[1]) * 100 + Number((m[2] || '').padEnd(2, '0')) : null;
+  }
+  function buyBenchmarkHTML_(p) {
+    const b = p.benchmark;
+    if (!b) return '<div style="font-size:12px;color:#6a6e79">No purchase is linked to this product yet: link its supplier lines under "Link items".</div>';
+    const fresh = BUY_FRESH_[b.freshness] ? ' · <b style="color:#b45309">' + esc(BUY_FRESH_[b.freshness]) + '</b>' : '';
+    let h = '<div style="font-size:12px;color:#6a6e79">Last paid</div>' +
+      '<div style="font-size:20px;font-weight:800">' + esc(buyAmt_(b.last.perUnit)) + ' <span style="font-size:13px;font-weight:600">a ' + esc(p.unit) + '</span></div>' +
+      '<div class="payroll-rate">' + esc(b.last.date) + ' from ' + esc(b.last.supplier) + ' · ' + esc(buyAmt_(b.last.packPrice)) + ' for ' + esc(b.last.unitsPerPack) + ' · ' + esc(b.ageDays) + ' days ago' + fresh + '</div>' +
+      '<div class="payroll-rate">Median of the last ' + esc(b.median.of) + ': ' + esc(buyAmt_(b.median.perUnit)) +
+      (b.best ? ' · best in 6 months: ' + esc(buyAmt_(b.best.perUnit)) + ' (' + esc(b.best.date) + ', ' + esc(b.best.supplier) + ')' : '') + ' · ' + esc(b.purchases) + ' purchase' + (b.purchases === 1 ? '' : 's') + '</div>';
+    if (b.caution) h += '<div style="font-size:12px;color:#b45309;margin-top:4px">' + esc(b.caution) + '.</div>';
+    return h;
+  }
+  function buyVerdictHTML_(c, packs) {
+    if (!c) return '';
+    const v = BUY_VERDICT_[c.verdict] || BUY_VERDICT_.no_history;
+    let h = '<div id="buyVerdict" style="margin-top:12px;padding:12px;border-radius:10px;background:' + v.bg + ';color:' + v.fg + '">' +
+      '<div style="font-size:20px;font-weight:800">' + esc(v.label) + '</div>' +
+      // The sentence starts with the verdict for an assistant to say; here the verdict is the heading above it.
+      '<div style="font-size:13px;margin-top:4px">' + esc(String(c.words || '').replace(/^[A-Z ]+: /, '')) + '</div>';
+    if (c.difference) {
+      h += '<div style="font-size:12px;margin-top:6px">Shelf ' + esc(buyAmt_(c.shelf.perUnit)) + ' a ' + esc(c.product.unit) + ' (' + esc(buyAmt_(c.shelf.price)) + ' for ' + esc(c.shelf.units) + ') against ' + esc(buyAmt_(c.benchmark.last.perUnit)) +
+        ' · ' + (c.difference.direction === 'same' ? 'the same' : esc(buyAmt_(c.difference.perUnit)) + ' a ' + esc(c.product.unit) + ' ' + esc(c.difference.direction) + ', ' + esc(buyAmt_(c.perPack)) + ' on this pack') + '</div>';
+      const n = Number(packs);
+      const per = buyCents_(c.perPack);
+      if (Number.isInteger(n) && n > 0 && per !== null && c.difference.direction !== 'same') {
+        h += '<div style="font-size:13px;font-weight:700;margin-top:6px">' + esc(n) + ' pack' + (n === 1 ? '' : 's') + ': ' + money(per * n / 100) + (c.difference.direction === 'below' ? ' less' : ' more') + ' than at the last price paid (an estimate)</div>';
+      }
+    }
+    h += '</div><div style="display:flex;gap:8px;margin-top:8px"><button class="payroll-btn payroll-btn-secondary" data-buy-outcome="bought" style="flex:1">Bought</button><button class="payroll-btn payroll-btn-secondary" data-buy-outcome="skipped" style="flex:1">Skipped</button></div>';
+    return h;
+  }
+  function buyProductHTML_(p) {
+    const c = buyState_.check && buyState_.check.product.id === p.id ? buyState_.check : null;
+    let h = '<div class="payroll-card card-pad" style="margin-top:10px">' +
+      '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><div style="font-size:16px;font-weight:800">' + esc(p.name) + '</div>' +
+      '<div class="payroll-rate">per ' + esc(p.unit) + (p.barcode ? ' · barcode ' + esc(p.barcode) : '') + (p.aliases.length ? ' · also ' + p.aliases.map(a => esc(a.alias)).join(', ') : '') + '</div></div>' +
+      '<button class="link-btn" id="buyEdit" style="font-size:12px">Edit</button></div>' +
+      '<div style="margin-top:10px">' + buyBenchmarkHTML_(p) + '</div>' +
+      '<div style="font-size:13px;font-weight:700;margin:14px 0 6px">The shelf price</div>' +
+      '<div style="display:flex;gap:8px">' +
+        '<div class="sheet-field" style="flex:1;margin:0"><label>Price of the pack ($)</label><input type="text" id="buyPrice" inputmode="decimal" autocomplete="off" placeholder="30.00"></div>' +
+        '<div class="sheet-field" style="flex:1;margin:0"><label>' + esc(p.unit) + 's in it</label><input type="text" id="buyUnits" inputmode="decimal" autocomplete="off" value="1"></div>' +
+      '</div>' +
+      '<div class="sheet-field" style="margin:8px 0 0"><label>Packs I would buy (optional)</label><input type="text" id="buyPacks" inputmode="numeric" autocomplete="off" value="' + esc(buyState_.packs) + '"></div>' +
+      '<button class="btn-primary" id="buyCheck" style="margin-top:10px">Check</button>' +
+      '<div id="buyErr" style="color:#b91c1c;font-size:12px;font-weight:600;min-height:16px;margin-top:4px"></div>' +
+      '<div id="buyResult">' + buyVerdictHTML_(c, buyState_.packs) + '</div>';
+    if (p.history.length) {
+      h += '<div style="font-size:13px;font-weight:700;margin:14px 0 6px">What we paid, newest first</div>' +
+        p.history.slice(0, 30).map(r => '<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid #eef0f3;font-size:12px"><span style="overflow-wrap:anywhere">' + esc(r.date) + ' · ' + esc(r.supplier) + '<br><span style="color:#6a6e79">' + esc(r.line) + ' · ' + esc(buyAmt_(r.packPrice)) + ' for ' + esc(r.unitsPerPack) + '</span></span><b style="white-space:nowrap">' + esc(buyAmt_(r.perUnit)) + '</b></div>').join('');
+    }
+    if (p.links.length) {
+      h += '<div style="font-size:13px;font-weight:700;margin:14px 0 6px">Supplier lines read as this product</div>' +
+        p.links.map(l => '<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid #eef0f3;font-size:12px"><span style="overflow-wrap:anywhere">' + esc(l.supplier) + ' · ' + esc(l.line) + (l.code ? ' (' + esc(l.code) + ')' : '') + ' · ' + esc(l.unitsPerPack) + ' per pack' + (l.source === 'assistant' ? ' · suggested by an assistant' : '') + '</span><button class="link-btn" data-buy-unlink="' + esc(l.itemId) + '">Unlink</button></div>').join('');
+    }
+    return h + '</div>';
+  }
+  function buyResultsHTML_(list) {
+    if (list === null) return '';
+    if (!list.length) return '<div style="font-size:12px;color:#6a6e79;margin-top:8px">Nothing found. Try another name, or add it as a new product.</div>';
+    return list.map(p => '<button class="buy-row" data-buy-product="' + esc(p.id) + '" style="display:flex;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:10px 0;border:0;border-bottom:1px solid #eef0f3;background:none;font-size:13px">' +
+      '<span><b>' + esc(p.name) + '</b><br><span style="font-size:11px;color:#6a6e79">per ' + esc(p.unit) + ' · ' + esc(p.items) + ' line' + (p.items === 1 ? '' : 's') + ' linked</span></span>' +
+      '<span style="text-align:right;white-space:nowrap">' + (p.last ? '<b>' + esc(buyAmt_(p.last.perUnit)) + '</b><br><span style="font-size:11px;color:#6a6e79">' + esc(p.last.date) + '</span>' : '<span style="font-size:11px;color:#6a6e79">no price yet</span>') + '</span></button>').join('');
+  }
+  function buyItemsHTML_(items) {
+    if (items === null) return '<div style="font-size:12px;color:#6a6e79">Loading…</div>';
+    if (!items.length) return '<div style="font-size:12px;color:#6a6e79">Every supplier line with a cost is read as a product.</div>';
+    return items.map(i => {
+      let h = '<div class="payroll-card card-pad" style="margin-bottom:8px"><div style="font-size:13px;font-weight:700;overflow-wrap:anywhere">' + esc(i.line) + (i.code ? ' <span style="font-weight:400;color:#6a6e79">(' + esc(i.code) + ')</span>' : '') + '</div>' +
+        '<div class="payroll-rate">' + esc(i.supplier) + ' · ' + esc(buyAmt_(i.lastCost)) + ' on ' + esc(i.lastDate) + ' · ' + esc(i.costs) + ' cost' + (i.costs === 1 ? '' : 's') + '</div>';
+      if (i.proposal) {
+        h += '<div style="font-size:12px;margin-top:6px;padding:6px 8px;background:#eef2ff;border-radius:6px">An assistant suggests: <b>' + esc(i.proposal.product) + '</b>' + (i.proposal.isNew ? ' (a new product)' : '') + ', ' + esc(i.proposal.unitsPerPack) + ' per pack' + (i.proposal.note ? ' · "' + esc(i.proposal.note) + '"' : '') + '</div>' +
+          '<div style="display:flex;gap:8px;margin-top:6px"><button class="payroll-btn payroll-btn-secondary" data-buy-reject="' + esc(i.proposal.id) + '" style="flex:1">Reject</button><button class="payroll-btn payroll-btn-primary" data-buy-approve="' + esc(i.proposal.id) + '" style="flex:1">Approve</button></div>';
+      } else h += '<button class="payroll-btn payroll-btn-secondary" data-buy-link="' + esc(i.itemId) + '" style="margin-top:6px">Link…</button>';
+      return h + '</div>';
+    }).join('');
+  }
+  async function loadBuyTab(force) {
+    const view = $('view-buy');
+    if (!view) return;
+    const st = buyState_;
+    let html = moreBack() +
+      '<div style="font-size:13px;font-weight:700;margin-bottom:4px">Check a price</div>' +
+      '<div style="font-size:11px;color:#6a6e79;margin-bottom:10px">Is a shelf price a good buy against what we last paid? Prices per unit, from the receipts on the books.</div>' +
+      '<div style="display:flex;gap:8px;margin-bottom:10px">' + ['cstore', 'vape'].map(b => '<button class="payroll-btn ' + (st.business === b ? 'payroll-btn-primary' : 'payroll-btn-secondary') + '" data-buy-business="' + b + '" style="flex:1">' + b + '</button>').join('') + '</div>' +
+      '<div style="display:flex;gap:8px;margin-bottom:12px">' + [['check', 'Check'], ['link', 'Link items']].map(m => '<button class="payroll-btn ' + (st.mode === m[0] ? 'payroll-btn-primary' : 'payroll-btn-secondary') + '" data-buy-mode="' + m[0] + '" style="flex:1">' + m[1] + '</button>').join('') + '</div>';
+    if (st.mode === 'link') {
+      html += '<div id="buyItems">' + buyItemsHTML_(st.items) + '</div>';
+      view.innerHTML = html;
+      wireBuyTab_(view);
+      if (st.items === null || force) {
+        try {
+          const r = await call('rpcGetBuyProductItems', state.token, { business: st.business, limit: 50 });
+          st.items = r.items;
+        } catch (e) {
+          if (e.message && e.message.indexOf('NOT_LOGGED_IN') !== -1) { handleRpcError(e); return; }
+          const box = $('buyItems');
+          if (box) box.textContent = buyErr_(e);
+          return;
+        }
+        const box = $('buyItems');
+        if (box) { box.innerHTML = buyItemsHTML_(st.items); wireBuyTab_(view); }
+      }
+      return;
+    }
+    html += '<div style="display:flex;gap:8px"><input type="search" id="buyQ" placeholder="Name, other name or barcode" value="' + esc(st.q) + '" autocomplete="off" style="flex:1;min-width:0;padding:10px;border:1px solid #d6d9e0;border-radius:8px;font-size:16px"><button class="payroll-btn payroll-btn-primary" id="buyFind" style="flex:0 0 auto">Find</button></div>' +
+      '<button class="link-btn" id="buyNew" style="font-size:12px;margin-top:6px">+ New product</button>' +
+      '<div id="buyResults">' + (st.product ? '' : buyResultsHTML_(st.results)) + '</div>' +
+      '<div id="buyProduct">' + (st.product ? buyProductHTML_(st.product) : '') + '</div>';
+    view.innerHTML = html;
+    wireBuyTab_(view);
+  }
+  async function buyFind_() {
+    const st = buyState_;
+    const q = $('buyQ');
+    st.q = q ? String(q.value || '').trim() : st.q;
+    st.product = null;
+    st.check = null;
+    try {
+      const r = await call('rpcSearchBuyProducts', state.token, { business: st.business, q: st.q, limit: 30 });
+      st.results = r.products;
+    } catch (e) {
+      if (e.message && e.message.indexOf('NOT_LOGGED_IN') !== -1) { handleRpcError(e); return; }
+      toast(buyErr_(e), 'error');
+      return;
+    }
+    // One exact hit (a barcode, say) opens straight away.
+    if (st.results.length === 1 && st.q) return buyOpen_(st.results[0].id);
+    loadBuyTab();
+  }
+  async function buyOpen_(id) {
+    try {
+      buyState_.product = await call('rpcGetBuyProduct', state.token, { productId: id });
+      if (buyState_.check && buyState_.check.product.id !== id) buyState_.check = null;
+    } catch (e) {
+      if (e.message && e.message.indexOf('NOT_LOGGED_IN') !== -1) { handleRpcError(e); return; }
+      toast(buyErr_(e), 'error');
+      return;
+    }
+    loadBuyTab();
+  }
+  async function buyCheck_() {
+    const st = buyState_;
+    const err = $('buyErr');
+    const price = String(($('buyPrice') || {}).value || '').trim();
+    const units = String(($('buyUnits') || {}).value || '').trim() || '1';
+    st.packs = String(($('buyPacks') || {}).value || '').trim();
+    if (buyCents_(price) === null || buyCents_(price) <= 0) { if (err) err.textContent = 'Type the shelf price of the pack, such as 30.00.'; return; }
+    const btn = $('buyCheck');
+    if (btn) btn.disabled = true;
+    try {
+      st.check = await call('rpcCheckPrice', state.token, { productId: st.product.id, price: price.replace(/^\$\s*/, ''), units });
+    } catch (e) {
+      if (e.message && e.message.indexOf('NOT_LOGGED_IN') !== -1) { handleRpcError(e); return; }
+      if (err) err.textContent = buyErr_(e);
+      if (btn) btn.disabled = false;
+      return;
+    }
+    const box = $('buyResult');
+    if (box) { box.innerHTML = buyVerdictHTML_(st.check, st.packs); wireBuyOutcome_(box); }
+    if (btn) btn.disabled = false;
+  }
+  function wireBuyOutcome_(root) {
+    root.querySelectorAll('[data-buy-outcome]').forEach(el => {
+      el.onclick = async () => {
+        haptic();
+        const c = buyState_.check;
+        if (!c) return;
+        try {
+          await call('rpcSetPriceCheckOutcome', state.token, { lookupId: c.lookupId, outcome: el.dataset.buyOutcome });
+          toast(el.dataset.buyOutcome === 'bought' ? '✓ Bought: keep the receipt for the books' : '✓ Skipped', 'success');
+        } catch (e) {
+          if (e.message && e.message.indexOf('NOT_LOGGED_IN') !== -1) { handleRpcError(e); return; }
+          toast(buyErr_(e), 'error');
+        }
+      };
+    });
+  }
+  function wireBuyTab_(view) {
+    const st = buyState_;
+    view.querySelectorAll('[data-buy-business]').forEach(el => { el.onclick = () => { haptic(); st.business = el.dataset.buyBusiness; st.results = null; st.product = null; st.check = null; st.items = null; loadBuyTab(true); }; });
+    view.querySelectorAll('[data-buy-mode]').forEach(el => { el.onclick = () => { haptic(); st.mode = el.dataset.buyMode; if (st.mode === 'link') st.items = null; loadBuyTab(true); }; });
+    view.querySelectorAll('[data-buy-product]').forEach(el => { el.onclick = () => { haptic(); buyOpen_(el.dataset.buyProduct); }; });
+    view.querySelectorAll('[data-buy-approve]').forEach(el => { el.onclick = () => { haptic(); buyDecide_(el.dataset.buyApprove, true); }; });
+    view.querySelectorAll('[data-buy-reject]').forEach(el => { el.onclick = () => { haptic(); buyDecide_(el.dataset.buyReject, false); }; });
+    view.querySelectorAll('[data-buy-link]').forEach(el => { el.onclick = () => { haptic(); openBuyLinkSheet_(el.dataset.buyLink); }; });
+    view.querySelectorAll('[data-buy-unlink]').forEach(el => { el.onclick = () => { haptic(); openBuyUnlinkSheet_(el.dataset.buyUnlink); }; });
+    const find = $('buyFind');
+    if (find) find.onclick = () => { haptic(); buyFind_(); };
+    const q = $('buyQ');
+    if (q) q.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); buyFind_(); } };
+    const nw = $('buyNew');
+    if (nw) nw.onclick = () => { haptic(); openBuyProductSheet_(null); };
+    const ed = $('buyEdit');
+    if (ed) ed.onclick = () => { haptic(); openBuyProductSheet_(st.product); };
+    const chk = $('buyCheck');
+    if (chk) chk.onclick = () => { haptic(); buyCheck_(); };
+    const res = $('buyResult');
+    if (res) wireBuyOutcome_(res);
+  }
+  async function buyDecide_(proposalId, approve) {
+    try {
+      const r = await call('rpcDecideProductLink', state.token, { proposalId, approve });
+      toast(approve ? '✓ Linked: its costs now count for ' + ((r.item && r.item.link && r.item.link.product) || 'the product') : '✓ Rejected', 'success');
+    } catch (e) {
+      if (e.message && e.message.indexOf('NOT_LOGGED_IN') !== -1) { handleRpcError(e); return; }
+      toast(buyErr_(e), 'error');
+      return;
+    }
+    buyState_.items = null;
+    loadBuyTab(true);
+  }
+  // A new product, or the open one changed (name, unit, barcode, another name, or not in use any more).
+  function openBuyProductSheet_(p) {
+    const opt = u => '<option value="' + u + '"' + ((p ? p.unit : 'can') === u ? ' selected' : '') + '>' + u + '</option>';
+    let body = '<div class="sheet-field"><label>Name (brand, product, size)</label><input type="text" id="bpName" maxlength="120" autocomplete="off" value="' + esc(p ? p.name : '') + '" placeholder="Red Bull 250ml"></div>' +
+      '<div class="sheet-field"><label>Priced per</label><select id="bpUnit">' + BUY_UNITS_.map(opt).join('') + '</select></div>' +
+      '<div class="sheet-field"><label>Barcode (optional)</label><input type="text" id="bpBarcode" inputmode="numeric" autocomplete="off" value="' + esc(p && p.barcode ? p.barcode : '') + '"></div>';
+    if (p) {
+      body += '<div class="sheet-field"><label>Another name to find it by</label><input type="text" id="bpAlias" maxlength="120" autocomplete="off"></div>' +
+        (p.aliases.length ? '<div style="font-size:12px;margin-bottom:8px">' + p.aliases.map(a => esc(a.alias) + ' <button class="link-btn" data-bp-unalias="' + esc(a.id) + '">remove</button>').join(' · ') + '</div>' : '') +
+        '<label style="display:flex;gap:8px;align-items:center;min-height:44px;font-size:13px"><input type="checkbox" id="bpRetire"> Not in use any more (kept, not deleted)</label>';
+    }
+    body += '<div id="bpErr" style="color:#b91c1c;font-size:12px;font-weight:600;min-height:16px"></div>';
+    openSheet({ title: p ? 'Edit ' + p.name : 'New product', subtitle: 'For ' + buyState_.business, bodyHTML: body, actionsHTML: '<button class="sheet-cancel" onclick="closeSheet()">Cancel</button><button class="sheet-submit" id="bpSave">Save</button>' });
+    const sb = $('sheetBody');
+    if (sb) sb.querySelectorAll('[data-bp-unalias]').forEach(el => {
+      el.onclick = async () => {
+        haptic();
+        try { buyState_.product = Object.assign({}, buyState_.product, (await call('rpcRemoveBuyProductAlias', state.token, { aliasId: el.dataset.bpUnalias })).product); }
+        catch (e) { $('bpErr').textContent = buyErr_(e); return; }
+        closeSheet();
+        buyOpen_(p.id);
+      };
+    });
+    $('bpSave').onclick = async () => {
+      haptic();
+      const btn = $('bpSave');
+      btn.disabled = true;
+      const input = { name: $('bpName').value, unit: $('bpUnit').value, barcode: String($('bpBarcode').value || '').trim() || null };
+      try {
+        if (!p) {
+          const r = await call('rpcCreateBuyProduct', state.token, Object.assign({ business: buyState_.business }, input));
+          closeSheet();
+          toast('✓ ' + r.product.name + ' added', 'success');
+          return buyOpen_(r.product.id);
+        }
+        await call('rpcUpdateBuyProduct', state.token, Object.assign({ productId: p.id }, input, $('bpRetire') && $('bpRetire').checked ? { active: false } : {}));
+        const alias = String(($('bpAlias') || {}).value || '').trim();
+        if (alias) await call('rpcAddBuyProductAlias', state.token, { productId: p.id, alias });
+      } catch (e) {
+        if (e.message && e.message.indexOf('NOT_LOGGED_IN') !== -1) { handleRpcError(e); return; }
+        $('bpErr').textContent = buyErr_(e);
+        btn.disabled = false;
+        return;
+      }
+      closeSheet();
+      if ($('bpRetire') && $('bpRetire').checked) { buyState_.product = null; buyState_.results = null; loadBuyTab(); return; }
+      buyOpen_(p.id);
+    };
+  }
+  // Link one supplier line to a product: find it (or make it), and the units one of the line's packs holds.
+  function openBuyLinkSheet_(itemId) {
+    const it = (buyState_.items || []).find(x => x.itemId === itemId);
+    if (!it) return;
+    let chosen = null;
+    const body = '<div style="font-size:12px;color:#4a4e59;margin-bottom:8px">' + esc(it.supplier) + ' · ' + esc(it.line) + (it.code ? ' (' + esc(it.code) + ')' : '') + ' · ' + esc(buyAmt_(it.lastCost)) + ' a pack</div>' +
+      '<div style="display:flex;gap:8px"><input type="search" id="blQ" placeholder="Find the product" autocomplete="off" style="flex:1;min-width:0;padding:10px;border:1px solid #d6d9e0;border-radius:8px;font-size:16px"><button class="payroll-btn payroll-btn-secondary" id="blFind" style="flex:0 0 auto">Find</button></div>' +
+      '<div id="blList" style="margin:6px 0"></div>' +
+      '<div class="sheet-field"><label>Or a new product: its name</label><input type="text" id="blNew" maxlength="120" autocomplete="off" placeholder="Red Bull 250ml"></div>' +
+      '<div class="sheet-field"><label>Priced per (new product)</label><select id="blUnit">' + BUY_UNITS_.map(u => '<option value="' + u + '">' + u + '</option>').join('') + '</select></div>' +
+      '<div class="sheet-field"><label>Units in one of this line\'s packs</label><input type="text" id="blUnits" inputmode="decimal" autocomplete="off" placeholder="24"></div>' +
+      '<div id="blErr" style="color:#b91c1c;font-size:12px;font-weight:600;min-height:16px"></div>';
+    openSheet({ title: 'Link a supplier line', subtitle: 'For ' + buyState_.business, bodyHTML: body, actionsHTML: '<button class="sheet-cancel" onclick="closeSheet()">Cancel</button><button class="sheet-submit" id="blSave">Link</button>' });
+    const draw = list => {
+      $('blList').innerHTML = list.length ? list.map(p => '<button class="payroll-btn ' + (chosen === p.id ? 'payroll-btn-primary' : 'payroll-btn-secondary') + '" data-bl-pick="' + esc(p.id) + '" style="margin:3px 3px 0 0;flex:0 0 auto;padding:7px 12px">' + esc(p.name) + '</button>').join('') : '<div style="font-size:12px;color:#6a6e79">None found: type a new one below.</div>';
+      $('blList').querySelectorAll('[data-bl-pick]').forEach(el => { el.onclick = () => { haptic(); chosen = el.dataset.blPick; draw(list); }; });
+    };
+    $('blFind').onclick = async () => {
+      haptic();
+      try { draw((await call('rpcSearchBuyProducts', state.token, { business: buyState_.business, q: $('blQ').value, limit: 12 })).products); }
+      catch (e) { $('blErr').textContent = buyErr_(e); }
+    };
+    $('blSave').onclick = async () => {
+      haptic();
+      const units = String($('blUnits').value || '').trim();
+      const newName = String($('blNew').value || '').trim();
+      if (!units) { $('blErr').textContent = 'Say how many units one of this line\'s packs holds (1 for a single).'; return; }
+      if (!chosen && !newName) { $('blErr').textContent = 'Choose a product, or type a new one.'; return; }
+      const btn = $('blSave');
+      btn.disabled = true;
+      try {
+        let productId = chosen;
+        if (!productId) productId = (await call('rpcCreateBuyProduct', state.token, { business: buyState_.business, name: newName, unit: $('blUnit').value })).product.id;
+        await call('rpcLinkItem', state.token, { itemId, productId, unitsPerPack: units });
+      } catch (e) {
+        if (e.message && e.message.indexOf('NOT_LOGGED_IN') !== -1) { handleRpcError(e); return; }
+        $('blErr').textContent = buyErr_(e);
+        btn.disabled = false;
+        return;
+      }
+      closeSheet();
+      toast('✓ Linked', 'success');
+      buyState_.items = null;
+      loadBuyTab(true);
+    };
+  }
+  function openBuyUnlinkSheet_(itemId) {
+    const body = '<div class="sheet-field"><label>Why (3 to 300 characters)</label><input type="text" id="buReason" maxlength="300" autocomplete="off"></div><div id="buErr" style="color:#b91c1c;font-size:12px;font-weight:600;min-height:16px"></div>';
+    openSheet({ title: 'Unlink this line', subtitle: 'Its costs stop counting for the product (kept, not deleted)', bodyHTML: body, actionsHTML: '<button class="sheet-cancel" onclick="closeSheet()">Cancel</button><button class="sheet-submit" id="buSave">Unlink</button>' });
+    $('buSave').onclick = async () => {
+      haptic();
+      try { await call('rpcUnlinkItem', state.token, { itemId, reason: $('buReason').value }); }
+      catch (e) {
+        if (e.message && e.message.indexOf('NOT_LOGGED_IN') !== -1) { handleRpcError(e); return; }
+        $('buErr').textContent = buyErr_(e);
+        return;
+      }
+      closeSheet();
+      buyOpen_(buyState_.product.id);
+    };
   }
 
   // ============================================================

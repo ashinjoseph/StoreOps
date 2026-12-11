@@ -3085,3 +3085,12 @@ and how many give a cost; the one-step sheet shows the count; the mailbox-scan g
 planned in `docs/plans/2026-12-shopping-helper.md`. Tests in `ops/test/mcp-lines.test.ts` failed against the previous
 code.
 
+**Check a price: the Shopping Helper (Dec 11, cards SH-2 to SH-6).** More → Check a price (admin, manager, Operations app
+only): find a product, see what the store paid per unit (the last price, the median of the last three, the best of six
+months, how old), type the shelf price and the units in the pack, and get GOOD BUY, NEUTRAL or SKIP (5%, a setting) with
+the working; Bought or Skipped is recorded. Link items lists the supplier lines with no product yet, an assistant's
+suggestion first (Approve or Reject), or Link… with the units per pack. Six assistant tools answer the same from a
+conversation: search_products, get_benchmark, get_price_history, check_price, unlinked_items and product_link_propose.
+Migration 0027 adds products, their other names, item links, link proposals and price checks; nothing is changed in
+place or deleted. ADR-0049. Not built yet: camera barcode scanning, working offline, the savings report.
+
