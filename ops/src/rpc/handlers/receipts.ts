@@ -12,6 +12,7 @@ import * as drafts from "../../receipts/drafts";
 import * as emails from "../../receipts/emails";
 import * as legacy from "../../receipts/legacy";
 import * as originals from "../../receipts/originals";
+import * as purchases from "../../receipts/purchases";
 import * as review from "../../receipts/review";
 import type { RpcContext, RpcHandler } from "../types";
 
@@ -167,6 +168,14 @@ export const rpcAddReceiptCanadianAmount: RpcHandler = async (ctx, input) => {
 export const rpcGetReceiptBooks: RpcHandler = async (ctx, input) => {
   const s = caller(ctx, review.READ_ROLES);
   return review.books(ctx.db, fields(input), actor(s), await ctx.config(), ctx.now);
+};
+
+// ── What each store bought in a month (card UI-A1; ADR-0047) ──
+
+/** Admin, manager, payroll admin: `{ month?: "YYYY-MM", business?: "cstore" | "vape" }`. The old list before the cut-over day, confirmed receipts from it, per store, with last month. */
+export const rpcGetPurchaseSummary: RpcHandler = async (ctx, input) => {
+  const s = caller(ctx, review.READ_ROLES);
+  return purchases.summary(ctx.db, fields(input), actor(s), await ctx.config(), ctx.now);
 };
 
 // ── The old purchase list, as history (card P5-16) ──

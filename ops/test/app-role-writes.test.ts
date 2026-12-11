@@ -39,7 +39,7 @@ const READ = new Set([
   "rpcGetCommissionRuns", "rpcGetCommissionRules", "rpcPreviewCommissionRecalc", "rpcGetCommissionWeekMarks", "rpcGetAllStaff", "rpcGetSettings", "rpcGetAttendanceDay", "rpcGetStaffAdmin",
   "rpcPreviewRateChange", "rpcGetTillCorrection", "rpcGetOpenTillsToClose", "rpcGetAssistantKeys", "rpcPreviewMissedShift", "rpcGetAuditLog", "rpcGetStaffChangeLog",
   "rpcGetCommissionRunPaused", "rpcGetReceiptInbox", "rpcGetBusinesses", "rpcGetSalesByChannel", "rpcGetReceiptDraft", "rpcGetReceiptReview",
-  "rpcGetReceiptSuppliers", "rpcGetReceiptBooks", "rpcGetLegacyPurchases", "rpcGetLegacySpellings", "rpcGetPriceFlags", "rpcGetItemCosts",
+  "rpcGetReceiptSuppliers", "rpcGetReceiptBooks", "rpcGetLegacyPurchases", "rpcGetPurchaseSummary", "rpcGetLegacySpellings", "rpcGetPriceFlags", "rpcGetItemCosts",
   "rpcFindItems", "rpcGetReceiptEmails",
   // rpcGetTillLink stamps till_staff_links.last_seen_at (a table 0022 did not change); its suite runs it as ops_app.
   "rpcGetTillLink",

@@ -1160,6 +1160,34 @@ grants, the nightly copy round trip) and the *old purchase list* assertions of
 **History.** Nov 2026 (card P5-16): the old list as history; migration 0015,
 two tables, four RPCs, `ops/tools/import-purchases.ts`.
 
+### Purchases per store (card UI-A1)
+
+The owner asked to see purchases "separately for the two stores", "in the
+dashboard": what each store spent in a month, with whom, against last month.
+`rpcGetPurchaseSummary { month?, business? }` (admin, manager, payroll admin)
+answers it in one call ([ADR-0047](../adr/0047-purchases-are-read-as-one-per-store-summary.md);
+`ops/src/receipts/purchases.ts`).
+
+- **Two sources, one cut-over day.** The old purchase list counts for days
+  before **Dec 10, 2026** (`CUTOVER_DAY`): rows not superseded, with a store a
+  person set. Confirmed receipts count from that day, by the books' one rule
+  (`BOOKS_JOIN_SQL`), so a month's receipts equal *On the books* and the
+  bookkeeper's file for the same days, to the cent.
+- **Per store:** the month's total (in cents), the purchases counted (receipts
+  that count plus old rows), each source's part, last month counted the same
+  way, and in the current month last month to the same day (a 31st against a
+  30-day month is the whole month).
+- **Suppliers** ranked by amount, with counts: a receipt's supplier, an old row
+  linked to that supplier joining it; an old row not linked groups by its
+  spelling's key, shown by its most common spelling.
+- **Nothing left out silently:** a receipt dated before the cut-over (the old
+  list covers those days), an old row dated on it or after (receipts cover
+  them), a statement, a receipt waiting for its Canadian amount, credit notes
+  counted as minus: each counted and said in words. Old rows with no store are
+  counted as *not sorted*; originals not yet confirmed as *to file*.
+- The month is Toronto's; no month means this month; a month not started yet,
+  or before 2000, is refused.
+
 ## Data
 
 | Table | Reads | Writes |
@@ -1360,6 +1388,7 @@ Read from the code and the platforms' documentation, not yet tried on a phone:
 | `ops/test/receipt-review.test.ts` | card P5-05b, against a real database, the RPCs through the real router, the assistant through the SDK client: the whole chain for two receipts (an assistant's draft decided by a card, one field corrected, confirmed by a manager with one change recorded; a hand-typed one with the business not known, chosen by a person, a printed name learnt by an admin's tick, then a new draft decided by it); each confirm requirement with its message and nothing written; corrections as new readings (the old row byte-identical, the checks and the decision re-run both ways); the app role unable to update figures, business or supplier, unable to delete, and the trigger refusing any change of a confirmed row but one void, also for the owner; the business chosen when not known, on conflict, overruling the signs (`person`, what the signs said kept, a reason needed), *not sure* refused, and the two books never mixing (a property over a mixed set); sign offers (printed and not yet a sign, unticked, the other business's a warning and refused when forged, a manager's tick refused server-side, the Businesses card's rules and audit, matched afterwards); suppliers (name rules, uniqueness ignoring case and spaces, search by spelling and paging, one supplier per spelling, remember on and off, matching after, inactive not choosable but still shown); failed checks needing a reason, stored with the failing checks; a duplicate of a confirmed receipt for an admin only, of a draft a warning; what was changed as a table (no change, a field, blank to value, value to blank, 12.5 = 12.50, business, supplier, other charges, lines added, removed, changed) and against the first reading after corrections and a second proposal; every write path refusing a confirmed original (correction, a proposal, by hand, set aside, confirm again); void (reason, roles, kept and marked, out of the totals, the copy equal to the voided figures, confirmed again, learnt signs and spellings listed and kept, twice refused); the books (filters, paging with a confirm between pages, totals in cents equal to the rows, a float trap, voided excluded, one receipt read only); two at once on two connections (two confirms, confirm and correction, confirm and a proposal, two voids and a confirm of the redo); `my_proposals` waiting → confirmed with a count and no values → refused once voided; no tool confirms, corrects or voids and nothing in `src/mcp/` imports the review; every RPC per role and without a token, planted fields ignored; hostile text kept as text; the audit rows; nothing else moved; a nightly copy and restore round trip with drafts, a confirmed and a voided receipt |
 | `ops/test/receipt-kinds.test.ts` | card P5-05c, against a real database, the RPCs through the real router and the tool through the SDK's client: one fictional document of each kind from original to the books (a plain grocery receipt with every stored column, check and audit row pinned as before; a credit note printed positive and one printed negative, both counted as minus, the mismatch flag on the first only; a tax-included receipt with the exact *at most about* figure and no HST stored, flagged with an HST also given; taxed deposit, untaxed eco fee, tobacco tax and a discount with the HST to the cent; a USD invoice waiting, then its Canadian amount added once by a manager, a second add refused, an admin on another, a payroll admin and an employee refused, void and redo; a statement flagged, confirmed with a reason, counting nothing; a meal with a tip); `countsOnBooks` as a table over every kind × sign × currency × status × Canadian amount; the database's rule equal to it row by row and summed per business over a generated set, never mixing the two, with counted + every excluded group = every row and each named; the trigger with the app role and the owner role (once, never again, never cleared, never on CAD, voided, a draft or a superseded reading, never with another column); each adapted check at its edges with its sentence; nothing refused for a failed check; a reading made before the card reading, checking, confirming and counting as before; what was changed for the facts and a charge's kind and tax mark; the cost history leaving out a foreign document, a statement and a credit note (no flag, the reason in the summary, the catch-up not coming back); `receipt_propose` with the new fields, hostile text in a label, a made-up kind and a four-letter currency; who may and the audit rows; six other tables unmoved; the nightly copy round trip with the new columns holding values |
 | `ops/test/legacy-purchases.test.ts` | card P5-16, against a real database, a fictional workbook built in the test: the row rules as a table (kept as typed, blank supplier kept, zero and negative kept, every reject and its reason, never the value); the columns found by heading in any order; the reader's default mode unchanged; the load cell for cell with the spreadsheet's row numbers, repeats kept, one insert for 30 rows and for 300; no cell value in the tool's output (as a real process too), `import-report.json` or `rejects.csv`; the same file again adds nothing; a changed file refused without `--replace-file`, and with it the old rows marked and nothing removed, links carried over and counted; `--dry-run` byte for byte; a non-local database refused; `--as` an active admin; the business unset on arrival, set for a row or a spelling in one statement, cleared, never set by a link; the link learns the spelling so the Receipts card's matching finds the supplier, refuses another supplier's spelling, unlinking keeps it; the readers' filters, stable cursor and totals; the books identical before and after; no MCP source names the tables; every RPC per role and with no token; the database grants; the nightly copy round trip |
+| `ops/test/purchase-summary.test.ts` | card UI-A1, through the Worker's own fetch and the real router against a real database: the old list before Dec 10 and the receipts from it, to the cent; the receipts' part equal to the books' totals and to the bookkeeper's file for the same days; a receipt before the cut-over and an old row on or after it counted and said, never added; superseded, voided, statements and unsorted rows out; credit notes as minus; suppliers grouped by the app's supplier (a linked old row joining its receipts) else by spelling, ranked; last month and last month to the same day from the injected clock; roles (an employee refused by the router and by the read) |
 | `ops/test/businesses.test.ts` | the seven RPCs' roles in the merged contract; the two seeded businesses, blank until typed; every field rule; the HST number normalised and never shared; each kind of sign, normalised; a sign refused at the other business however it is spaced, dashed or cased, also by the database; two admins at once; removal kept and audited; who may; the assistant's `businesses` tool through the SDK client showing the new fields and nothing else |
 | `ops/test/mcp-door.test.ts` | the `businesses` tool's exact keys; the pinned tool list (with `receipt_propose`, card P5-05a) |
 | `ops/test/receipt-by-hand.test.ts` | card S6, through the real router against a real database: the supplier pre-chosen by its exact name and not on a tie (a name and another's spelling); the business from the uploader's only business, from what was said at upload, a tie between the two, the signs pointing at both, decided by the signs; from the uploader's last receipt on the books, and the tie of two confirmed at one instant; an untouched pre-choice saved and confirmed counting 0, a corrected total counting 1 with the choices listed; a statement filed with no kind and no reason, out of the books' totals and the cost history, anything else still needing its kind; *of which HST 7.15* passing and reaching the books' HST total to the cent, with a subtotal holding the HST; every person-facing sentence of a review, a confirm with an update, a void and the replaced invoice free of any id |
@@ -1375,6 +1404,12 @@ Read from the code and the platforms' documentation, not yet tried on a phone:
 
 ## History
 
+- **Dec 11, 2026 (card UI-A1): what each store bought in a month, in one call.**
+  `rpcGetPurchaseSummary` totals each store's month from the old list (before
+  Dec 10, 2026) and confirmed receipts (from it), with last month and suppliers
+  ranked by amount; what either source leaves out is counted and said.
+  [ADR-0047](../adr/0047-purchases-are-read-as-one-per-store-summary.md). No
+  table, no migration; the screen is card UI-A2.
 - **Dec 10, 2026 (card K5): the old purchase list's import says which database it writes.**
   The same rule as the Sheet import: it prints `this database says it is: …`
   before writing, writes a database that says staging or production only with

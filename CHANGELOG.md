@@ -2982,3 +2982,12 @@ open from an earlier day says "Open since Thu Dec 10. Paid hours stopped at midn
 on the cashier's own card and on the card a manager or admin closes it from. Apps Script is unchanged. New tests
 `ops/test/midnight-cap.test.ts` and suite `ui-overnight-till`, seen failing first; `ui-close-for` lifts the new
 helper; one parity rule (`MIDNIGHT_CAP_RULE`) for the one case that closes a till the next morning.
+
+**What each store bought in a month, in one call (Dec 11, card UI-A1; ADR-0047).** The owner asked to see purchases
+separately for the two stores. A new read, `rpcGetPurchaseSummary`, answers for a month: each store's total, last
+month's, the purchases counted and the suppliers ranked by amount. The old purchase list counts for days before the
+switch (Dec 10, 2026) and confirmed receipts from that day, so nothing is counted twice; the receipts' part equals the
+books and the bookkeeper's file to the cent. Anything either side leaves out (a receipt dated before Dec 10, an old row
+dated on it or after, a statement, an old row with no store) is counted and said. Admin, manager and payroll admin; no
+table changed. New suite `ops/test/purchase-summary.test.ts`, seen failing first.
+

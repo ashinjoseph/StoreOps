@@ -95,6 +95,7 @@ Server code is `src/*.gs` (one module object per file, one global scope); the UI
 - [0044. The old app is frozen by one setting, refused call by call, and proved by a whole-app snapshot](docs/adr/0044-the-old-app-is-frozen-by-one-setting.md)
 - [0045. The database says which environment it is, and the Worker checks it before acting](docs/adr/0045-the-database-says-which-environment-it-is.md)
 - [0046. Hours counted from tills stop at the day's midnight; the till still needs a person's count](docs/adr/0046-hours-from-tills-stop-at-the-days-midnight.md)
+- [0047. Purchases are read as one per-store summary: the old list before the switch day, confirmed receipts from it, never stored together](docs/adr/0047-purchases-are-read-as-one-per-store-summary.md)
 
 ## Guides
 
