@@ -3040,3 +3040,8 @@ every September purchase is on the old list. The button now reads "Download this
 with a column saying which, summing to the card's total to the cent. The books file is unchanged under On the books.
 Tests in `ops/test/purchase-summary.test.ts` and `tests/suites/ui-purchases.js` were seen failing first.
 
+**The app has an icon (Dec 11).** The owner's icon shows in the browser tab and when the Operations app is added to an
+iPhone or Android home screen. The seven files are in `ops/public`; `ops/tools/build-ui.mjs` links them in the head of
+the Worker's copy of the page, so the old Apps Script page is unchanged. The new checks in `tests/suites/ops-ui-build.js`
+were seen failing before the change.
+

@@ -39,6 +39,17 @@ const warmOf = js => js.split('\n').map(warmOfLine).filter(Boolean);
   t.ok('loads /transport.js', tAt !== -1);
   t.ok('transport loads before the page script', tAt !== -1 && tAt < pageAt);
 
+  // Dec 11: the owner's icon for the app (browser tab, iPhone and Android home screen). The build adds the
+  // links to the Worker's copy only; inside Apps Script the page is not changed.
+  t.section('The app icon');
+  const ICONS = ['favicon.ico', 'favicon-16x16.png', 'favicon-32x32.png', 'favicon-48x48.png', 'apple-touch-icon.png', 'android-chrome-192x192.png', 'android-chrome-512x512.png'];
+  const headOf = html => html.slice(0, html.indexOf('</head>'));
+  const hrefs = (headOf(out).match(/<link rel="(?:icon|apple-touch-icon)"[^>]*>/g) || []).map(l => /href="\/([^"]+)"/.exec(l)[1]);
+  t.eq('the head links every icon, each once', hrefs.slice().sort(), ICONS.slice().sort());
+  t.ok('the iPhone icon is linked as apple-touch-icon', /<link rel="apple-touch-icon" sizes="180x180" href="\/apple-touch-icon.png">/.test(out));
+  t.ok('every linked icon is a file the Worker serves (ops/public)', ICONS.every(f => fs.existsSync(path.join(H.REPO, 'ops', 'public', f))));
+  t.ok('the source page (Apps Script) has no icon link', !/<link rel="(?:icon|apple-touch-icon)"/.test(SRC_HTML));
+
   t.section('The More drawer');
   const before = tabsOf(scriptOf(SRC_HTML));
   const after = tabsOf(scriptOf(out));

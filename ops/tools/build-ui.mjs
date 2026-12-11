@@ -17,7 +17,9 @@
 //      (those screens are not being moved);
 //   3. the two reads of those screens leave the warm-up list the page runs
 //      after sign-in (they would answer 404 NOT_MIGRATED on every load);
-//   4. Apps Script template tags are resolved. src/Index.html has none today
+//   4. the app's icon (Dec 11, the owner's): links in the head to the files in ops/public, so the
+//      browser tab and a phone's home screen show it (inside Apps Script the page has none);
+//   5. Apps Script template tags are resolved. src/Index.html has none today
 //      (doGet serves it with no injected values); the build still refuses to
 //      emit any "<?", because the Apps Script template engine opens a
 //      scriptlet on "<?" even inside a JS string or comment.
@@ -33,6 +35,16 @@ export const REMOVED_TABS = ["shopping", "suppliers", "products"];
 /** Reads the page warms after sign-in that belong to those screens. */
 export const REMOVED_WARMUPS = ["rpcGetShoppingList", "rpcGetSuppliers"];
 const TRANSPORT_TAG = '<script src="/transport.js"></script>';
+/** The icon links, in the head. Each file is in ops/public (tests/suites/ops-ui-build.js checks both). */
+export const ICON_TAGS = [
+  '<link rel="icon" href="/favicon.ico" sizes="any">',
+  '<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">',
+  '<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">',
+  '<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png">',
+  '<link rel="icon" type="image/png" sizes="192x192" href="/android-chrome-192x192.png">',
+  '<link rel="icon" type="image/png" sizes="512x512" href="/android-chrome-512x512.png">',
+  '<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">',
+];
 
 // ── The public pages (?v=recon, ?v=sales) ──────────────────
 //
@@ -143,6 +155,13 @@ function removeWarmups(source) {
   return lines.join("\n");
 }
 
+function addIcons(html) {
+  const at = html.indexOf("<title>");
+  const head = html.indexOf("</head>");
+  if (at === -1 || head === -1 || at > head) throw new Error("build-ui: cannot find the page's <title> in its head");
+  return html.slice(0, at) + ICON_TAGS.join("\n") + "\n" + html.slice(at);
+}
+
 function addTransport(html) {
   // The page's own script is the first <script> without a src.
   const m = /^([ \t]*)<script(?![^>]*\bsrc=)[^>]*>/m.exec(html);
@@ -156,7 +175,7 @@ function addTransport(html) {
  */
 export function buildUi({ write = false, source } = {}) {
   const input = lf(source ?? readFileSync(SRC, "utf8"));
-  const html = addTransport(removeWarmups(removeMoreItems(input)));
+  const html = addIcons(addTransport(removeWarmups(removeMoreItems(input))));
   const left = html.indexOf("<?");
   if (left !== -1) {
     const line = html.slice(0, left).split("\n").length;

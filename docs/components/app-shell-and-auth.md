@@ -261,6 +261,11 @@ table.
   dynamic viewport; the title wraps clear of the ✕; the viewport allows pinch-zoom and
   fields are 16 px; text is 12 px or more; buttons are 44 x 44 and 8 px apart
   ([ADR-0040](../adr/0040-a-tap-is-answered-by-the-page-before-the-server.md#changed-dec-6-forms-on-a-phone)).
+- **Dec 11, 2026 (the owner): the app has an icon.** The browser tab, an
+  iPhone's home screen and Android show the owner's icon. The files are in
+  `ops/public` and the page build (`ops/tools/build-ui.mjs`) links them in the
+  head of the Operations app's page only; inside Apps Script the page is
+  unchanged (`tests/suites/ops-ui-build.js`).
 - **Dec 11, 2026 (the owner: screens slow to load):** the Worker no longer
   has a placement hint and runs where the call arrives. With it, the owner's
   browser recorded calls held 12 to 81 seconds before the Worker in Seattle ran
