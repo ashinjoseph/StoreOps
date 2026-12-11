@@ -1,0 +1,40 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="mock-common.css">
+<style>
+.search{display:flex;gap:8px;margin-bottom:10px}
+.chips{display:flex;gap:6px;margin-bottom:12px;overflow:hidden}
+.chip{background:#f0f1f5;border-radius:100px;padding:7px 12px;font-size:13px;font-weight:600;white-space:nowrap}
+.chip.on{background:#1a2540;color:#fff}
+.day{font-size:11px;font-weight:700;letter-spacing:1px;color:#6a6e79;text-transform:uppercase;margin:12px 0 6px}
+.r{display:flex;gap:10px;align-items:center;background:#fff;border-radius:12px;padding:10px 12px;margin-bottom:6px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+.ic{width:38px;height:46px;border-radius:6px;flex:0 0 38px;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800}
+.ic.slip{background:#5a5550}.ic.slip i{width:22px;height:32px;background:#fbfaf6;display:block;border-radius:2px;transform:rotate(-4deg)}
+.ic.pdf{background:#fee2e2;color:#b91c1c}
+.ic.old{background:#f0f1f5;color:#8a8e98;font-size:9px;text-align:center;line-height:1.1}
+.r .m{flex:1;min-width:0}.r .n{font-weight:700;font-size:14px}
+.r .a{font-weight:700;font-size:15px}
+.old-tag{display:inline-block;background:#f0f1f5;color:#5c6270;border-radius:5px;padding:1px 6px;font-size:11px;font-weight:700}
+.todo{display:inline-block;background:#fff7ed;color:#9a3412;border-radius:5px;padding:1px 6px;font-size:11px;font-weight:700}
+.sum{display:flex;justify-content:space-between;font-size:13px}
+</style></head><body>
+<div class="tag">MOCK-UP · invented data · jobs 5 and 7: one list per store</div>
+<div class="header"><div class="header-title">Purchases · cstore</div><div class="user-pill">Priya Nair · admin</div></div>
+<div class="wrap">
+<div class="back">← Both stores</div>
+<div class="search"><div class="inp" style="font-size:15px;color:#9a9ea9">🔍 Supplier, amount or note</div></div>
+<div class="chips"><div class="chip on">December</div><div class="chip">November</div><div class="chip">October</div><div class="chip">Pick dates</div></div>
+<div class="card" style="padding:10px 14px"><div class="sum"><b class="money">$3,152.07 so far · 12 purchases</b><span class="rate" style="margin:0">Nov to the 10th: $2,410</span></div>
+<div class="rate">From Dec 10 every purchase has its slip. Before that, rows come from the old list.</div></div>
+<div class="day">Thu Dec 10</div>
+<div class="r"><div class="ic slip"><i></i></div><div class="m"><div class="n">Maplefield Foods</div><div class="rate">stock · added by Priya</div></div><div class="a money">$82.14</div></div>
+<div class="r"><div class="ic slip"><i></i></div><div class="m"><div class="n">Photo, not filed yet</div><div class="rate"><span class="todo">to file</span> added by Maya, 9:15 p.m.</div></div><div class="a" style="color:#9a9ea9">—</div></div>
+<div class="day">Tue Dec 8</div>
+<div class="r"><div class="ic slip"><i></i></div><div class="m"><div class="n">Harbour Tobacco Wholesale</div><div class="rate">stock · invoice 55120</div></div><div class="a money">$1,531.07</div></div>
+<div class="day">Mon Dec 7</div>
+<div class="r"><div class="ic old">old<br>list</div><div class="m"><div class="n">lakeview</div><div class="rate"><span class="old-tag">old list · no slip</span> row 291</div></div><div class="a money">$215.71</div></div>
+<div class="r"><div class="ic old">old<br>list</div><div class="m"><div class="n">Northgate</div><div class="rate"><span class="old-tag">old list · no slip</span> “milk”</div></div><div class="a money">$87.94</div></div>
+<div class="day">Tue Dec 1</div>
+<div class="r"><div class="ic pdf">PDF</div><div class="m"><div class="n">Brightwave Power</div><div class="rate">bill · shared with vape? <b>not split</b></div></div><div class="a money">$454.02</div></div>
+<div class="r"><div class="ic old">old<br>list</div><div class="m"><div class="n">maplefield foods</div><div class="rate"><span class="old-tag">old list · no slip</span></div></div><div class="a money">$183.73</div></div>
+</div>
+<div class="tabbar"><div class="tab"><b>🏪</b>My Shift</div><div class="tab"><b>📅</b>Schedule</div><div class="tab"><b>💵</b>My Pay</div><div class="tab on"><b>☰</b>More</div></div>
+</body></html>

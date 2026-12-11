@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings mock-up</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;background:#f5f6f8;color:#1a1a1a;line-height:1.45;width:390px}
+.hdr{background:#1a2540;color:#fff;display:flex;align-items:center;justify-content:space-between;padding:12px 16px}
+.hdr h1{font-size:20px;font-weight:700}
+.pill{background:rgba(255,255,255,.12);border-radius:16px;padding:5px 11px;font-size:12.5px;font-weight:600}
+.wrap{padding:12px 16px 20px}
+.back{color:#1d4ed8;font-weight:600;font-size:14px;margin:4px 0 10px}
+.search{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid #d8dae1;border-radius:12px;padding:12px 14px;font-size:16px;color:#8a8e99;margin-bottom:14px}
+.h{font-size:12px;font-weight:700;letter-spacing:.06em;color:#6a6e79;text-transform:uppercase;margin:16px 2px 8px}
+.card{background:#fff;border-radius:14px;box-shadow:0 1px 3px rgba(0,0,0,.06);margin-bottom:8px;overflow:hidden}
+.need{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-bottom:1px solid #f0f1f5}
+.need:last-child{border-bottom:0}
+.dot{flex:none;width:10px;height:10px;border-radius:5px;background:#f59e0b;margin-top:6px}
+.dot.red{background:#dc2626}
+.need .t{flex:1;min-width:0;font-size:14px}
+.need .t b{display:block;font-size:14.5px}
+.need .t span{color:#6a6e79;font-size:13px}
+.btn{flex:none;align-self:center;background:#1a2540;color:#fff;border-radius:10px;padding:9px 12px;font-size:13.5px;font-weight:700;white-space:nowrap}
+.btn.q{background:#f0f1f5;color:#1a1a1a}
+.task{display:flex;align-items:center;gap:12px;padding:13px 14px;border-bottom:1px solid #f0f1f5;font-size:15px;font-weight:600}
+.task:last-child{border-bottom:0}
+.task i{font-style:normal;width:26px;text-align:center;font-size:18px}
+.task em{margin-left:auto;font-style:normal;color:#6a6e79;font-weight:500;font-size:13px}
+.grp{display:flex;align-items:center;justify-content:space-between;padding:13px 14px;border-bottom:1px solid #f0f1f5}
+.grp:last-child{border-bottom:0}
+.grp b{font-size:15px}
+.grp span{display:block;color:#6a6e79;font-size:12.5px;font-weight:400}
+.grp em{font-style:normal;color:#9aa0ab;font-size:18px}
+.open .row{display:flex;justify-content:space-between;gap:10px;padding:11px 14px 11px 26px;border-top:1px solid #f0f1f5;font-size:14px}
+.open .row span{color:#1a1a1a}
+.open .row b{white-space:nowrap}
+.ok{color:#166534;background:#f0fdf4;border:1px solid #86efac;border-radius:10px;padding:9px 12px;font-size:13px;margin:0 0 8px;font-weight:600}
+.note{display:inline-block;margin:10px 0 0;background:#7c3aed;color:#fff;font-size:11px;font-weight:700;border-radius:8px;padding:3px 7px;transform:rotate(2deg)}
+.rel{position:relative}
+.tabbar{position:static;width:390px;background:#fff;border-top:1px solid #e5e7eb;display:flex;justify-content:space-around;padding:8px 0 14px;font-size:12px;color:#8a8e99;font-weight:600}
+.tabbar b{color:#1a2540}
+</style></head><body>
+<div class="hdr"><h1>Settings</h1><div class="pill">Priya Nair · admin</div></div>
+<div class="wrap">
+  <div class="back">← More</div>
+  <div class="search">🔍 Find a setting: “lockout”, “float”, “report”…</div>
+
+  <div class="rel"><span class="note">A · only what is wrong, with the fix on the line</span></div>
+  <div class="h">Needs you (3)</div>
+  <div class="card">
+    <div class="need"><div class="dot"></div><div class="t"><b>Wrong-PIN lockout is 1 hour</b><span>A day is advised. Phones already used here are never locked.</span></div><div class="btn">Make it 1 day</div></div>
+    <div class="need"><div class="dot red"></div><div class="t"><b>WhatsApp cannot send</b><span>The WhatsApp key is missing. Only the person who set up the app can add it.</span></div><div class="btn q">What to do</div></div>
+    <div class="need"><div class="dot"></div><div class="t"><b>The report link is not made</b><span>Close messages go out without it.</span></div><div class="btn">Make it</div></div>
+  </div>
+
+  <div class="rel"><span class="note">B · the jobs you come here for</span></div>
+  <div class="h">Do something</div>
+  <div class="card">
+    <div class="task"><i>🔗</i>Make the report link and share it</div>
+    <div class="task"><i>💾</i>Back up now<em>last: today 03:00 ✓</em></div>
+    <div class="task"><i>💬</i>Check WhatsApp<em>can't send</em></div>
+    <div class="task"><i>📱</i>Who gets the messages<em>2 phones</em></div>
+    <div class="task"><i>💵</i>Who holds the shop's cash<em>Daniel O.</em></div>
+    <div class="task"><i>🔒</i>Wrong-PIN lockout<em>1 hour</em></div>
+  </div>
+
+  <div class="rel"><span class="note">C · the full list, folded; key names only inside a row</span></div>
+  <div class="h">Everything, by topic</div>
+  <div class="card">
+    <div class="grp open" style="display:block;padding:0">
+      <div class="grp" style="border-bottom:0"><div><b>Till cash</b><span>Floats, lotto, how far off is OK</span></div><em>⌃</em></div>
+      <div class="open">
+        <div class="row"><span>cstore float</span><b>$250.00</b></div>
+        <div class="row"><span>Vape float</span><b>$100.00</b></div>
+        <div class="row"><span>Lotto reserve</span><b>$500.00</b></div>
+        <div class="row"><span>Cash off by this is OK</span><b>$1.00</b></div>
+        <div class="row"><span>…up to this is “minor”</span><b>$30.00</b></div>
+        <div class="row"><span>Flag cash held longer than</span><b>7 days</b></div>
+      </div>
+    </div>
+    <div class="grp"><div><b>Cards and the card machine</b><span>Card layout, Clover check</span></div><em>⌄</em></div>
+    <div class="grp"><div><b>Signing in</b><span>Lockout, how long a sign-in lasts</span></div><em>⌄</em></div>
+    <div class="grp"><div><b>Messages (WhatsApp)</b><span>On/off, who gets them</span></div><em>⌄</em></div>
+    <div class="grp"><div><b>Receipts and costs</b><span>Business names, HST rate, price rise flag</span></div><em>⌄</em></div>
+    <div class="grp"><div><b>Commissions</b><span>Pause Monday's run</span></div><em>⌄</em></div>
+    <div class="grp"><div><b>Assistants</b><span>Let AI assistants in</span></div><em>⌄</em></div>
+    <div class="grp"><div><b>Set-up details</b><span>For whoever set up the app: addresses, templates, limits</span></div><em>⌄</em></div>
+  </div>
+</div>
+<div class="tabbar"><span>My Shift</span><span>Schedule</span><span>My Pay</span><b>More</b></div>
+</body></html>

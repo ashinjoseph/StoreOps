@@ -999,7 +999,14 @@ under UTC and America/Toronto; docs guard 485.
 
 **Cards K7, K8 and K9 merged to `main` on the owner's word (Dec 11).** K7 and K8 first, as 547c303; then the
 owner chose to ship the three together, so `main` moved to 21fad23 and the older production run, which had
-not been approved, was cancelled. One production run (21fad23) waits for the owner's approval.
+not been approved, was cancelled. The owner approved that production run (21fad23) the same day; it finished green and the app answered
+healthy, so the three are live.
+
+**The design review's handover plan (Dec 11).** The owner asked for "a handover plan (opus) for the ui changes
+recommended by reviewers". It is [2026-12-ui-review-handover.md](2026-12-ui-review-handover.md): the letters A to L
+as cards named `UI-A1`, `UI-K2` and so on (so they are not mistaken for cards K1 to K9), the small fixes as one
+checklist, the questions for the owner with the default each card takes, and suggested waves. The reviewers' notes
+and mock-ups are kept beside it. Nothing is built until the owner picks.
 
 **A number that changes at the switch:** the first real dry run (P4-04) left 4 settings rows out on purpose.
 Once the Sheet's `config` tab has the two freeze settings (`app_read_only`, `app_moved_to_url`: card K1), the

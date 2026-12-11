@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Staff person sheet mock-up</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;background:#7b7f89;color:#1a1a1a;line-height:1.45;width:390px}
+.sheet{background:#fff;border-radius:18px 18px 0 0;margin-top:40px;overflow:hidden}
+.sh{background:#1a2540;color:#fff;padding:18px 20px 14px;position:relative}
+.sh .x{position:absolute;top:14px;right:14px;width:30px;height:30px;border-radius:15px;background:rgba(255,255,255,.18);display:flex;align-items:center;justify-content:center}
+.sh h2{font-size:19px}
+.sh p{font-size:13px;opacity:.8;margin-top:2px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chip{font-size:12.5px;font-weight:700;border-radius:8px;padding:3px 8px}
+.c-red{background:#fee2e2;color:#b91c1c}.c-blue{background:#dbeafe;color:#1d4ed8}.c-green{background:#dcfce7;color:#166534}
+.body{padding:14px 18px 8px}
+.urgent{background:#fef2f2;border:1px solid #fecaca;border-radius:12px;padding:12px;margin-bottom:14px}
+.urgent b{font-size:14.5px;display:block}
+.urgent span{font-size:13px;color:#4a4e59}
+.row2{display:flex;gap:8px;margin-top:10px}
+.b{flex:1;text-align:center;border-radius:11px;padding:12px 8px;font-size:14.5px;font-weight:700}
+.dark{background:#1a2540;color:#fff}.light{background:#f0f1f5}
+.sec{font-size:12px;font-weight:700;letter-spacing:.06em;color:#6a6e79;text-transform:uppercase;margin:16px 0 8px}
+.pay{display:flex;justify-content:space-between;align-items:baseline;border:1px solid #e5e7eb;border-radius:12px;padding:12px 14px}
+.pay b{font-size:20px}
+.pay span{font-size:13px;color:#6a6e79}
+.lbl{font-size:12px;font-weight:700;color:#6a6e79;text-transform:uppercase;letter-spacing:.05em;margin:12px 0 6px}
+.inp{border:1px solid #d8dae1;border-radius:11px;padding:12px 14px;font-size:16px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.seg div{border:1px solid #d8dae1;border-radius:10px;padding:10px 8px;font-size:14px;text-align:center;font-weight:600}
+.seg .on{border:2px solid #1a2540;background:#eef1f8}
+.hint{font-size:13px;color:#166534;background:#f0fdf4;border-radius:10px;padding:9px 11px;margin-top:8px}
+.tog{display:flex;gap:8px}
+.tog div{flex:1;border-radius:10px;padding:12px;text-align:center;font-weight:700;font-size:15px;border:1px solid #d8dae1}
+.tog .on{background:#1a2540;color:#fff;border-color:#1a2540}
+.fold{display:flex;justify-content:space-between;border:1px solid #e5e7eb;border-radius:12px;padding:12px 14px;font-size:14.5px;font-weight:600}
+.fold span{color:#6a6e79;font-weight:400;font-size:13px}
+.off{margin-top:18px;border-top:1px solid #f0f1f5;padding-top:14px}
+.off .t{font-size:14.5px;font-weight:700;color:#b91c1c}
+.off .s{font-size:13px;color:#4a4e59}
+.acts{display:flex;gap:8px;padding:14px 18px 20px;border-top:1px solid #f0f1f5}
+.note{display:inline-block;background:#7c3aed;color:#fff;font-size:11px;font-weight:700;border-radius:8px;padding:3px 7px;margin:4px 0}
+</style></head><body>
+<div class="sheet">
+  <div class="sh"><div class="x">✕</div>
+    <h2>Maya Chen</h2><p>Employee · both tills · since Aug 12, 2026</p>
+    <div class="chips"><span class="chip c-red">Locked out (new phone)</span><span class="chip c-blue">cstore till open</span><span class="chip c-green">holds $1,502.90</span></div>
+  </div>
+  <div class="body">
+    <span class="note">1 · what is wrong now, and its fix, first</span>
+    <div class="urgent"><b>Can't sign in on a new phone</b><span>5 wrong PINs at 09:41. If she knows her PIN, let her in; if she forgot it, give her a new one.</span>
+      <div class="row2"><div class="b dark">Let her in now</div><div class="b light">New PIN</div></div></div>
+
+    <span class="note">2 · pay, with “from when” as a choice</span>
+    <div class="sec">Pay</div>
+    <div class="pay"><b>$17.60 / hour</b><span>since Sep 1</span></div>
+    <div class="lbl">New rate</div>
+    <div class="inp">18.25</div>
+    <div class="lbl">From</div>
+    <div class="seg"><div>Today</div><div class="on">Next Monday, Dec 14</div><div>Another day…</div><div>An earlier day</div></div>
+    <div class="hint">From Monday, Dec 14: shifts before it stay at $17.60. Nothing paid changes.</div>
+    <div class="lbl">Why (kept in the log)</div>
+    <div class="inp" style="color:#8a8e99">e.g. 6-month review</div>
+
+    <span class="note">3 · tills as big buttons; rare fields folded</span>
+    <div class="sec">Tills she may open</div>
+    <div class="tog"><div class="on">cstore ✓</div><div class="on">Vape ✓</div></div>
+    <div class="sec">Details</div>
+    <div class="fold">Name, role, start date, email, notes <span>Change ›</span></div>
+
+    <div class="off"><span class="note">4 · switch-off kept apart, with what it means</span>
+      <div class="t">Switch Maya off</div>
+      <div class="s">Not now: her cstore till is open. Close it first. She also holds $1,502.90 of shop cash; it stays under her name on Cash.</div></div>
+  </div>
+  <div class="acts"><div class="b light">Cancel</div><div class="b dark">Save pay change</div></div>
+</div>
+</body></html>

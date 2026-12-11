@@ -1,0 +1,72 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock-up B: Prices, lots of data</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; background: #f5f6f8; color: #1a1a1a; line-height: 1.45; width: 390px; }
+  .banner { background: #0f766e; color: #fff; text-align: center; font-size: 12px; font-weight: 700; padding: 2px 0; }
+  .header { background: #1a2540; color: #fff; height: 60px; display: flex; align-items: center; padding: 0 16px; font-size: 17px; font-weight: 800; justify-content: space-between; }
+  .who { font-size: 12px; font-weight: 700; background: rgba(255,255,255,.12); border-radius: 14px; padding: 5px 10px; }
+  .wrap { padding: 14px 16px 16px; }
+  .seg { display: flex; background: #e8e9ee; border-radius: 10px; padding: 3px; margin-bottom: 10px; }
+  .seg div { flex: 1; text-align: center; padding: 8px; font-size: 13px; font-weight: 700; border-radius: 8px; color: #4a4e59; }
+  .seg .on { background: #fff; color: #1a2540; box-shadow: 0 1px 2px rgba(0,0,0,.1); }
+  .tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+  .tabs div { padding: 7px 12px; border-radius: 9px; font-size: 13px; font-weight: 700; background: #f0f1f5; }
+  .tabs .on { background: #15803d; color: #fff; }
+  .search { background: #fff; border: 1px solid #d7dbe4; border-radius: 10px; padding: 11px 12px; font-size: 15px; color: #8a8e98; margin-bottom: 12px; }
+  .h { font-size: 13px; font-weight: 700; margin: 4px 0 6px; }
+  .card { background: #fff; border-radius: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.06); padding: 11px 14px; margin-bottom: 8px; }
+  .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .name { font-size: 14px; font-weight: 700; }
+  .rate { font-size: 11px; color: #6a6e79; }
+  .up { font-size: 13px; font-weight: 800; color: #b91c1c; white-space: nowrap; }
+  .pack { font-size: 13px; font-weight: 800; color: #b45309; white-space: nowrap; }
+  .fig { font-size: 13px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .acts { display: flex; gap: 6px; margin-top: 8px; }
+  .acts div { padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; background: #f0f1f5; }
+  .acts .p { background: #15803d; color: #fff; }
+  .row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #f0f1f5; font-size: 13px; }
+  .row:last-child { border-bottom: 0; }
+  .amt { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .best { font-size: 10px; font-weight: 800; color: #166534; background: #dcfce7; border-radius: 5px; padding: 1px 5px; margin-left: 4px; }
+  .tabbar { position: static; width: 390px; height: 64px; background: #fff; border-top: 1px solid #e5e7eb; display: flex; }
+  .tabbar div { flex: 1; text-align: center; font-size: 11px; color: #8a8e98; padding-top: 12px; font-weight: 600; }
+  .tabbar .on { color: #1a2540; }
+</style></head><body>
+<div class="banner">Mock-up: invented data</div>
+<div class="header"><span>Purchases</span><span class="who">Daniel · manager</span></div>
+<div class="wrap">
+  <div class="seg"><div class="on">Corner store</div><div>Vape shop</div></div>
+  <div class="tabs"><div>Receipts</div><div class="on">Prices</div><div>Old list</div></div>
+  <div class="search">🔍 What did we pay for…  (cola, chips, NB-1012)</div>
+
+  <div class="h">Changed since you last looked · 3</div>
+  <div class="card">
+    <div class="top"><span class="name">COLA 12PK 355ML</span><span class="up">▲ 8.0%</span></div>
+    <div class="fig">Northbay · <b>$6.00 → $6.48</b> · Dec 8 invoice NB-50701</div>
+    <div class="rate">Same price on the 3 invoices before. Lakeview's last: $7.49 (Dec 5).</div>
+    <div class="acts"><div>Seen</div><div class="p">I raised the shelf price</div><div>Invoice</div></div>
+  </div>
+  <div class="card">
+    <div class="top"><span class="name">CHIPS 40G X24 BOX</span><span class="pack">Pack changed</span></div>
+    <div class="fig">Northbay · <b>X30 → X24 on the line</b>, still $18.50 · Nov 27</div>
+    <div class="rate">Same code NB-2040, worded differently. If the box holds fewer bags, each bag costs 25% more.</div>
+    <div class="acts"><div>Not a change</div><div class="p">Yes, fewer in it</div><div>Invoice</div></div>
+  </div>
+  <div class="card">
+    <div class="top"><span class="name">COLA 12 PACK CANS</span><span class="pack">New wording?</span></div>
+    <div class="fig">Lakeview · <b>$7.49</b> · Dec 5</div>
+    <div class="rate">Looks like "COLA 12PK" ($6.99, Nov 20). If it is, that is up 7.2%.</div>
+    <div class="acts"><div class="p">Same item</div><div>Different item</div></div>
+  </div>
+
+  <div class="h" style="margin-top:12px">Last paid, cheapest first · "cola"</div>
+  <div class="card">
+    <div class="row"><span>Northbay · COLA 12PK 355ML<span class="best">cheapest</span></span><span class="amt">$6.48 <span class="rate">Dec 8</span></span></div>
+    <div class="row"><span>Lakeview · COLA 12PK</span><span class="amt">$6.99 <span class="rate">Nov 20</span></span></div>
+    <div class="row"><span>Lakeview · COLA 12 PACK CANS</span><span class="amt">$7.49 <span class="rate">Dec 5</span></span></div>
+  </div>
+</div>
+<div class="tabbar"><div>My Shift</div><div>Schedule</div><div>My Pay</div><div class="on">More</div></div>
+</body></html>

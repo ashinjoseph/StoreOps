@@ -1,0 +1,62 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock-up A: Purchases, little data</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; background: #f5f6f8; color: #1a1a1a; line-height: 1.45; width: 390px; }
+  .banner { background: #0f766e; color: #fff; text-align: center; font-size: 12px; font-weight: 700; padding: 2px 0; }
+  .header { background: #1a2540; color: #fff; height: 60px; display: flex; align-items: center; padding: 0 16px; font-size: 17px; font-weight: 800; justify-content: space-between; }
+  .who { font-size: 12px; font-weight: 700; background: rgba(255,255,255,.12); border-radius: 14px; padding: 5px 10px; }
+  .wrap { padding: 14px 16px 16px; }
+  .back { color: #1d4ed8; font-size: 13px; font-weight: 600; margin-bottom: 10px; }
+  .seg { display: flex; background: #e8e9ee; border-radius: 10px; padding: 3px; margin-bottom: 12px; }
+  .seg div { flex: 1; text-align: center; padding: 8px; font-size: 13px; font-weight: 700; border-radius: 8px; color: #4a4e59; }
+  .seg .on { background: #fff; color: #1a2540; box-shadow: 0 1px 2px rgba(0,0,0,.1); }
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+  .tabs div { padding: 7px 12px; border-radius: 9px; font-size: 13px; font-weight: 700; background: #f0f1f5; }
+  .tabs .on { background: #15803d; color: #fff; }
+  .card { background: #fff; border-radius: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.06); padding: 12px 16px; margin-bottom: 10px; }
+  .h { font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+  .rate { font-size: 11px; color: #6a6e79; }
+  .row { display: flex; justify-content: space-between; align-items: baseline; padding: 7px 0; border-bottom: 1px solid #f0f1f5; font-size: 13px; }
+  .row:last-child { border-bottom: 0; }
+  .amt { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .bar { height: 6px; background: #1a2540; border-radius: 3px; margin-top: 3px; }
+  .note { background: #eef2ff; border-radius: 8px; padding: 9px 10px; font-size: 12px; color: #1a2540; }
+  .btn { display: block; text-align: center; padding: 11px; border-radius: 9px; font-size: 13px; font-weight: 700; background: #f0f1f5; margin-top: 8px; }
+  .label { display: inline-block; margin-bottom: 6px; background: #fde68a; color: #78350f; font-size: 10px; font-weight: 700; border-radius: 6px; padding: 2px 6px; }
+  .rel { position: relative; }
+  .tabbar { position: static; width: 390px; height: 64px; background: #fff; border-top: 1px solid #e5e7eb; display: flex; }
+  .tabbar div { flex: 1; text-align: center; font-size: 11px; color: #8a8e98; padding-top: 12px; font-weight: 600; }
+  .tabbar .on { color: #1a2540; }
+</style></head><body>
+<div class="banner">Mock-up: invented data</div>
+<div class="header"><span>Purchases</span><span class="who">Priya · admin</span></div>
+<div class="wrap">
+  <div class="back">← More</div>
+  <div class="seg"><div class="on">Corner store</div><div>Vape shop</div></div>
+  <div class="tabs"><div>Receipts</div><div class="on">Prices</div><div>Old list</div></div>
+
+  <div class="card rel"><span class="label">A · works from day one</span><br>
+    <div class="h">Spent this month, by supplier</div>
+    <div class="rate" style="margin-bottom:6px">From the totals of receipts and the old purchase list. Dec 1 to 10.</div>
+    <div class="row"><span>Northbay Cash &amp; Carry<div class="bar" style="width:170px"></div></span><span class="amt">$412.60</span></div>
+    <div class="row"><span>Lakeview Supermarket<div class="bar" style="width:52px"></div></span><span class="amt">$126.40</span></div>
+    <div class="row"><span>Pretend Hydro (bill)<div class="bar" style="width:40px"></div></span><span class="amt">$98.15</span></div>
+    <div class="rate" style="margin-top:6px">Northbay: $412.60 so far, $366.10 by this day in November.</div>
+  </div>
+
+  <div class="card rel"><span class="label">B · what the lines gave</span><br>
+    <div class="h">Prices we know</div>
+    <div class="row"><span>COLA 12PK 355ML <span class="rate">Northbay · Oct 30</span></span><span class="amt">$6.00</span></div>
+    <div class="row"><span>CHIPS 40G X30 BOX <span class="rate">Northbay · Oct 30</span></span><span class="amt">$18.50</span></div>
+    <div class="row"><span>SPRING WATER 24PK <span class="rate">Northbay · Oct 30</span></span><span class="amt">$4.25</span></div>
+  </div>
+
+  <div class="card rel"><span class="label">C · says what comes next</span><br>
+    <div class="note"><b>Price checks start with the next Northbay invoice.</b> When an item's price on it is higher than on Oct 30, it shows here and on the dashboard.<br><br>Only receipts with their lines entered give prices: 1 of 6 so far this month.</div>
+    <div class="btn">Enter lines for a receipt (prices only)</div>
+  </div>
+</div>
+<div class="tabbar"><div>My Shift</div><div>Schedule</div><div>My Pay</div><div class="on">More</div></div>
+</body></html>
