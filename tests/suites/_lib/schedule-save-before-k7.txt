@@ -1,0 +1,150 @@
+// editScheduleCell as it was at 41e70e4 (before card K7), frozen: the Apps Script comparison in ui-schedule-save.js
+function editScheduleCell(staffId, date, weekData) {
+    const cell = weekData.cells.find(c => c.staffId === staffId && c.date === date);
+    const staff = weekData.staff.find(s => s.staffId === staffId);
+    const dateLabel = new Date(date + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+
+    const canEditTimes = cell && cell.status === 'scheduled';
+    const isPastWork = cell && (cell.status === 'in_progress' || cell.status === 'worked');
+
+    let bodyHTML;
+    if (isPastWork) {
+      const canAdjust = state.me.role === 'admin' || state.me.role === 'manager';
+      const sH = cell.scheduledHours || 0;
+      const aH = cell.actualHours || 0;
+      const mismatch = sH > 0 && aH > 0 && Math.abs(sH - aH) >= 0.01;
+      bodyHTML =
+        '<div style="font-size:13px;color:#4a4e59;line-height:1.6">' +
+          '<div>Status: <strong>' + esc(cell.status) + '</strong></div>' +
+          (cell.hoursWorked ? '<div>Recorded hours: <strong>' + cell.hoursWorked.toFixed(2) + 'h</strong></div>' : '') +
+          (sH > 0 ? '<div>Scheduled: <strong>' + sH.toFixed(2) + 'h</strong></div>' : '') +
+          (aH > 0 ? '<div>Actual (open→close): <strong>' + aH.toFixed(2) + 'h</strong></div>' : '') +
+        '</div>';
+      if (mismatch && canAdjust) {
+        const reviewed = !!cell.hoursBasis;
+        bodyHTML +=
+          '<div style="margin-top:14px;padding:12px;background:' + (reviewed ? '#dcfce7' : '#fef3c7') + ';border-radius:9px;font-size:12px;color:' + (reviewed ? '#15803d' : '#92611a') + '">' +
+            (reviewed ? '✓ Reviewed — recorded hours set to ' + esc(cell.hoursBasis) + '. Change to:'
+                      : '⚠︎ Scheduled and actual hours differ. Set recorded hours to:') +
+            '<div style="display:flex;gap:8px;margin-top:10px">' +
+              '<button class="btn-primary" id="useSchedBtn" style="flex:1;padding:9px;font-size:12px;background:#1a4ca1">Scheduled ' + sH.toFixed(2) + 'h</button>' +
+              '<button class="btn-primary" id="useActualBtn" style="flex:1;padding:9px;font-size:12px;background:#15803d">Actual ' + aH.toFixed(2) + 'h</button>' +
+            '</div>' +
+          '</div>';
+      } else {
+        bodyHTML +=
+          '<div style="margin-top:14px;padding:12px;background:#f5f6f8;border-radius:9px;font-size:12px;color:#6a6e79">' +
+            (mismatch ? 'Scheduled and actual hours differ — ask an admin/manager to adjust.'
+                      : 'To correct the actual open/close times, use admin tools.') +
+          '</div>';
+      }
+    } else {
+      bodyHTML =
+        '<div class="sheet-row">' +
+          '<div class="sheet-field">' +
+            '<label>Scheduled start</label>' +
+            '<input type="text" id="schedStart" placeholder="09:00" value="' + esc(cell ? cell.scheduledStart : '') + '">' +
+          '</div>' +
+          '<div class="sheet-field">' +
+            '<label>Scheduled end</label>' +
+            '<input type="text" id="schedEnd" placeholder="17:00" value="' + esc(cell ? cell.scheduledEnd : '') + '">' +
+          '</div>' +
+        '</div>' +
+        '<div style="font-size:11px;color:#6a6e79">Times like 09:00, 17:30. 24-hour format.</div>';
+    }
+
+    // Corrections after the fact: an admin, or a manager on an employee's day (card R4; their own or a manager's since card R5), in the
+    // Operations app only (ADR-0023).
+    const offers = scheduleCellOffers_(state.me.role, isOpsApp_(), cell ? cell.status : null, date, torontoToday_(), isOpsApp_() ? scheduleTarget_(staffId) : null);
+    if (offers.correct || offers.addWorked) {
+      bodyHTML += '<button type="button" class="btn-primary" id="correctDayBtn" style="width:100%;margin-top:14px;padding:10px;font-size:13px;background:#6a3fb5">' +
+        (offers.correct ? 'Correct this day' : 'Add a day worked') + '</button>';
+    }
+    if (offers.startStill) {
+      bodyHTML += '<button type="button" class="btn-primary" id="startStillBtn" style="width:100%;margin-top:10px;padding:10px;font-size:13px;background:#1a4ca1">Started at…, still working</button>';
+    }
+    if (offers.give) {
+      bodyHTML += '<button type="button" class="btn-primary" id="giveShiftBtn" style="width:100%;margin-top:10px;padding:10px;font-size:13px;background:#4a4e59">Give this shift to…</button>';
+    }
+
+    let actionsHTML;
+    if (isPastWork) {
+      actionsHTML = '<button class="sheet-cancel" onclick="closeSheet()">Close</button>';
+    } else if (cell && cell.attendanceId) {
+      // existing scheduled — allow edit or cancel
+      actionsHTML =
+        '<button class="sheet-cancel" id="cancelSchedBtn">Cancel shift</button>' +
+        '<button class="sheet-submit" id="saveSchedBtn">Save</button>';
+    } else {
+      actionsHTML =
+        '<button class="sheet-cancel" onclick="closeSheet()">Cancel</button>' +
+        '<button class="sheet-submit" id="saveSchedBtn">Schedule</button>';
+    }
+
+    openSheet({
+      title: esc(staff.name),
+      subtitle: esc(dateLabel),
+      bodyHTML, actionsHTML,
+    });
+
+    const correctBtn = $('correctDayBtn');
+    if (correctBtn) correctBtn.onclick = () => { haptic(); openDayCorrection_(staffId, date); };
+    const stillBtn = offers.startStill ? $('startStillBtn') : null;
+    if (stillBtn) stillBtn.onclick = () => { haptic(); openStartedStill_(staffId, staff.name, date, cell); };
+    const giveBtn = offers.give ? $('giveShiftBtn') : null;
+    if (giveBtn) giveBtn.onclick = () => { haptic(); openGiveShift_(staffId, staff.name, date, weekData); };
+
+    const saveBtn = $('saveSchedBtn');
+    if (saveBtn) saveBtn.onclick = async () => {
+      const start = $('schedStart').value.trim();
+      const end = $('schedEnd').value.trim();
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Saving…';
+      try {
+        if (cell && cell.attendanceId) {
+          // editing existing — call schedule which is idempotent only on missing rows.
+          // For existing rows we just say "cancel + re-create".
+          await call('rpcCancelScheduledShift', state.token, cell.attendanceId, 'Replaced');
+        }
+        if (start || end) {
+          await call('rpcScheduleShift', state.token, { staffId, date, scheduledStart: start, scheduledEnd: end });
+        }
+        closeSheet();
+        toast('✓ Saved', 'success');
+        loadScheduleTab();
+      } catch (e) {
+        toast(e.message, 'error');
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Save';
+      }
+    };
+    const cancelBtn = $('cancelSchedBtn');
+    if (cancelBtn) cancelBtn.onclick = async () => {
+      if (isOpsApp_()) return askCancelShift_(cell, staff, date);
+      if (!confirm('Cancel this scheduled shift?')) return;
+      cancelBtn.disabled = true;
+      try {
+        await call('rpcCancelScheduledShift', state.token, cell.attendanceId, 'Cancelled via UI');
+        closeSheet();
+        toast('✓ Shift cancelled', 'success');
+        loadScheduleTab();
+      } catch (e) {
+        toast(e.message, 'error');
+        cancelBtn.disabled = false;
+      }
+    };
+    [['useSchedBtn', 'scheduled'], ['useActualBtn', 'actual']].forEach(([id, basis]) => {
+      const b = $(id);
+      if (!b) return;
+      b.onclick = async () => {
+        haptic();
+        b.disabled = true;
+        try {
+          await call('rpcAdjustAttendanceHours', state.token, cell.attendanceId, basis);
+          closeSheet();
+          toast('✓ Hours set to ' + basis, 'success');
+          loadScheduleTab();
+        } catch (e) { toast(e.message, 'error'); b.disabled = false; }
+      };
+    });
+  }

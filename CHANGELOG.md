@@ -2945,3 +2945,14 @@ snaps to a day, the name column is 64 px, every label stays inside its cell (the
 is 44 px or more high, the week opens at today, and a line says the days scroll. Operations app only; Apps Script is
 unchanged. New suite `ui-schedule-phone`, seen failing first; `ui-phone` and `ui-schedule-corrections` changed where
 they pinned the old grid.
+
+**Saving a shift on the Schedule never lies and never loses a shift (Dec 11, card K7).** A design review of the live
+Operations app found that Save on a Schedule cell said "Saved" when both time boxes were blank and nothing was saved;
+cleared both boxes on an existing shift and it cancelled the shift (and still said "Saved"); cancelled the old shift
+before asking for the new times, so a refusal left the shift gone; and took free text ("9", "9am", "25:00") as times,
+which feed the "hours differ" flag and what a day is paid at. Now, in the Operations app: both times are required and
+must be real 24-hour times (the phone's time picker; "9" becomes 09:00), the end must be after the start, a refusal is
+one plain sentence under the boxes and nothing is sent, a blank Save is refused and never cancels, changing a shift is
+one call that updates it in place, and the message says what happened ("Scheduled 09:00–17:00", "Changed to
+10:00–18:00", "No change"). The Apps Script app is unchanged. New suite `ui-schedule-save`, seen failing first;
+`ui-confirm`, `ui-no-rate` and `ui-schedule-corrections` changed where they compared the cell sheet with a frozen copy.

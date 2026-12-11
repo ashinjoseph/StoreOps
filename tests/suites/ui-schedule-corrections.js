@@ -38,7 +38,7 @@ t.ok('this process is not in Toronto (so a browser-zone instant would be caught)
 
 const NEEDED = ['esc', 'money', 'isOpsApp_', 'scheduleCellOffers_', 'managerMayFix_', 'torontoWall_', 'torontoToday_', 'torontoInstant_',
   'torontoLocalValue_', 'instantFromLocal_', 'correctionPrefill_', 'owedText_', 'dayCorrectionHTML_', 'correctionHoursText_',
-  'openDayCorrection_', 'editScheduleCell', 'scheduleTarget_', 'scheduleRoles_', 'scheduleStillOpen_', 'openStartedStill_',
+  'openDayCorrection_', 'editScheduleCell', 'scheduleTarget_', 'scheduleTime_', 'scheduleOpsBoxesHTML_', 'scheduleSaveCheck_', 'scheduleSaveHandler_', 'scheduleRoles_', 'scheduleStillOpen_', 'openStartedStill_',
   'giveShiftPeople_', 'openGiveShift_', 'renderScheduleTab', 'scheduleShowToday_', 'loadScheduleTab', 'mondayOf', 'isoDate', 'addDays', 'todayMidnight', 'dayDate_'];
 // Since card R3 the Schedule screen's "today" and "this week" are Toronto's in the Operations app (todayMidnight);
 // the frozen copy (before R3 and R4) reads the device's day. So the frozen Operations-app world is given a clock
@@ -50,6 +50,9 @@ class TorontoDayDate extends Date {
     else super(...a);
   }
 }
+// Card K7 changed the Operations app's cell sheet in one place only: its two time boxes (a time picker, a sentence under
+// them for a refusal). These comparisons are about the correction buttons, so the boxes are put back (ui-schedule-save.js pins them).
+const k7Undone = h => h.replace(/ type="time"/g, ' type="text"').replace(/<label for="sched(Start|End)">/g, '<label>').replace(/<div class="sched-err" id="schedErr" role="alert"><\/div>/g, '');
 const ASYNC = ['openDayCorrection_', 'scheduleRoles_', 'loadScheduleTab'];
 
 const pending = [];
@@ -156,7 +159,7 @@ H.uiScripts().forEach(([label, js]) => {
     const sheetOf = (role, ops, staffId, date) => {
       const w = world({ role, ops, stubCorrection: true });
       fn(w, 'editScheduleCell')(staffId, date, week);
-      return { w, html: w.sheets[0].bodyHTML + '|' + w.sheets[0].actionsHTML };
+      return { w, html: (ops ? k7Undone : (x => x))(w.sheets[0].bodyHTML) + '|' + w.sheets[0].actionsHTML };
     };
     const BTN = /<button type="button" class="btn-primary" id="correctDayBtn"[^>]*>(Correct this day|Add a day worked)<\/button>/;
     const R4BTNS = /<button type="button" class="btn-primary" id="(startStillBtn|giveShiftBtn)"[^>]*>[^<]*<\/button>/g;
@@ -348,7 +351,7 @@ H.uiScripts().forEach(([label, js]) => {
     const week = { weekStart: days[0].date, weekEnd: days[6].date, days, staff: STAFF.map(([staffId, name]) => ({ staffId, name })), cells };
     const ROLES = ['admin', 'manager', 'payroll_admin', 'employee'];
     const grid = o => { const w = world(o); fn(w, 'renderScheduleTab')(week); return w.view(); };
-    const sheet = (o, staffId, date) => { const w = world(Object.assign({ stubCorrection: true }, o)); fn(w, 'editScheduleCell')(staffId, date, week); const s = w.sheets[0]; return JSON.stringify([s.title, s.subtitle, s.bodyHTML, s.actionsHTML]); };
+    const sheet = (o, staffId, date) => { const w = world(Object.assign({ stubCorrection: true }, o)); fn(w, 'editScheduleCell')(staffId, date, week); const s = w.sheets[0]; return JSON.stringify([s.title, s.subtitle, o.ops ? k7Undone(s.bodyHTML) : s.bodyHTML, s.actionsHTML]); };
 
     let n = 0, same = 0;
     ROLES.forEach(role => {

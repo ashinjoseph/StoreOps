@@ -26,11 +26,12 @@ const t = H.suite('Every pay, undo and void asks first, in the app\'s own sheet,
 const FROZEN = fs.readFileSync(path.join(__dirname, '_lib', 'confirm-before-s4.txt'), 'utf8');
 const SITE_FNS = ['editScheduleCell', 'clearShoppingList', 'generateShoppingList', 'deactivateProduct', 'renderPayShiftsForm', 'openPayOneBonusForm', 'renderCommissionsTab', 'renderRulesTab', 'renderCashTab', 'renderHistoryTab'];
 const HELPERS = ['esc', 'money', 'fmtDate', 'fmtTime', 'dayDate_', 'isOpsApp_', 'dayCount_', 'paidShiftsText_', 'noRateDaysOf_', 'cashHandoverRow', 'ruleTargetName_', 'torontoWall_', 'torontoToday_',
-  'scheduleCellOffers_', 'managerMayFix_', 'scheduleTarget_', 'commissionRunRecalcHTML_', 'triggerCommissionRun', 'moreBack'];
+  'scheduleCellOffers_', 'managerMayFix_', 'scheduleTarget_', 'scheduleTime_', 'scheduleOpsBoxesHTML_', 'scheduleSaveCheck_', 'scheduleSaveHandler_', 'commissionRunRecalcHTML_', 'triggerCommissionRun', 'moreBack'];
 const NEW = ['confirmSheet_', 'reasonProblem_', 'reasonText_', 'payDaysOf_', 'lastWeekText_', 'askCancelShift_', 'askClearShoppingList_', 'askGenerateShoppingList_', 'askDeactivateProduct_', 'askPayShifts_', 'askPayBonus_',
   'askForceRun_', 'askCancelCommission_', 'askApproveCommission_', 'askRuleOff_', 'askVoidHandover_', 'askUndoPayment_'];
 // The one line each site gained, by function: it hands the tap to the sheet in the Operations app and nowhere else.
-const OPS_LINE = /^[ \t]*if \(isOpsApp_\(\)\) return ask[A-Za-z]+_\([^\n]*\);[ \t]*\n/gm;
+// card K7 added two such lines to the cell sheet: its time boxes and its Save
+const OPS_LINE = /^[ \t]*if \((?:saveBtn && )?isOpsApp_\(\)\) (?:return ask[A-Za-z]+_|bodyHTML = scheduleOpsBoxesHTML_|saveBtn\.onclick = scheduleSaveHandler_)\([^\n]*\);[ \t]*\n/gm;
 const HOSTILE = '<img src=x onerror="alert(1)">';
 const EMOJI = '\u{1F600}';
 const LENGTH = 'A reason is required: 3 to 300 characters.';
@@ -186,7 +187,7 @@ H.uiScripts().forEach(([label, js]) => {
       lines += (now.match(OPS_LINE) || []).length;
       return now.replace(OPS_LINE, '') === tryFn(FROZEN, n);
     });
-    t.ok(label + ': with their Operations-only lines taken out (one per site, 12: the 11 that asked and Approve), the ten functions are the frozen ones byte for byte (' + same.length + ' of 10)', same.length === 10 && lines === 12);
+    t.ok(label + ': with their Operations-only lines taken out (12 that ask, and Approve, plus the 2 of card K7: the time boxes of the cell sheet and its Save button), the ten functions are the frozen ones byte for byte (' + same.length + ' of 10)', same.length === 10 && lines === 14);
     t.ok(label + ': the page still has its 11 confirm(, all inside those ten functions', calls(js) === 11 && SITE_FNS.reduce((n, f) => n + calls(tryFn(js, f) || ''), 0) === 11);
   }
   jobs.push(async () => {

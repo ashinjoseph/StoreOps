@@ -293,6 +293,20 @@ name.
   44 px or more high; the whole cell is the tap target. A week opens with today's column beside the names (the last
   whole run when today is near the end), another week at its Monday; a line says the days scroll. In Apps Script the
   grid is byte for byte what it was (`ui-schedule-phone` holds it against a frozen copy).
+- **Save on the cell sheet says what happened and never loses a shift** (Operations app, card K7): nothing is sent
+  until what was typed is a shift. Both times are required; each is a 24-hour time (`H`, `HH`, `H:MM` or `HH:MM`,
+  sent as `HH:MM`); the end is after the start (an end equal to or before the start is refused, not read as an
+  overnight shift: the pay code would read `17:00` to `09:00` as 16 hours, and a correction needs the end after the
+  start). The boxes are the phone's own time picker; the script checks anyway. A refusal is one plain sentence under
+  the boxes; the sheet stays open and no call is made. A blank Save is refused (*"Type a start and an end time. To
+  remove this shift, use Cancel shift."*) and never cancels. A change is **one call**, `rpcScheduleShift`, which the
+  server already applies in place to the day's row (a cancelled day comes back), so a refusal by the server loses
+  nothing and is shown under the boxes; the old "cancel as `Replaced`, then schedule" is gone from this app. The toast
+  says what happened: *Scheduled 09:00–17:00*, *Changed to 10:00–18:00*; unchanged times close the sheet with *No
+  change* and call nothing. A stored time that is not `HH:MM` (the server has never checked) opens as an empty box with
+  *Recorded as … Pick the times again and save to fix it*. Apps Script keeps its text boxes and its old Save, call for
+  call (`ui-schedule-save` holds it against a frozen copy). The server still accepts any text as a time (old app and
+  new alike): the check is the screen's.
 
 ## Code map
 
@@ -318,6 +332,7 @@ name.
 | `ops/test/no-rate.test.ts` | the till close stores a blank rate blank, a real 0 as 0 and a rate as itself, every other column as before; the Schedule answers for people with a rate pinned against the pre-change code (card P4-11b) |
 | `ui-phone` | card S3: the name cell still `position: sticky; left: 0`; the grid's own rules moved to card K6 |
 | `ui-schedule-phone` | card K6: the CSS under `html.ops-app` (whole days: the number of days to the screen worked out from the rules for every width 320 to 1400, at least 88 px a day and the most that fit; snapping; 44 px cells; no text under 12 px; wrapping inside the cell); Apps Script's grid byte for byte the frozen `_lib/schedule-grid-before-k6.txt` for every role and week and no extra statement; the Operations app's grid is that grid but for the differ flag's words and the line saying the days scroll; the same cells tappable for the same roles; today beside the names on this week, Monday on another, behind `isOpsApp_()` |
+| `ui-schedule-save` | card K7: Save on the cell sheet in the Operations app: a blank or one-box Save, a bad time (`25:00`, `9am`, `9:5`…) and an end not after the start call nothing and say why under the boxes; `9`, `09`, `9:30` are sent as `HH:MM`; a change is one `rpcScheduleShift` call, never a cancel; a refusal by the server loses nothing; the toast says what happened, never a bare Saved; unchanged times call nothing; a stored non-time opens and can be fixed; the boxes are `type=time`, 44 px, text 12 px or more; Apps Script's sheet and calls are the frozen `_lib/schedule-save-before-k7.txt`, case for case |
 | `ui-no-rate` | the Schedule cell sheet byte-identical to a frozen copy in both apps, for every role |
 
 The Apps Script side has no dedicated suite yet; attendance is exercised
@@ -327,6 +342,11 @@ state machine and the paid-day guard is on the
 
 ## History
 
+- **Dec 11, 2026 (card K7, a design review of the live app):** Save on the Schedule's cell sheet said *Saved* when
+  nothing was saved (both boxes blank), cancelled a shift when its boxes were cleared, cancelled before asking for the
+  new times (a refusal left the shift gone) and took free text for times. Now (Operations app only): both times
+  required and checked, an end not after the start refused, the phone's time picker, one call to change a shift in
+  place, and a toast that says what happened. Apps Script is unchanged.
 - **Dec 11, 2026 (card K6, the owner):** the Schedule on a phone, in the Operations app. The owner, the day
   after going live: "a bit difficult to operate". At 390 wide a flag ran out of its day into the next, a time was
   cut by the screen's edge, today was off to the right and three days and a sliver of a fourth showed (9 labels

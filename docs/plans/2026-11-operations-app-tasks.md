@@ -951,6 +951,17 @@ built from the list until the owner picks. Two bugs the reviewers found are bein
 card K7 (a blank Schedule save says "Saved", and replacing a shift can lose it) and card K8 (closing one sheet
 as another opens sends the browser back out of the app).
 
+**Card K7 landed (Dec 11), on the working branch only.** In the Operations app, Save on a Schedule cell needs
+both times and checks them, uses the phone's time picker, refuses a blank Save with a sentence under the boxes,
+changes a shift with one `rpcScheduleShift` call (the server already updates the day's row in place, so nothing
+is cancelled first and a refusal loses nothing), and says what happened ("Scheduled 09:00–17:00", "Changed to
+10:00–18:00", "No change"). An end at or before the start is refused, where the pay code would have read it as
+a shift past midnight: **ask the owner whether anyone works past midnight.** Left as found: the server (both
+apps) still stores any text as a scheduled time; a cancelled day's cell still offers Cancel shift. Apps Script
+is unchanged and a frozen copy pins that. Checks at landing: ops tests 7,475 passed and 1 skipped; parity 1020
+passed, 0 failed, 0 not ported; root suites 6,218 assertions in 64 suites under UTC and America/Toronto; docs
+guard 479.
+
 **A number that changes at the switch:** the first real dry run (P4-04) left 4 settings rows out on purpose.
 Once the Sheet's `config` tab has the two freeze settings (`app_read_only`, `app_moved_to_url`: card K1), the
 import leaves 6 out, and the check lists the two new ones as "old-app setting …". The runbook compares against

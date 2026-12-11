@@ -1342,6 +1342,12 @@
     font-size: 12px;
   }
   /* end of card S3 */
+  /* Card K7: the Schedule's time boxes and the sentence under them */
+  html.ops-app .sheet-field input[type="time"] { min-height: 44px; font-size: 16px; }
+  html.ops-app .sched-err { color: #b91c1c; font-size: 13px; font-weight: 600; line-height: 1.4; margin-top: 8px; }
+  html.ops-app .sched-err:empty { display: none; }
+  html.ops-app .sched-note { color: #6a6e79; font-size: 12px; line-height: 1.4; margin-top: 8px; }
+  /* end of card K7 */
 
   /* ── Operations app only (card K6): the Schedule on a phone ───────────────────────────────
      The owner, the day after going live: the schedule screen is difficult to operate. Measured at 390 and 320 wide:
@@ -3691,6 +3697,76 @@
     box.scrollLeft = Math.max(0, Math.min(left, box.scrollWidth - box.clientWidth));
   }
 
+  // Operations app (card K7). A typed time as HH:MM, or null: H, HH, H:MM and HH:MM on a 24-hour clock.
+  function scheduleTime_(text) {
+    const m = /^(\d{1,2})(?::(\d{2}))?$/.exec(String(text == null ? '' : text).trim());
+    if (!m) return null;
+    const h = Number(m[1]);
+    const mi = m[2] === undefined ? 0 : Number(m[2]);
+    if (h > 23 || mi > 59) return null;
+    return (h < 10 ? '0' : '') + h + ':' + (mi < 10 ? '0' : '') + mi;
+  }
+  // What Save on the cell sheet may do with what was typed: { error } (nothing is sent), { same } (an existing shift
+  // with the times it has), or { start, end, changed } (the call to make). An end before the start is refused, not
+  // read as overnight: the pay code would read it as a shift of more than twelve hours.
+  function scheduleSaveCheck_(cell, startText, endText) {
+    const hasShift = !!(cell && cell.attendanceId && cell.status === 'scheduled');
+    const s = String(startText || '').trim();
+    const e = String(endText || '').trim();
+    if (!s && !e) return { error: 'Type a start and an end time. To remove this shift, use Cancel shift.' };
+    if (!s || !e) return { error: 'Type both a start time and an end time.' };
+    const start = scheduleTime_(s);
+    const end = scheduleTime_(e);
+    if (!start) return { error: '“' + s + '” is not a time. Use the 24-hour clock, like 09:00 or 17:30.' };
+    if (!end) return { error: '“' + e + '” is not a time. Use the 24-hour clock, like 09:00 or 17:30.' };
+    if (end === start) return { error: 'The end is the same as the start. Pick an end after the start.' };
+    if (end < start) return { error: 'The end is before the start. A shift cannot run past midnight here: schedule it as two days.' };
+    if (hasShift && cell.scheduledStart === start && cell.scheduledEnd === end) return { same: true };
+    return { start, end, changed: hasShift };
+  }
+
+  // The two time boxes of the cell sheet in the Operations app: the phone's own time picker, filled with the stored
+  // time when it is a real time (a stored "9" shows as 09:00); a stored value that is not a time stays readable
+  // under the boxes, and the sentence that refuses a save appears under them.
+  function scheduleOpsBoxesHTML_(cell) {
+    const sT = cell ? cell.scheduledStart : '';
+    const eT = cell ? cell.scheduledEnd : '';
+    const odd = !!(cell && cell.attendanceId && ((sT && !scheduleTime_(sT)) || (eT && !scheduleTime_(eT))));
+    return '<div class="sheet-row">' +
+        '<div class="sheet-field"><label for="schedStart">Scheduled start</label>' +
+          '<input type="time" id="schedStart" placeholder="09:00" value="' + esc(scheduleTime_(sT) || '') + '"></div>' +
+        '<div class="sheet-field"><label for="schedEnd">Scheduled end</label>' +
+          '<input type="time" id="schedEnd" placeholder="17:00" value="' + esc(scheduleTime_(eT) || '') + '"></div>' +
+      '</div>' +
+      '<div style="font-size:11px;color:#6a6e79">Times like 09:00, 17:30. 24-hour format.</div>' +
+      '<div class="sched-err" id="schedErr" role="alert"></div>' +
+      (odd ? '<div class="sched-note">Recorded as ' + esc((sT || '?') + ' to ' + (eT || '?')) + '. Pick the times again and save to fix it.</div>' : '');
+  }
+  // Save on the cell sheet in the Operations app: nothing is sent until what was typed is a shift; one call changes
+  // the times in place (the server updates the day's row; a cancelled one comes back), so a refusal loses nothing.
+  function scheduleSaveHandler_(saveBtn, cell, staffId, date) {
+    return async () => {
+      const err = $('schedErr');
+      const check = scheduleSaveCheck_(cell, $('schedStart').value, $('schedEnd').value);
+      if (check.error) { if (err) err.textContent = check.error; return; }
+      if (err) err.textContent = '';
+      if (check.same) { closeSheet(); toast('No change', 'warning'); return; }
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Saving…';
+      try {
+        await call('rpcScheduleShift', state.token, { staffId, date, scheduledStart: check.start, scheduledEnd: check.end });
+        closeSheet();
+        toast('✓ ' + (check.changed ? 'Changed to ' : 'Scheduled ') + check.start + '–' + check.end, 'success');
+        loadScheduleTab();
+      } catch (e) {
+        if (e && e.message && e.message.indexOf('NOT_LOGGED_IN') !== -1) { handleRpcError(e); return; }
+        if (err) err.textContent = (e && e.message) || String(e);
+        saveBtn.disabled = false;
+        saveBtn.textContent = check.changed ? 'Save' : 'Schedule';
+      }
+    };
+  }
+
   function editScheduleCell(staffId, date, weekData) {
     const cell = weekData.cells.find(c => c.staffId === staffId && c.date === date);
     const staff = weekData.staff.find(s => s.staffId === staffId);
@@ -3743,6 +3819,7 @@
           '</div>' +
         '</div>' +
         '<div style="font-size:11px;color:#6a6e79">Times like 09:00, 17:30. 24-hour format.</div>';
+      if (isOpsApp_()) bodyHTML = scheduleOpsBoxesHTML_(cell);
     }
 
     // Corrections after the fact: an admin, or a manager on an employee's day (card R4; their own or a manager's since card R5), in the
@@ -3810,6 +3887,7 @@
         saveBtn.textContent = 'Save';
       }
     };
+    if (saveBtn && isOpsApp_()) saveBtn.onclick = scheduleSaveHandler_(saveBtn, cell, staffId, date);
     const cancelBtn = $('cancelSchedBtn');
     if (cancelBtn) cancelBtn.onclick = async () => {
       if (isOpsApp_()) return askCancelShift_(cell, staff, date);
