@@ -956,7 +956,8 @@ both times and checks them, uses the phone's time picker, refuses a blank Save w
 changes a shift with one `rpcScheduleShift` call (the server already updates the day's row in place, so nothing
 is cancelled first and a refusal loses nothing), and says what happened ("Scheduled 09:00–17:00", "Changed to
 10:00–18:00", "No change"). An end at or before the start is refused, where the pay code would have read it as
-a shift past midnight: **ask the owner whether anyone works past midnight.** Left as found: the server (both
+a shift past midnight. **The owner (Dec 11): nobody works past midnight**, so the refusal stands and no
+"ends the next day" choice is needed. Left as found: the server (both
 apps) still stores any text as a scheduled time; a cancelled day's cell still offers Cancel shift. Apps Script
 is unchanged and a frozen copy pins that. Checks at landing: ops tests 7,475 passed and 1 skipped; parity 1020
 passed, 0 failed, 0 not ported; root suites 6,218 assertions in 64 suites under UTC and America/Toronto; docs
