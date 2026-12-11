@@ -419,6 +419,77 @@ const receiptsFromEmail: ToolDef = {
   },
 };
 
+/** receipts_on_file: the longest range of receipt dates one call covers, and the most receipts it answers. */
+export const ON_FILE_MAX_DAYS = 92;
+export const ON_FILE_MAX = 200;
+const DAY_TEXT = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "a day written YYYY-MM-DD");
+
+// Dec 11, the owner: an assistant scanning a mailbox could not tell which invoices were already typed in by a
+// person (receipts_from_email knows only what an assistant handed over). This answers what the books screen
+// shows, by receipt date: the readings on the books and those read and waiting for a person to confirm.
+const receiptsOnFile: ToolDef = {
+  name: "receipts_on_file",
+  right: "read",
+  title: "Receipts already on file",
+  description:
+    `The receipts already read into the app whose receipt date is in a range (from and to, YYYY-MM-DD, both included, at most ${ON_FILE_MAX_DAYS} days), optionally for one business (cstore or vape): each one on the books (status confirmed) or read and waiting for a person to confirm (status draft); a voided one is not listed (its slip goes back to review, so it is listed again as a draft). ` +
+    "Each with its id, date, business, supplier (as listed in the app, else as printed), invoice number (null when it has none), document (receipt, invoice, credit_note, statement, other, or null), total as printed, currency (null for Canadian dollars), status, and when it was confirmed (null for a draft). " +
+    `Oldest first. At most ${ON_FILE_MAX}: a range with more is refused with words, choose a shorter one. ` +
+    "Use it before handing over invoices from a mailbox: one whose supplier and invoice number, or supplier, date and total, are already here is on file and is not handed over again (an original still waiting to be read is in receipts_to_read instead). " +
+    DATA_SENTENCE,
+  input: z.object({ from: DAY_TEXT, to: DAY_TEXT, business: z.enum(["cstore", "vape"]).optional() }).strict(),
+  screen: "rpcGetReceiptBooks",
+  async run(ctx, input) {
+    const from = drafts.realDay(input["from"] as string);
+    const to = drafts.realDay(input["to"] as string);
+    if (from === null || to === null) return { error: "from and to must be real days, written YYYY-MM-DD." };
+    if (to < from) return { error: "to is before from." };
+    const days = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 + 1;
+    if (days > ON_FILE_MAX_DAYS) return { error: `A range covers at most ${ON_FILE_MAX_DAYS} days. Ask for a shorter one, or in parts.` };
+    const business = (input["business"] as string | undefined) ?? null;
+    const rows = await ctx.db.query<{
+      purchase_id: string;
+      day: string;
+      business: string | null;
+      supplier: string | null;
+      invoice_number: string | null;
+      document_kind: string | null;
+      total: string;
+      currency: string | null;
+      status: string;
+      confirmed_at: Date | null;
+    }>(
+      `select p.purchase_id, p.receipt_date::text as day, p.business, coalesce(s.display_name, p.supplier_name) as supplier,
+              p.invoice_number, p.document_kind, p.total::text as total, p.currency, p.status, p.confirmed_at
+         from ops.purchase_receipts p
+         left join ops.suppliers s on s.supplier_id = p.supplier_id
+        where p.status in ('confirmed', 'draft') and p.receipt_date >= $1::date and p.receipt_date <= $2::date
+          and ($3::text is null or p.business = $3)
+        order by p.receipt_date, p.purchase_id
+        limit ${ON_FILE_MAX + 1}`,
+      [from, to, business],
+    );
+    if (rows.length > ON_FILE_MAX) return { error: `More than ${ON_FILE_MAX} receipts are dated in that range. Ask for a shorter one; nothing was cut.` };
+    const receipts = rows.map((r) => ({
+      id: r.purchase_id,
+      date: r.day,
+      business: r.business,
+      supplier: textOrNull(r.supplier),
+      invoice_number: textOrNull(r.invoice_number),
+      document: r.document_kind,
+      total: r.total,
+      currency: r.currency === null || r.currency === "CAD" ? null : r.currency,
+      status: r.status,
+      confirmed_at: r.confirmed_at === null ? null : r.confirmed_at.toISOString(),
+    }));
+    const confirmed = receipts.filter((r) => r.status === "confirmed").length;
+    return {
+      summary: `${receipts.length} receipt${receipts.length === 1 ? "" : "s"} dated ${from} to ${to}${business === null ? "" : ` for ${business}`}: ${confirmed} on the books, ${receipts.length - confirmed} read and waiting for a person.`,
+      data: { from, to, business, receipts },
+    };
+  },
+};
+
 const receiptEmailDone: ToolDef = {
   name: "receipt_email_done",
   right: "propose",
@@ -583,7 +654,7 @@ const receiptPropose: ToolDef = {
 };
 
 /** The allowlist. Adding a tool here is the only way to add one (and the pinned list in test/mcp-door.test.ts must change with it). */
-export const TOOLS: readonly ToolDef[] = Object.freeze([whoami, businesses, myProposals, receiptsToRead, receiptOriginal, receiptUploadStart, receiptsFromEmail, receiptEmailDone, receiptPropose]);
+export const TOOLS: readonly ToolDef[] = Object.freeze([whoami, businesses, myProposals, receiptsToRead, receiptOriginal, receiptUploadStart, receiptsFromEmail, receiptsOnFile, receiptEmailDone, receiptPropose]);
 
 /** Whether a key with `right` may use a tool that needs `needs`. */
 export function rightAllows(right: Right, needs: Right): boolean {

@@ -126,6 +126,13 @@ asking the app: call receipts_from_email with the Message-ID of each candidate
   - not recorded: deal with it as below. If some of its attachments are
     already in originals (a run stopped half way), hand over only the others.
   - open_tickets not empty: another run is working on it. Skip it.
+Then, before handing over an invoice from an email that is not recorded, check
+that a person has not typed it in already: call receipts_on_file once for the
+days the candidate invoices are dated (from and to, at most 92 days). An
+invoice whose supplier and invoice number, or supplier, date and total, are
+already listed there is on file: do not hand it over. Record the email as
+nothing_to_file with a note naming the receipt already on file ("already on
+file: pr..."), so the next run skips it.
 
 THE MESSAGE ID
 For every tool, the message id is the email's Message-ID header value, for

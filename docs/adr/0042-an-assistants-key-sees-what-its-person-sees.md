@@ -54,6 +54,7 @@ and on/off switch as they are at each call.**
 | `receipt_original` | one original, its bytes | the file route (`originals.forView`) | everyone, by the same rule | the same rule; `not_yours` recorded |
 | `receipt_upload_start` | an upload address | Receipts, "Add a receipt" | every role | already right |
 | `receipts_from_email` | emails checked, the originals from them | Receipts, Emails checked (`rpcGetReceiptEmails`) | admin, manager, payroll admin | refused to anyone else |
+| `receipts_on_file` (Dec 11) | the readings on the books or waiting, by receipt date | On the books (`rpcGetReceiptBooks`) | admin, manager, payroll admin | refused to anyone else |
 | `receipt_email_done` | records an email, shown on that list | the same | the same | refused to anyone else |
 | `receipt_propose` | a draft, its checks (naming other receipts on file), the business decision | the by-hand sheet (`rpcEnterReceiptDraft`) | admin, manager | refused to anyone else |
 

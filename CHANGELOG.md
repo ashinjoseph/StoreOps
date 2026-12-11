@@ -3045,3 +3045,10 @@ iPhone or Android home screen. The seven files are in `ops/public`; `ops/tools/b
 the Worker's copy of the page, so the old Apps Script page is unchanged. The new checks in `tests/suites/ops-ui-build.js`
 were seen failing before the change.
 
+**An assistant can see which receipts are already on file (Dec 11).** A mailbox scan could only tell which emails an
+assistant had handed over, not which invoices a person had typed in or photographed. A new read tool,
+`receipts_on_file`, takes a range of receipt dates (at most 92 days) and optionally one store, and lists the receipts on
+the books and those read and waiting for a person, with supplier, invoice number, date and total, so the assistant hands
+over only what is missing. Same roles as the books screen (admin, manager, payroll admin). The scan guide tells the
+assistant to use it. Tests in `ops/test/mcp-on-file.test.ts`, and the pinned tool lists, were seen failing without it.
+
