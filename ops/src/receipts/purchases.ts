@@ -13,9 +13,12 @@
 // Identity and role are the caller's (the session); time is the caller's `now` read in Toronto; SQL takes
 // values as parameters only; amounts are summed by Postgres as exact decimals and answered in cents.
 import type { Db } from "../db/client";
+import type { Tx } from "../db/tx";
 import type { Config } from "../lib/config";
 import { formatDate } from "../lib/dates";
-import { BUSINESSES, displayName, isBusiness, type Business } from "./businesses";
+import { BUSINESSES, displayName, isBusiness, normalise, type Business } from "./businesses";
+import * as drafts from "./drafts";
+import * as review from "./review";
 import { BOOKS_JOIN_SQL, READ_ROLES, REVIEW_ROLES, type Actor } from "./review";
 
 /** The day slips began (the switch to the Operations app, Dec 10, 2026): the old list counts before it, receipts from it. */
@@ -278,5 +281,112 @@ export async function summary(db: Db, input: Record<string, unknown>, actor: Act
     unsorted: { rows: unsortedRows, cents: unsortedCents },
     toFile: toFile.n,
     canAdd: REVIEW_ROLES.includes(actor.role),
+  };
+}
+
+// ── A slip filed in one step (card UI-B1; ADR-0048) ────────
+// The long path is: enter the figures (a person's reading), correct it with the store and the supplier, confirm. A
+// person who adds a slip and types its figures at once is the person confirming it (ADR-0029), so this takes the
+// same three steps, in one transaction, through the same code: the same rows, checks and audit actions. The store
+// is the person's choice (ADR-0048 is the exception to ADR-0027 point 2, for this path only); the signs still run,
+// and a check that fails (a possible duplicate, a date in the future, the signs pointing at the other store)
+// stops it with nothing written, so the person can say why and send it again with a reason.
+
+export interface QuickInput {
+  originalId?: unknown;
+  business?: unknown;
+  supplierId?: unknown;
+  supplierName?: unknown;
+  total?: unknown;
+  hst?: unknown;
+  date?: unknown;
+  reason?: unknown;
+}
+export type QuickResult =
+  | { done: true; receipt: { id: string; business: Business; businessName: string; supplier: string; total: string; date: string }; message: string; undo: { receiptId: string } }
+  | { done: false; reasonNeeded: boolean; adminOnly: boolean; failed: Array<{ check: string; words: string }>; why: string[] };
+
+const ORIGINAL = /^ro[0-9a-f]{24}$/;
+const SUPPLIER = /^sp[0-9a-f]{20}$/;
+const SAVEPOINT = "quick_purchase";
+
+/** Admin or manager: one slip from a waiting original to the books of the store the person chose. */
+export async function quickPurchase(tx: Tx, input: QuickInput, actor: Actor, config: Config, now: Date): Promise<QuickResult> {
+  if (!REVIEW_ROLES.includes(actor.role)) throw new Error("Only an admin or a manager can add a purchase to the books.");
+  const originalId = typeof input.originalId === "string" && ORIGINAL.test(input.originalId) ? input.originalId : null;
+  if (originalId === null) throw new Error("No receipt original with that id.");
+  if (!isBusiness(input.business)) throw new Error("Choose the store: cstore or vape.");
+  const business: Business = input.business;
+  const total = typeof input.total === "string" || typeof input.total === "number" ? String(input.total).trim() : "";
+  if (total === "" || drafts.parseMoney(total) === null) throw new Error("Type the total paid, in dollars and cents (for example 82.14).");
+  const hstRaw = input.hst === undefined || input.hst === null ? "" : String(input.hst).trim();
+  if (hstRaw !== "" && drafts.parseMoney(hstRaw) === null) throw new Error("The HST must be in dollars and cents (for example 9.45), or left blank.");
+  const date = typeof input.date === "string" ? drafts.realDay(input.date.trim()) : null;
+  if (date === null) throw new Error("Give the date on the slip, written YYYY-MM-DD.");
+  const sid = typeof input.supplierId === "string" && SUPPLIER.test(input.supplierId) ? input.supplierId : null;
+  const typed = typeof input.supplierName === "string" ? input.supplierName.trim().replace(/\s+/g, " ") : "";
+  if (sid === null && typed === "") throw new Error("Choose the supplier, or type its name.");
+
+  const orig = await tx.maybeOne<{ status: string }>("select status from ops.receipt_originals where receipt_id = $1", [originalId]);
+  if (orig === null) throw new Error("No receipt original with that id.");
+  if (orig.status === "confirmed") throw new Error("That slip is already on the books.");
+  if (orig.status === "set_aside") throw new Error("That original is set aside (it is not a receipt). Put it back first.");
+  if (orig.status !== "waiting") throw new Error("That slip has already been read: open it on the Receipts screen to review it.");
+
+  // Everything below is undone when a check stops it: nothing at all is written then (a new supplier included).
+  await tx.query(`savepoint ${SAVEPOINT}`);
+  let supplier: { id: string; displayName: string };
+  if (sid !== null) {
+    const s = await drafts.supplierById(tx, sid);
+    if (s === null) throw new Error("No supplier with that id.");
+    if (!s.active) throw new Error(`${s.displayName} is no longer an active supplier: choose another, or make it active again on the supplier list.`);
+    supplier = { id: s.id, displayName: s.displayName };
+  } else {
+    const key = normalise(typed);
+    const rows = await tx.query<{ supplier_id: string; display_name: string }>(
+      `select distinct s.supplier_id, s.display_name
+         from ops.suppliers s left join ops.supplier_names n on n.supplier_id = s.supplier_id and n.removed_at is null
+        where s.active and (s.display_key = $1 or n.name_key = $1)`,
+      [key],
+    );
+    if (rows.length > 1) throw new Error(`More than one supplier on the list is called "${typed}": choose one from the list.`);
+    const one = rows[0];
+    supplier = one !== undefined ? { id: one.supplier_id, displayName: one.display_name } : (await review.createSupplier(tx, { displayName: typed }, actor, now)).supplier;
+  }
+  const last = await tx.maybeOne<{ kind: string }>(
+    "select kind from ops.purchase_receipts where supplier_id = $1 and status = 'confirmed' and kind is not null order by confirmed_at desc, purchase_id desc limit 1",
+    [supplier.id],
+  );
+  const fields: Record<string, unknown> = {
+    original_id: originalId,
+    supplier: { name: typed !== "" ? typed : supplier.displayName },
+    date,
+    kind: last?.kind ?? "stock",
+    amounts: hstRaw === "" ? { total } : { total, hst: hstRaw },
+  };
+  const read = await drafts.propose(tx, fields, { kind: "person", staffId: actor.staffId }, config, now);
+  const corrected = await review.saveCorrection(tx, { ...fields, draft_id: read.draft.id, business, supplier_id: supplier.id }, actor, config, now);
+  const state = corrected.review.confirm;
+  const draft = corrected.review.draft;
+  if (state === null || draft === null) throw new Error("The slip could not be read back.");
+  const reason = typeof input.reason === "string" ? input.reason.trim() : "";
+  const stop = state.missing.length > 0 || state.why.length > 0 || (state.reasonNeeded && reason === "");
+  if (stop) {
+    await tx.query(`rollback to savepoint ${SAVEPOINT}`);
+    return {
+      done: false,
+      reasonNeeded: state.reasonNeeded,
+      adminOnly: state.adminOnly,
+      failed: state.failed.map((c) => ({ check: c.check, words: c.words })),
+      why: [...state.why, ...(state.missing.length > 0 ? [`To add it, settle ${state.missing.join(", ")}.`] : [])],
+    };
+  }
+  const done = await review.confirm(tx, { originalId, draftId: draft.id, reason: state.reasonNeeded ? reason : undefined, learnSigns: [], rememberSpelling: false }, actor, config, now);
+  await tx.query(`release savepoint ${SAVEPOINT}`);
+  return {
+    done: true,
+    receipt: { id: done.receipt.id, business, businessName: displayName(config, business), supplier: supplier.displayName, total: drafts.centsText(drafts.parseMoney(total) as number), date },
+    message: done.message,
+    undo: { receiptId: done.receipt.id },
   };
 }

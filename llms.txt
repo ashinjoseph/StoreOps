@@ -96,6 +96,7 @@ Server code is `src/*.gs` (one module object per file, one global scope); the UI
 - [0045. The database says which environment it is, and the Worker checks it before acting](docs/adr/0045-the-database-says-which-environment-it-is.md)
 - [0046. Hours counted from tills stop at the day's midnight; the till still needs a person's count](docs/adr/0046-hours-from-tills-stop-at-the-days-midnight.md)
 - [0047. Purchases are read as one per-store summary: the old list before the switch day, confirmed receipts from it, never stored together](docs/adr/0047-purchases-are-read-as-one-per-store-summary.md)
+- [0048. A slip typed and confirmed in one step: the person's choice of store decides, the checks still stop it](docs/adr/0048-a-slip-typed-and-confirmed-in-one-step.md)
 
 ## Guides
 

@@ -60,6 +60,7 @@ requests and the code. Their dates are when the decision took effect.
 | [0045](0045-the-database-says-which-environment-it-is.md) | The database says which environment it is (staging, production or local), written only by the owner role; workflows, the seed and every scheduled job check it before acting; production deploys from main only, with its own secrets | Accepted | 2026-12 |
 | [0046](0046-hours-from-tills-stop-at-the-days-midnight.md) | Hours counted from tills stop at the end of the day's own Toronto date (each till stretch clipped, the day's end no later); `actual_end` is that midnight; the till still needs a person's count; a typed correction is not capped; nothing stored rewritten | Accepted | 2026-12 |
 | [0047](0047-purchases-are-read-as-one-per-store-summary.md) | Purchases are read as one per-store summary: the old list before Dec 10, 2026, confirmed receipts from it (by the books' rule), never stored together; what either leaves out is counted and said | Accepted | 2026-12 |
+| [0048](0048-a-slip-typed-and-confirmed-in-one-step.md) | A slip typed and confirmed in one step (`rpcQuickPurchase`): the long path's three steps in one transaction; the person's choice of store decides on this path only (the exception to ADR-0027 point 2); a failed check stops it with nothing written, a reason lets it on; a photo is required | Accepted | 2026-12 |
 
 ## When to write one
 

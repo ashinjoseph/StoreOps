@@ -178,6 +178,16 @@ export const rpcGetPurchaseSummary: RpcHandler = async (ctx, input) => {
   return purchases.summary(ctx.db, fields(input), actor(s), await ctx.config(), ctx.now);
 };
 
+/**
+ * Admin or manager: `{ originalId, business, supplierId | supplierName, total, hst?, date, reason? }`: a waiting slip to
+ * the books in one step (card UI-B1; ADR-0048). `{ done: false, failed, ... }` when a check stops it (nothing written).
+ */
+export const rpcQuickPurchase: RpcHandler = async (ctx, input) => {
+  const s = caller(ctx, review.REVIEW_ROLES);
+  const o = fields(input);
+  return purchases.quickPurchase(ctx.db, { originalId: o["originalId"], business: o["business"], supplierId: o["supplierId"], supplierName: o["supplierName"], total: o["total"], hst: o["hst"], date: o["date"], reason: o["reason"] }, actor(s), await ctx.config(), ctx.now);
+};
+
 // ── The old purchase list, as history (card P5-16) ──
 // Never among the receipts: its own tables, its own answers. The session's role is the only identity used.
 

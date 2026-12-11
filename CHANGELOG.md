@@ -2999,3 +2999,10 @@ month. A store with nothing recorded says so instead of $0.00. Tapping a supplie
 month. An employee's screen is unchanged, and nothing changes in the old app. New suite `ui-purchases`, seen failing
 first; `ui-card-pad` counts the two new padded cards.
 
+**A slip filed in one step (Dec 11, card UI-B1; ADR-0048).** A new call, `rpcQuickPurchase` (admin, manager), takes a
+photo or PDF that was just added to the books in one step: the store, the supplier (matched by any known spelling, or
+added), the total, the date and, if typed, the HST. It runs the same three steps as the review (a reading, a correction,
+the confirm) in one go, so the books, the checks and the audit log are as before. The store is the person's choice on
+this path only. A failed check, such as a possible duplicate, stops it with nothing written and says why; sent again with
+a reason, it goes on. HST left blank stays blank. New suite `ops/test/quick-purchase.test.ts`, seen failing first.
+

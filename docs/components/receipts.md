@@ -1205,6 +1205,26 @@ summary loads after the screen is drawn, on its own: a refusal is one line and
 the rest of the screen stays. An employee's screen is unchanged and never asks
 for it; inside Apps Script nothing changes.
 
+### A slip in one step (card UI-B1)
+
+`rpcQuickPurchase { originalId, business, supplierId | supplierName, total,
+hst?, date, reason? }` (admin, manager) files a waiting original in one call
+([ADR-0048](../adr/0048-a-slip-typed-and-confirmed-in-one-step.md)). It takes
+the long path's three steps in one transaction, through the same code: a
+person's reading, a correction with the store and the supplier, the confirm.
+The rows, checks and audit actions are the long path's.
+
+- **The store is the person's choice** (decided by *person*), on this path only.
+- **The supplier** is matched by its name or a live spelling (case and spaces
+  ignored), else created; two matches are refused. **The kind** is the
+  supplier's last, else stock. **HST** not typed stays blank.
+- **A failed check stops it**: nothing is written (a savepoint undoes the
+  reading, the correction and a new supplier), and the answer is `{ done:
+  false, failed: [{ check, words }], reasonNeeded, adminOnly, why }`. The same
+  call with `reason` goes on; the reason is kept.
+- An original already read, set aside or on the books is refused: its review
+  is the place. Undo is `rpcVoidReceipt` with a reason.
+
 ## Data
 
 | Table | Reads | Writes |
@@ -1407,6 +1427,7 @@ Read from the code and the platforms' documentation, not yet tried on a phone:
 | `ops/test/legacy-purchases.test.ts` | card P5-16, against a real database, a fictional workbook built in the test: the row rules as a table (kept as typed, blank supplier kept, zero and negative kept, every reject and its reason, never the value); the columns found by heading in any order; the reader's default mode unchanged; the load cell for cell with the spreadsheet's row numbers, repeats kept, one insert for 30 rows and for 300; no cell value in the tool's output (as a real process too), `import-report.json` or `rejects.csv`; the same file again adds nothing; a changed file refused without `--replace-file`, and with it the old rows marked and nothing removed, links carried over and counted; `--dry-run` byte for byte; a non-local database refused; `--as` an active admin; the business unset on arrival, set for a row or a spelling in one statement, cleared, never set by a link; the link learns the spelling so the Receipts card's matching finds the supplier, refuses another supplier's spelling, unlinking keeps it; the readers' filters, stable cursor and totals; the books identical before and after; no MCP source names the tables; every RPC per role and with no token; the database grants; the nightly copy round trip |
 | `ops/test/purchase-summary.test.ts` | card UI-A1, through the Worker's own fetch and the real router against a real database: the old list before Dec 10 and the receipts from it, to the cent; the receipts' part equal to the books' totals and to the bookkeeper's file for the same days; a receipt before the cut-over and an old row on or after it counted and said, never added; superseded, voided, statements and unsorted rows out; credit notes as minus; suppliers grouped by the app's supplier (a linked old row joining its receipts) else by spelling, ranked; last month and last month to the same day from the injected clock; roles (an employee refused by the router and by the read) |
 | `tests/suites/ui-purchases.js` | card UI-A2: the Purchases summary on the Receipts screen from both copies of the page: a past month and this month, nothing recorded never $0.00, escaping, the switch, the arrows, a supplier to the books, the bookkeeper's file range, a refusal, an employee never asked, and the screen inside Apps Script byte for byte the frozen copy |
+| `ops/test/quick-purchase.test.ts` | card UI-B1, through the Worker's own fetch and the real router against a real database: a quick purchase lands on the books as the long path would (the same books row and the same audit actions in order); decided by person; HST blank stays NULL; a supplier matched by a spelling (case and spaces ignored) or created once; the kind from the supplier's last; a duplicate or a future date stops it with nothing written (no draft, no audit row, no new supplier, the original still waiting), and goes on with a reason; read, set-aside and on-the-books originals refused; employee and payroll admin refused; Undo is a void |
 | `ops/test/businesses.test.ts` | the seven RPCs' roles in the merged contract; the two seeded businesses, blank until typed; every field rule; the HST number normalised and never shared; each kind of sign, normalised; a sign refused at the other business however it is spaced, dashed or cased, also by the database; two admins at once; removal kept and audited; who may; the assistant's `businesses` tool through the SDK client showing the new fields and nothing else |
 | `ops/test/mcp-door.test.ts` | the `businesses` tool's exact keys; the pinned tool list (with `receipt_propose`, card P5-05a) |
 | `ops/test/receipt-by-hand.test.ts` | card S6, through the real router against a real database: the supplier pre-chosen by its exact name and not on a tie (a name and another's spelling); the business from the uploader's only business, from what was said at upload, a tie between the two, the signs pointing at both, decided by the signs; from the uploader's last receipt on the books, and the tie of two confirmed at one instant; an untouched pre-choice saved and confirmed counting 0, a corrected total counting 1 with the choices listed; a statement filed with no kind and no reason, out of the books' totals and the cost history, anything else still needing its kind; *of which HST 7.15* passing and reaching the books' HST total to the cent, with a subtotal holding the HST; every person-facing sentence of a review, a confirm with an update, a void and the replaced invoice free of any id |
@@ -1422,6 +1443,12 @@ Read from the code and the platforms' documentation, not yet tried on a phone:
 
 ## History
 
+- **Dec 11, 2026 (card UI-B1): a slip filed in one step.** `rpcQuickPurchase`
+  takes a waiting original to the books in one call, the long path's three
+  steps in one transaction; the person's choice of store decides on this path
+  only; a failed check stops it with nothing written.
+  [ADR-0048](../adr/0048-a-slip-typed-and-confirmed-in-one-step.md). The screen
+  is card UI-B2.
 - **Dec 11, 2026 (card UI-A2): the Receipts screen opens on what each store bought.**
   Operations app, admin, manager and payroll admin: a card per store for the
   month with last month, the change and the suppliers ranked; a store switch
