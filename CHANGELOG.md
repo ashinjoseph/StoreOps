@@ -2991,3 +2991,11 @@ books and the bookkeeper's file to the cent. Anything either side leaves out (a 
 dated on it or after, a statement, an old row with no store) is counted and said. Admin, manager and payroll admin; no
 table changed. New suite `ops/test/purchase-summary.test.ts`, seen failing first.
 
+**The Receipts screen opens on what each store bought (Dec 11, card UI-A2).** In the Operations app, admin, manager and
+payroll admin now see Purchases at the top of the Receipts screen: Both stores, Cstore or Vape; the month with arrows;
+for each store its total, last month (this month: last month to the same day) and the change, how many purchases and
+whether they came with a slip or from the old list, the suppliers ranked by amount, and the bookkeeper's file for the
+month. A store with nothing recorded says so instead of $0.00. Tapping a supplier opens that store's books for the
+month. An employee's screen is unchanged, and nothing changes in the old app. New suite `ui-purchases`, seen failing
+first; `ui-card-pad` counts the two new padded cards.
+

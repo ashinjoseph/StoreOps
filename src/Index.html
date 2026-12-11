@@ -8991,6 +8991,8 @@
     let html = moreBack();
     html += '<div style="font-size:13px;font-weight:700;margin-bottom:4px">Receipts</div>' +
       '<div style="font-size:11px;color:#6a6e79;margin-bottom:12px">Every purchase receipt or invoice is kept as it was received, for the books and for an audit. What is read from it counts for nothing until a person confirms it.</div>';
+    // Cards UI-A1, UI-A2: what each store bought, above the add (the Operations app, for those who see every original).
+    if (typeof isOpsApp_ === 'function' && isOpsApp_() && data && data.scope === 'all') html += '<div id="rcptSummary"></div>';
     html += receiptAddHTML_(receiptState_.maxMb);
     if (data && data.scope === 'own') {
       html += '<div style="font-size:13px;font-weight:700;margin:14px 0 6px">What you added in the last ' + esc(data.days) + ' days</div>';
@@ -9020,6 +9022,7 @@
         '<div id="rcptBooks"></div>';
     }
     view.innerHTML = html;
+    if (typeof isOpsApp_ === 'function' && isOpsApp_() && data && data.scope === 'all') loadPurchaseSummary_(receiptState_.month || null);
     wireReceiptAdd_();
     wireReceiptEmails_(view, receiptEmailCanSettle_());
     const all = items.concat((aside && aside.items) || [], (drafted && drafted.items) || []);
@@ -9082,6 +9085,169 @@
       els.forEach(el => queue.push(el));
       next();
     }
+  }
+
+  // ── What each store bought in a month (cards UI-A1, UI-A2; ADR-0047): the Operations app only ──
+  // One read, rpcGetPurchaseSummary, after the screen is drawn and on its own: a failure leaves the rest of the
+  // screen as it is. The old list counts before the cut-over day, confirmed receipts from it; what is left out
+  // is said under each store. A store with nothing recorded says so (never $0.00 for a month with nothing).
+  const PURCHASE_MONTHS_ = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  function purchaseMonthShift_(month, k) {
+    const y = Number(String(month).slice(0, 4));
+    const m = Number(String(month).slice(5, 7));
+    const i = y * 12 + (m - 1) + k;
+    const ny = Math.floor(i / 12);
+    const nm = (i % 12) + 1;
+    return ny + '-' + (nm < 10 ? '0' : '') + nm;
+  }
+  function purchaseMonthName_(month, short) {
+    const name = PURCHASE_MONTHS_[Number(String(month).slice(5, 7)) - 1] || '';
+    return short ? name.slice(0, 3) : name + ' ' + String(month).slice(0, 4);
+  }
+  function purchaseMonthEnd_(month) {
+    const y = Number(String(month).slice(0, 4));
+    const m = Number(String(month).slice(5, 7));
+    const d = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    return month + '-' + (d < 10 ? '0' : '') + d;
+  }
+  // "+12%" in red (more spent), "−29%" in green (less), nothing when there is nothing to compare with.
+  function purchaseChangeHTML_(cents, baseCents) {
+    if (!baseCents) return '';
+    const pct = Math.round(((cents - baseCents) / Math.abs(baseCents)) * 100);
+    if (pct === 0) return ' <span style="color:#6a6e79;font-weight:700">same</span>';
+    return ' <span style="color:' + (pct > 0 ? '#b91c1c' : '#15803d') + ';font-weight:700">' + (pct > 0 ? '+' : '−') + esc(Math.abs(pct)) + '%</span>';
+  }
+  function purchaseStoreHTML_(st, s) {
+    const prevShort = purchaseMonthName_(s.previousMonth, true);
+    const nothing = !st.count && !st.statements && !st.waiting && !st.earlyReceipts && !st.lateOldRows;
+    let html = '<div class="payroll-card card-pad purchase-store" style="margin-bottom:12px" data-purchase-store="' + esc(st.business) + '">' +
+      '<div style="font-size:11px;font-weight:700;letter-spacing:.06em;color:#6a6e79;text-transform:uppercase">' + esc(st.businessName) + ' · ' + esc(st.business) + '</div>';
+    if (nothing) {
+      html += '<div style="font-size:15px;font-weight:700;margin:6px 0 2px">Nothing recorded for ' + esc(s.label) + '</div>';
+    } else {
+      html += '<div class="purchase-total" style="font-size:28px;font-weight:800;margin:4px 0 2px;font-variant-numeric:tabular-nums">' + esc(money(st.totalCents / 100)) + '</div>';
+    }
+    // Against last month: the whole month for a past month; this month against last month to the same day.
+    if (s.current && st.sameDaysLastMonth) {
+      const d = st.sameDaysLastMonth;
+      // Nothing in those days, or in the whole month, is "nothing recorded", never $0.00.
+      html += '<div style="font-size:12px;color:#6a6e79">' + esc(prevShort) + ' 1–' + esc(d.toDay) + ': ' + (d.totalCents ? esc(money(d.totalCents / 100)) + (nothing ? '' : purchaseChangeHTML_(st.totalCents, d.totalCents)) : 'nothing recorded') +
+        ' · all of ' + esc(prevShort) + ': ' + (st.previous.count ? esc(money(st.previous.totalCents / 100)) : 'nothing recorded') + '</div>';
+    } else {
+      html += '<div style="font-size:12px;color:#6a6e79">' + esc(prevShort) + ': ' + (st.previous.count ? esc(money(st.previous.totalCents / 100)) + (nothing ? '' : purchaseChangeHTML_(st.totalCents, st.previous.totalCents)) : 'nothing recorded') + '</div>';
+    }
+    if (!nothing) {
+      const p = n => n + ' purchase' + (n === 1 ? '' : 's');
+      const how = !st.fromOldList ? p(st.count) + ', all with a slip'
+        : !st.fromReceipts ? p(st.count) + ' from the old list (no slip)'
+        : p(st.count) + ': ' + st.fromReceipts + ' with a slip, ' + st.fromOldList + ' from the old list (no slip)';
+      html += '<div style="font-size:12px;color:#6a6e79;margin:6px 0 8px">' + esc(how) + '</div>';
+    }
+    const sup = st.suppliers || [];
+    const open = receiptState_.purchaseOpen === st.business;
+    const shown = open ? sup : sup.slice(0, 6);
+    shown.forEach(x => {
+      const tap = x.key.indexOf('s:') === 0 && x.count > x.fromOldList;
+      html += '<div class="purchase-sup" style="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid #eceef2;font-size:14px;min-height:24px' + (tap ? ';cursor:pointer' : '') + '"' +
+        (tap ? ' data-purchase-sup="' + esc(st.business) + '|' + esc(x.key) + '"' : '') + '>' +
+        '<span style="min-width:0;overflow-wrap:anywhere">' + esc(x.name) + ' <span style="color:#6a6e79">' + esc(x.count) + '</span></span>' +
+        '<span style="font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums">' + esc(money(x.cents / 100)) + '</span></div>';
+    });
+    if (sup.length > 6) html += '<button class="payroll-btn payroll-btn-secondary" data-purchase-more="' + esc(st.business) + '" style="width:100%;margin-top:6px">' + (open ? 'Show fewer' : 'Show all ' + esc(sup.length) + ' suppliers') + '</button>';
+    (st.notes || []).forEach(n => { html += '<div style="font-size:11px;color:#6a6e79;margin-top:6px">' + esc(n.words) + '.</div>'; });
+    html += '<button class="payroll-btn payroll-btn-secondary" data-purchase-books="' + esc(st.business) + '" style="width:100%;margin-top:10px">⬇ For the bookkeeper</button>';
+    return html + '</div>';
+  }
+  function purchaseSummaryHTML_(s) {
+    const pick = receiptState_.purchaseStore || '';
+    const seg = (v, label) => '<button class="seg-btn' + (pick === v ? ' on' : '') + '" data-purchase-pick="' + esc(v) + '" style="flex:1;min-height:40px">' + esc(label) + '</button>';
+    let html = '<div style="font-size:13px;font-weight:700;margin-bottom:6px">Purchases</div>' +
+      '<div style="display:flex;gap:4px;margin-bottom:8px">' + seg('', 'Both stores') + seg('cstore', 'Cstore') + seg('vape', 'Vape') + '</div>' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">' +
+        '<button class="payroll-btn payroll-btn-secondary" data-purchase-month="-1" aria-label="The month before" style="min-width:44px;min-height:44px">‹</button>' +
+        '<div style="font-size:15px;font-weight:700">' + esc(s.label) + '</div>' +
+        '<button class="payroll-btn payroll-btn-secondary" data-purchase-month="1" aria-label="The month after"' + (s.current ? ' disabled' : '') + ' style="min-width:44px;min-height:44px">›</button>' +
+      '</div>';
+    (s.stores || []).filter(st => !pick || st.business === pick).forEach(st => { html += purchaseStoreHTML_(st, s); });
+    if (s.unsorted && s.unsorted.rows) {
+      html += '<div style="font-size:12px;color:#92400e;margin-bottom:10px">' + esc(s.unsorted.rows) + ' row' + (s.unsorted.rows === 1 ? '' : 's') + ' of the old list for ' + esc(s.label) +
+        ' ' + (s.unsorted.rows === 1 ? 'has' : 'have') + ' no store yet (' + esc(money(s.unsorted.cents / 100)) + '): not counted above. Give ' + (s.unsorted.rows === 1 ? 'it' : 'them') + ' a store in the old purchase list below.</div>';
+    }
+    if (s.toFile) {
+      html += '<div class="payroll-card card-pad" style="margin-bottom:12px;display:flex;justify-content:space-between;gap:10px;align-items:center">' +
+        '<div><div style="font-size:14px;font-weight:700">Not counted yet</div><div style="font-size:12px;color:#6a6e79">They count once their figures are confirmed. They are listed below.</div></div>' +
+        '<span style="white-space:nowrap;font-weight:700;color:#92400e">' + esc(s.toFile) + ' to file</span></div>';
+    }
+    html += '<button class="btn-primary" data-purchase-add="1" style="margin-bottom:8px">+ Add a purchase</button>' +
+      '<div style="font-size:11px;color:#6a6e79;margin-bottom:14px">Purchases are a pilot until the new year. Before ' + esc(purchaseDayLabel_(s.cutover)) + ' they come from the old list; from that day, from receipts on the books.</div>';
+    return html;
+  }
+  function purchaseDayLabel_(day) {
+    const m = Number(String(day).slice(5, 7));
+    return (PURCHASE_MONTHS_[m - 1] || '').slice(0, 3) + ' ' + Number(String(day).slice(8, 10));
+  }
+  // The month's days the books cover: from the cut-over day when it falls inside the month, else the whole month.
+  function purchaseBooksRange_(s) {
+    const start = s.month + '-01';
+    const end = purchaseMonthEnd_(s.month);
+    return { from: s.cutover > start && s.cutover <= end ? s.cutover : start, to: end };
+  }
+  async function loadPurchaseSummary_(month) {
+    const box = $('rcptSummary');
+    if (!box) return;
+    const input = month ? { month } : {};
+    try {
+      const s = await cachedCall('rpcGetPurchaseSummary', [state.token, input], TTL_LIVE);
+      receiptState_.summary = s;
+      receiptState_.month = s.month;
+      box.innerHTML = purchaseSummaryHTML_(s);
+      wirePurchaseSummary_(box, s);
+    } catch (e) {
+      box.innerHTML = '<div style="font-size:12px;color:#b91c1c;margin-bottom:12px">What the stores bought could not be loaded: ' + esc(plainRpcMessage_(e)) + '</div>';
+    }
+  }
+  function wirePurchaseSummary_(box, s) {
+    const redraw = () => { box.innerHTML = purchaseSummaryHTML_(s); wirePurchaseSummary_(box, s); };
+    box.querySelectorAll('[data-purchase-pick]').forEach(el => {
+      el.onclick = () => { haptic(); receiptState_.purchaseStore = el.dataset.purchasePick; redraw(); };
+    });
+    box.querySelectorAll('[data-purchase-month]').forEach(el => {
+      el.onclick = () => {
+        if (el.disabled) return;
+        haptic();
+        box.innerHTML = '<div class="loading"><div class="spinner"></div>Loading…</div>';
+        loadPurchaseSummary_(purchaseMonthShift_(s.month, Number(el.dataset.purchaseMonth)));
+      };
+    });
+    box.querySelectorAll('[data-purchase-more]').forEach(el => {
+      el.onclick = () => { haptic(); receiptState_.purchaseOpen = receiptState_.purchaseOpen === el.dataset.purchaseMore ? null : el.dataset.purchaseMore; redraw(); };
+    });
+    // A supplier with receipts this month: that store's books for the month's days from the cut-over.
+    box.querySelectorAll('[data-purchase-sup]').forEach(el => {
+      el.onclick = () => {
+        haptic();
+        const business = String(el.dataset.purchaseSup).split('|')[0];
+        receiptState_.booksFilter = purchaseBooksRange_(s);
+        loadReceiptBooks_(business, {});
+        const books = $('rcptBooks');
+        if (books && books.scrollIntoView) books.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      };
+    });
+    box.querySelectorAll('[data-purchase-books]').forEach(el => {
+      el.onclick = () => {
+        haptic();
+        const st = (s.stores || []).find(x => x.business === el.dataset.purchaseBooks) || {};
+        const range = purchaseBooksRange_(s);
+        openExportSheet_('books', { business: st.business, businessName: st.businessName, from: range.from, to: range.to });
+      };
+    });
+    box.querySelectorAll('[data-purchase-add]').forEach(el => {
+      el.onclick = () => {
+        haptic();
+        const add = $('rcptAdd');
+        if (add && add.scrollIntoView) add.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      };
+    });
   }
 
   function receiptPickHTML_(file) {

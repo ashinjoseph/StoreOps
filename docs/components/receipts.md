@@ -1188,6 +1188,23 @@ answers it in one call ([ADR-0047](../adr/0047-purchases-are-read-as-one-per-sto
 - The month is Toronto's; no month means this month; a month not started yet,
   or before 2000, is refused.
 
+**The screen (card UI-A2).** In the Operations app, the Receipts screen opens,
+for admin, manager and payroll admin, on **Purchases**: a *Both stores / Cstore
+/ Vape* switch (no new call; kept while the app is open), the month with ‹ ›
+(no month after this one), and one card per store: its total, last month (this
+month: last month to the same day, then all of last month) with the change in
+per cent, how many purchases and where they came from (*all with a slip*, or
+how many *from the old list (no slip)*), the suppliers ranked (six, then *Show
+all*), what was left out in words, and *For the bookkeeper* (the books file for
+the month's days from the cut-over). A store with nothing recorded says
+*Nothing recorded for <month>*, and an empty month before it *nothing
+recorded*: never $0.00. A supplier with receipts that month opens that store's
+*On the books* for the same days. Old rows with no store and originals not yet
+confirmed are each one line. *+ Add a purchase* brings the add into view. The
+summary loads after the screen is drawn, on its own: a refusal is one line and
+the rest of the screen stays. An employee's screen is unchanged and never asks
+for it; inside Apps Script nothing changes.
+
 ## Data
 
 | Table | Reads | Writes |
@@ -1389,6 +1406,7 @@ Read from the code and the platforms' documentation, not yet tried on a phone:
 | `ops/test/receipt-kinds.test.ts` | card P5-05c, against a real database, the RPCs through the real router and the tool through the SDK's client: one fictional document of each kind from original to the books (a plain grocery receipt with every stored column, check and audit row pinned as before; a credit note printed positive and one printed negative, both counted as minus, the mismatch flag on the first only; a tax-included receipt with the exact *at most about* figure and no HST stored, flagged with an HST also given; taxed deposit, untaxed eco fee, tobacco tax and a discount with the HST to the cent; a USD invoice waiting, then its Canadian amount added once by a manager, a second add refused, an admin on another, a payroll admin and an employee refused, void and redo; a statement flagged, confirmed with a reason, counting nothing; a meal with a tip); `countsOnBooks` as a table over every kind × sign × currency × status × Canadian amount; the database's rule equal to it row by row and summed per business over a generated set, never mixing the two, with counted + every excluded group = every row and each named; the trigger with the app role and the owner role (once, never again, never cleared, never on CAD, voided, a draft or a superseded reading, never with another column); each adapted check at its edges with its sentence; nothing refused for a failed check; a reading made before the card reading, checking, confirming and counting as before; what was changed for the facts and a charge's kind and tax mark; the cost history leaving out a foreign document, a statement and a credit note (no flag, the reason in the summary, the catch-up not coming back); `receipt_propose` with the new fields, hostile text in a label, a made-up kind and a four-letter currency; who may and the audit rows; six other tables unmoved; the nightly copy round trip with the new columns holding values |
 | `ops/test/legacy-purchases.test.ts` | card P5-16, against a real database, a fictional workbook built in the test: the row rules as a table (kept as typed, blank supplier kept, zero and negative kept, every reject and its reason, never the value); the columns found by heading in any order; the reader's default mode unchanged; the load cell for cell with the spreadsheet's row numbers, repeats kept, one insert for 30 rows and for 300; no cell value in the tool's output (as a real process too), `import-report.json` or `rejects.csv`; the same file again adds nothing; a changed file refused without `--replace-file`, and with it the old rows marked and nothing removed, links carried over and counted; `--dry-run` byte for byte; a non-local database refused; `--as` an active admin; the business unset on arrival, set for a row or a spelling in one statement, cleared, never set by a link; the link learns the spelling so the Receipts card's matching finds the supplier, refuses another supplier's spelling, unlinking keeps it; the readers' filters, stable cursor and totals; the books identical before and after; no MCP source names the tables; every RPC per role and with no token; the database grants; the nightly copy round trip |
 | `ops/test/purchase-summary.test.ts` | card UI-A1, through the Worker's own fetch and the real router against a real database: the old list before Dec 10 and the receipts from it, to the cent; the receipts' part equal to the books' totals and to the bookkeeper's file for the same days; a receipt before the cut-over and an old row on or after it counted and said, never added; superseded, voided, statements and unsorted rows out; credit notes as minus; suppliers grouped by the app's supplier (a linked old row joining its receipts) else by spelling, ranked; last month and last month to the same day from the injected clock; roles (an employee refused by the router and by the read) |
+| `tests/suites/ui-purchases.js` | card UI-A2: the Purchases summary on the Receipts screen from both copies of the page: a past month and this month, nothing recorded never $0.00, escaping, the switch, the arrows, a supplier to the books, the bookkeeper's file range, a refusal, an employee never asked, and the screen inside Apps Script byte for byte the frozen copy |
 | `ops/test/businesses.test.ts` | the seven RPCs' roles in the merged contract; the two seeded businesses, blank until typed; every field rule; the HST number normalised and never shared; each kind of sign, normalised; a sign refused at the other business however it is spaced, dashed or cased, also by the database; two admins at once; removal kept and audited; who may; the assistant's `businesses` tool through the SDK client showing the new fields and nothing else |
 | `ops/test/mcp-door.test.ts` | the `businesses` tool's exact keys; the pinned tool list (with `receipt_propose`, card P5-05a) |
 | `ops/test/receipt-by-hand.test.ts` | card S6, through the real router against a real database: the supplier pre-chosen by its exact name and not on a tie (a name and another's spelling); the business from the uploader's only business, from what was said at upload, a tie between the two, the signs pointing at both, decided by the signs; from the uploader's last receipt on the books, and the tie of two confirmed at one instant; an untouched pre-choice saved and confirmed counting 0, a corrected total counting 1 with the choices listed; a statement filed with no kind and no reason, out of the books' totals and the cost history, anything else still needing its kind; *of which HST 7.15* passing and reaching the books' HST total to the cent, with a subtotal holding the HST; every person-facing sentence of a review, a confirm with an update, a void and the replaced invoice free of any id |
@@ -1404,6 +1422,11 @@ Read from the code and the platforms' documentation, not yet tried on a phone:
 
 ## History
 
+- **Dec 11, 2026 (card UI-A2): the Receipts screen opens on what each store bought.**
+  Operations app, admin, manager and payroll admin: a card per store for the
+  month with last month, the change and the suppliers ranked; a store switch
+  and month arrows; nothing recorded is said, never $0.00. Built on
+  `rpcGetPurchaseSummary` (card UI-A1). Apps Script unchanged (frozen copy).
 - **Dec 11, 2026 (card UI-A1): what each store bought in a month, in one call.**
   `rpcGetPurchaseSummary` totals each store's month from the old list (before
   Dec 10, 2026) and confirmed receipts (from it), with last month and suppliers

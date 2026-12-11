@@ -1,0 +1,69 @@
+function renderReceiptsTab(data, aside, drafted, emails) {
+    const view = $('view-receipts');
+    revokeReceiptBlobs_();
+    receiptState_.file = null;
+    receiptState_.maxMb = (data && data.maxMb) || 10;
+    const items = (data && data.items) || [];
+    let html = moreBack();
+    html += '<div style="font-size:13px;font-weight:700;margin-bottom:4px">Receipts</div>' +
+      '<div style="font-size:11px;color:#6a6e79;margin-bottom:12px">Every purchase receipt or invoice is kept as it was received, for the books and for an audit. What is read from it counts for nothing until a person confirms it.</div>';
+    html += receiptAddHTML_(receiptState_.maxMb);
+    if (data && data.scope === 'own') {
+      html += '<div style="font-size:13px;font-weight:700;margin:14px 0 6px">What you added in the last ' + esc(data.days) + ' days</div>';
+      if (!items.length) html += '<div style="font-size:12px;color:#6a6e79">Nothing yet.</div>';
+      items.forEach(it => { html += receiptRowHTML_(it); });
+    } else if (data && data.scope === 'all') {
+      const counts = data.counts || {};
+      html += '<div style="font-size:13px;font-weight:700;margin:14px 0 6px">Waiting (' + esc(counts.waiting || 0) + ')</div>';
+      if (!items.length) html += '<div style="font-size:12px;color:#6a6e79">Nothing waiting.</div>';
+      items.forEach(it => { html += receiptRowHTML_(it); });
+      const readItems = (drafted && drafted.items) || [];
+      html += '<div style="font-size:13px;font-weight:700;margin:14px 0 6px">Read, waiting for review (' + esc(counts.drafted || 0) + ')</div>';
+      if (!readItems.length) html += '<div style="font-size:12px;color:#6a6e79">Nothing read yet.</div>';
+      readItems.forEach(it => { html += receiptRowHTML_(it); });
+      const asideItems = (aside && aside.items) || [];
+      html += '<div style="font-size:13px;font-weight:700;margin:14px 0 6px">Set aside (' + esc(counts.set_aside || 0) + ')</div>';
+      if (!asideItems.length) html += '<div style="font-size:12px;color:#6a6e79">Nothing set aside.</div>';
+      asideItems.forEach(it => { html += receiptRowHTML_(it); });
+      if (emails) html += receiptEmailsHTML_(emails, receiptEmailCanSettle_());
+      html += '<div style="font-size:13px;font-weight:700;margin:14px 0 6px">Old purchase list</div>' +
+        '<div style="font-size:11px;color:#6a6e79;margin-bottom:6px">Purchases from the old spreadsheet. No original is on file for any of these, and they are not part of the books below.</div>' +
+        '<button class="payroll-btn payroll-btn-secondary" data-old-list="toggle" style="width:100%">Old purchase list</button>' +
+        '<div id="rcptOld"></div>';
+      html += '<div style="font-size:13px;font-weight:700;margin:14px 0 6px">On the books (' + esc(counts.confirmed || 0) + ')</div>' +
+        '<div style="font-size:11px;color:#6a6e79;margin-bottom:6px">One business at a time: the two are separate books and are never listed together.</div>' +
+        '<div style="display:flex;gap:8px;margin-bottom:8px"><button class="payroll-btn payroll-btn-secondary" data-books-business="cstore" style="flex:1">cstore</button><button class="payroll-btn payroll-btn-secondary" data-books-business="vape" style="flex:1">vape</button></div>' +
+        '<div id="rcptBooks"></div>';
+    }
+    view.innerHTML = html;
+    wireReceiptAdd_();
+    wireReceiptEmails_(view, receiptEmailCanSettle_());
+    const all = items.concat((aside && aside.items) || [], (drafted && drafted.items) || []);
+    const canEdit = !!(data && data.scope === 'all' && data.canSetAside);
+    view.querySelectorAll('[data-receipt-id]').forEach(el => {
+      el.onclick = () => {
+        haptic();
+        const it = all.find(x => x.id === el.dataset.receiptId);
+        if (it && canEdit && it.status === 'drafted') openReceiptReview_(it);
+        else if (it) openReceiptSheet_(it, canEdit);
+      };
+    });
+    view.querySelectorAll('[data-books-business]').forEach(el => {
+      el.onclick = () => { haptic(); loadReceiptBooks_(el.dataset.booksBusiness, {}); };
+    });
+    view.querySelectorAll('[data-old-list]').forEach(el => {
+      el.onclick = () => { haptic(); legacyToggle_(); };
+    });
+    loadReceiptThumbs_(view);
+    // An archived image's preview is fetched only when its button is pressed (card P5-12c).
+    receiptArchiveWire_(view, async (btn, id) => {
+      const o = await fetchReceiptOriginal_(id);
+      const slot = Array.from(view.querySelectorAll('[data-archived-thumb]')).find(x => x.dataset.archivedThumb === id);
+      if (slot) {
+        slot.innerHTML = '<img alt="" src="' + esc(o.url) + '" style="width:100%;height:100%;object-fit:cover">';
+        const img = slot.querySelector('img');
+        if (img) img.onerror = () => { slot.textContent = 'no preview'; };
+      }
+      btn.remove();
+    });
+  }
