@@ -173,12 +173,12 @@ H.uiScripts().forEach(([label, js]) => {
       'tillFigure_', 'tillCorrectionPreview_', 'tillCorrectionHTML_', 'tillCorrectionValues_', 'tillCorrectionInput_', 'tillCorrectionResultHTML_', 'commissionStaleNotes_', 'commissionFlagNotes_',
       'torontoWall_', 'torontoToday_', 'torontoInstant_', 'instantFromLocal_', 'missedShiftOffers_', 'missedShiftControl_', 'missedShiftShape_', 'missedShiftShapeFrom_', 'missedShiftFiguresHTML_', 'missedShiftHTML_',
       'missedShiftValues_', 'missedShiftInput_', 'missedClock_', 'missedShiftHoursText_', 'missedShiftSummaryHTML_', 'missedShiftResultHTML_', 'missedShiftDayBefore_', 'missedShiftPeopleFor_', 'managerMayFix_',
-      'sheetIsOpen_', 'openSheet', 'closeSheet', 'sheetFields_', 'fieldValue_', 'fieldDrawn_', 'sheetSnapshot_', 'sheetChanged_', 'opsSheetOpened_', 'opsSheetClosed_', 'requestCloseSheet_', 'askDiscard_', 'sheetPushHistory_', 'sheetDropHistory_',
+      'sheetIsOpen_', 'openSheet', 'closeSheet', 'sheetFields_', 'fieldValue_', 'fieldDrawn_', 'sheetSnapshot_', 'sheetChanged_', 'opsSheetOpened_', 'opsSheetClosed_', 'requestCloseSheet_', 'askDiscard_', 'sheetOnOwnEntry_', 'sheetPushHistory_', 'sheetDropHistory_', 'sheetHistLanded_',
       'opsHidePin_', 'deviceTokensKept_', 'deviceTokenFor_', 'keepDeviceToken_'];
     const ASYNC = ['openTillCorrection_', 'openMissedShift_', 'scheduleRoles_', 'signInAgainInPlace_'];
     const wiring = slice(js, "  if (isOpsApp_()) {\n    $('sheetClose').onclick = requestCloseSheet_;", '\n  }\n') + '\n  }\n';
     t.ok(label + ': the Operations-only wiring of the X, the backdrop, the Cancel buttons, Escape and Back is found', /requestCloseSheet_/.test(wiring) && /popstate/.test(wiring) && /Escape/.test(wiring));
-    const lifted = ['let sheetOpen_ = false;', 'let sheetBase_ = null;', 'let sheetHist_ = false;', 'let sheetHistSkip_ = 0;', 'let reauthPending_ = null;']
+    const lifted = ['let sheetOpen_ = false;', 'let sheetBase_ = null;', "const sheetHistId_ = 'k8-test';", 'let sheetHistBack_ = false;', 'let sheetHistTimer_ = null;', 'let reauthPending_ = null;']
       .concat(NEEDED.map(n => H.fnSource(js, n)), ASYNC.map(n => { try { return 'async ' + H.fnSource(js, n); } catch (e) { return ''; } })).join('\n\n');
 
     // Fields of the sheet: what the page's fields are, from the markup, enough to compare: tagName, type, value and
@@ -252,7 +252,8 @@ H.uiScripts().forEach(([label, js]) => {
         TTL_REF: 1, calls: [], toasts: [], reloads: 0, timers, hist: { pushed: 0, backed: 0 }, docKeys: [], popHandlers: [], stored: {}, entered: 0,
         $: id => els[id] || nodes[id] || null,
         document: { body, createElement: makeEl, activeElement: null, getElementById: id => body.children.filter(c => c.id === id)[0] || null, querySelector: () => null, addEventListener(type, fn) { if (type === 'keydown') w.docKeys.push(fn); } },
-        history: { pushState() { w.hist.pushed++; }, back() { w.hist.backed++; } },
+        // (card K8: the page reads the entry it is on; Back below moves off it, as a browser's does, before popstate)
+        history: { state: null, pushState(st) { w.hist.pushed++; w.history.state = st; }, back() { w.hist.backed++; } },
         setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout() {},
         localStorage: { getItem: k => (k in w.stored ? w.stored[k] : null), setItem: (k, v) => { w.stored[k] = v; }, removeItem: k => { delete w.stored[k]; } },
         haptic() {}, toast: (m, k) => w.toasts.push([m, k]), handleRpcError: e => w.toasts.push([e.message, 'error']), loadSalesTab: () => { w.reloads++; }, enterApp: () => { w.entered++; },
@@ -283,7 +284,7 @@ H.uiScripts().forEach(([label, js]) => {
           if (!stopped) vm.runInContext('closeSheet()', w);
         },
         key: k => { w.docKeys.forEach(fn => fn({ key: k })); },
-        back: () => { w.popHandlers.forEach(fn => fn()); },
+        back: () => { w.history.state = null; w.popHandlers.forEach(fn => fn()); },
         fn: name => vm.runInContext(name, w),
       });
       return w;
@@ -348,19 +349,21 @@ H.uiScripts().forEach(([label, js]) => {
         const w = world(); open(w);
         t.eq(label + ': opening a sheet adds one history entry (so Back closes the sheet and does not leave the page)', w.hist.pushed, 1);
         w.key('Escape');
-        t.ok(label + ': Escape on an untouched sheet closes it, and takes its history entry back', !w.shown() && w.hist.backed === 1);
+        t.ok(label + ': Escape on an untouched sheet closes it', !w.shown());
+        w.flushTimers();
+        t.ok(label + ': and, a moment later with no sheet open, takes its history entry back (card K8: not at once)', w.hist.backed === 1);
         const x = world(); open(x);
         x.type('amt', '9'); x.key('Escape');
         t.ok(label + ': Escape on a typed sheet asks', x.shown() && asked(x));
         x.key('Escape');
         t.ok(label + ': Escape on the question is Keep editing', x.shown() && !asked(x) && x.nodes.amt.value === '9');
         const b = world(); open(b);
-        b.back();
+        b.back(); b.flushTimers();
         t.ok(label + ': Back on an untouched sheet closes it (no second history step: the entry is already used)', !b.shown() && b.hist.backed === 0);
         const c = world(); open(c);
         c.type('amt', '9'); c.back();
         t.ok(label + ': Back on a typed sheet asks, keeps the sheet, and puts its history entry back so the next Back asks again', c.shown() && asked(c) && c.hist.pushed === 2);
-        c.overlay()._dom.get('discardGo').onclick();
+        c.overlay()._dom.get('discardGo').onclick(); c.flushTimers();
         t.ok(label + ': then Discard closes it and takes that entry back', !c.shown() && c.hist.backed === 1);
       }
       // A save closes without asking: the sheet's own code calls closeSheet().

@@ -2048,8 +2048,12 @@
   let sheetOpen_ = false;
   let sheetBase_ = null;
   let sheetEdited_ = false;     // a person has typed in the open body since it was drawn (an input or change event)
-  let sheetHist_ = false;       // a history entry was added for the open sheet, so Back closes the sheet
-  let sheetHistSkip_ = 0;       // popstates caused by our own history.back()
+  // Card K8: one history entry under any open sheet, so Back closes the sheet. It is this page load's own (its state
+  // carries sheetHistId_), is reused by the next sheet, and is stepped off only when no sheet has been open for a
+  // moment; nothing is pushed while that step is on its way. No count of history.back() calls is kept.
+  const sheetHistId_ = 'k8-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+  let sheetHistBack_ = false;   // the page's own step off its entry is on its way (at most one)
+  let sheetHistTimer_ = null;
   function sheetFields_() {
     const sh = $('sheet');
     const all = sh && sh.querySelectorAll ? Array.prototype.slice.call(sh.querySelectorAll('input, select, textarea')) : [];
@@ -2127,16 +2131,34 @@
     box.addEventListener('click', ev => { if (ev.target === box) keep(); });
     setTimeout(() => { const k = box.querySelector('#discardKeep'); if (k && k.focus) k.focus(); }, 0);
   }
+  function sheetOnOwnEntry_() {   // the current history entry is one this page load pushed for a sheet
+    try { const s = window.history ? history.state : null; return !!(s && s.opsSheet === sheetHistId_); } catch (e) { return false; }
+  }
   function sheetPushHistory_() {
+    if (sheetHistBack_ || sheetOnOwnEntry_()) return;   // the entry is there already, or is pushed when the page's own step lands
     try {
-      if (!sheetHist_ && window.history && typeof history.pushState === 'function') { history.pushState({ opsSheet: 1 }, ''); sheetHist_ = true; }
+      if (window.history && typeof history.pushState === 'function') history.pushState({ opsSheet: sheetHistId_ }, '');
     } catch (e) { /* no history: Back leaves the page as it always did */ }
   }
-  function sheetDropHistory_() {
-    if (!sheetHist_) return;
-    sheetHist_ = false;
-    sheetHistSkip_++;
-    try { history.back(); } catch (e) { sheetHistSkip_--; }
+  function sheetDropHistory_() {   // a moment after the last sheet closed, step off its entry (only from the page's own entry)
+    clearTimeout(sheetHistTimer_);
+    sheetHistTimer_ = setTimeout(() => {
+      sheetHistTimer_ = null;
+      if (sheetOpen_ || sheetHistBack_ || !sheetOnOwnEntry_()) return;
+      sheetHistBack_ = true;
+      try { history.back(); } catch (e) { sheetHistBack_ = false; return; }
+      // Landed with no popstate (it has moved off the entry): done. Still on the entry: it is still on its way, so wait.
+      setTimeout(() => { if (sheetHistBack_ && !sheetOnOwnEntry_()) sheetHistLanded_(); }, 1500);
+    }, 300);
+  }
+  function sheetHistLanded_() {   // the page's own step has landed: a sheet opened meanwhile gets its entry now
+    sheetHistBack_ = false;
+    if (sheetOpen_) sheetPushHistory_();
+  }
+  function sheetHistShown_(ev) {   // the page shown again from the back-forward cache: no step of its own can still be on its way
+    if (!ev || !ev.persisted) return;
+    sheetHistBack_ = false;
+    if (sheetOpen_) sheetPushHistory_(); else if (sheetOnOwnEntry_()) sheetDropHistory_();
   }
   if (isOpsApp_()) {
     $('sheetClose').onclick = requestCloseSheet_;
@@ -2155,12 +2177,13 @@
       if (ask) ask.remove(); else requestCloseSheet_();
     });
     window.addEventListener('popstate', () => {
-      if (sheetHistSkip_) { sheetHistSkip_--; return; }
-      if (!sheetHist_ || !sheetOpen_) return;
-      sheetHist_ = false;                       // Back used the entry up
-      if (sheetChanged_()) { sheetPushHistory_(); askDiscard_(); } else closeSheet();
+      if (sheetHistBack_) { sheetHistLanded_(); return; }          // the page's own step
+      if (sheetOnOwnEntry_()) { if (!sheetOpen_) sheetDropHistory_(); return; }   // Forward onto the entry: nothing to close
+      if (!sheetOpen_) return;
+      if (sheetChanged_()) { sheetPushHistory_(); askDiscard_(); } else closeSheet();   // Back off the sheet's entry
     });
   }
+  if (isOpsApp_()) window.addEventListener('pageshow', sheetHistShown_);
 
   // ── One confirm sheet (card S4; ADR-0040, "Changed (Dec 6): one confirm sheet, one reason rule") ──
   // Operations app only: inside Apps Script every confirm( of the page stays as it is. Each action the older screens

@@ -2956,3 +2956,14 @@ one plain sentence under the boxes and nothing is sent, a blank Save is refused 
 one call that updates it in place, and the message says what happened ("Scheduled 09:00–17:00", "Changed to
 10:00–18:00", "No change"). The Apps Script app is unchanged. New suite `ui-schedule-save`, seen failing first;
 `ui-confirm`, `ui-no-rate` and `ui-schedule-corrections` changed where they compared the cell sheet with a frozen copy.
+
+**A pop-up sheet never takes you out of the app (Dec 11, card K8).** A design reviewer found, on the live code in
+Chromium, that on the Receipts screen Keep the draft and Set aside sent the browser Back, out of the app, every
+time. A sheet closed and the next opened in the same tick: the step back off the first sheet's history entry landed
+after the second sheet had pushed its own, so the page's count of its own steps no longer matched the history and
+the next close stepped one entry too far. Now one history entry, this page load's own, sits under any open sheet,
+is reused by the next sheet, and is stepped off only once no sheet has been open for a moment; nothing is pushed
+while that step is on its way, and no step is counted. Back with a sheet open closes it (or asks if something was
+typed); Back with none open leaves the app as it always did. Operations app only; Apps Script is unchanged. New
+suite `ui-sheet-history` (a small browser history, Chromium's and WebKit's timing), seen failing first; `ui-phone`
+changed where it lifted the old variables and expected the step back at once. ADR-0040 has a dated section.

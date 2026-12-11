@@ -962,6 +962,17 @@ is unchanged and a frozen copy pins that. Checks at landing: ops tests 7,475 pas
 passed, 0 failed, 0 not ported; root suites 6,218 assertions in 64 suites under UTC and America/Toronto; docs
 guard 479.
 
+**Card K8 landed (Dec 11), on the working branch only.** In the Operations app a pop-up sheet can no longer send
+the browser out of the app. One history entry, this page load's own, sits under any open sheet and is reused by
+the next one; the page steps off it only after 300 ms with no sheet open, never pushes while that step is on
+its way, and counts nothing (ADR-0040 has a dated section). Back with a sheet open still closes it, or asks if
+something was typed. What a person may notice: a Back pressed within 300 ms of a sheet closing may need one more
+press; after a reload made with a sheet open, the first Back reloads the app. Proven in a model of Chromium's
+and WebKit's timing and in Chromium itself; **not tried on a real iPhone**, which is the owner's check. Checks
+at landing, with K7: ops tests 7,475 passed and 1 skipped; parity 1020 passed, 0 failed, 0 not ported; root
+suites 6,409 assertions in 65 suites under UTC and America/Toronto; docs guard 480. The two fixes were not run
+together in a browser by the orchestrator.
+
 **A number that changes at the switch:** the first real dry run (P4-04) left 4 settings rows out on purpose.
 Once the Sheet's `config` tab has the two freeze settings (`app_read_only`, `app_moved_to_url`: card K1), the
 import leaves 6 out, and the check lists the two new ones as "old-app setting …". The runbook compares against

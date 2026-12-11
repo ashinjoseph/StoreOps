@@ -163,6 +163,13 @@ table.
   closes without asking because the sheet's own code calls `closeSheet()`, which
   never asks. The check is one general function (`sheetChanged_`) beside
   `openSheet`/`closeSheet`; the sheet's author writes nothing for it.
+  **No sheet ever takes the person out of the app** (card K8): at most one history
+  entry belongs to the sheets, this page load's own (its state carries an id made at
+  load); the next sheet reuses it, nothing is pushed while the page's own step back is
+  on its way, and the page steps off it only when no sheet has been open for 300 ms,
+  and only from that entry. Back with a sheet open closes it (or asks); with none open
+  it leaves the app as before. No count of `history.back()` calls is kept
+  ([ADR-0040](../adr/0040-a-tap-is-answered-by-the-page-before-the-server.md#changed-dec-11-one-sheet-entry-never-a-counted-step)).
   A sheet is a column (header, a body that scrolls, the action row that stays at the
   bottom above the home bar) on the dynamic viewport. Fields are 16 px or more and
   the viewport lets the person pinch-zoom; no text is under 12 px; every button is
@@ -224,11 +231,20 @@ table.
 | `ops/test/page-cache.test.ts` | card R8: the app page is `no-cache` with its ETag (a 304 on a repeat open); anything without an ETag, and the public pages, stay `no-store` |
 | `ops/test/staging-config.test.ts` | the staging Worker's bindings and buckets, and (card R8) the placement region in both environments |
 | `ui-phone` | card S3: the card's CSS all under `html.ops-app` (sticky name column's cause, masked PIN, the sheet as a column with its buttons kept, 44 px, 16 px, 12 px floor list made from the page's own CSS); the discard question as sequences on a small sheet and on the real missed-shift and till-correction sheets (typed then backdrop / ✕ / Cancel / Escape / Back asks; Keep editing keeps; Discard closes; untouched closes at once; a save closes without asking; a body drawn again does not reset what the sheet opened with; a figure typed in the first 60 ms counts); the R3 in-place sign-in returns to the same values; the PIN fields and the viewport changed at run time in the Operations app only; Apps Script's `openSheet`/`closeSheet` byte for byte (frozen `_lib/sheet-before-s3.txt`) |
+| `ui-sheet-history` | card K8: the page's real sheet code over a small browser history (entries, an index, `pushState` that truncates, a `back()` that lands later, its target taken when asked as Chromium does or when it lands as WebKit does, a step that never lands, a reload on a stale entry): every flow that closes a sheet and opens another (same tick, after a call, over an open sheet, a confirm sheet, closed twice, a failed call's handler, the in-place sign-in) never reaches the page before the app; once still, one Back leaves; Back with a sheet open closes it or asks; Apps Script adds no entry or listener |
 | `ui-dates` | a day shown on the right day and "today" Toronto's, in four process time zones |
 | `ui-money-format` | thousands separators in the Operations app; Apps Script's text unchanged |
 
 ## History
 
+- **Dec 11, 2026 (card K8, a design reviewer, Dec 10):** in the Operations app a sheet
+  never takes the person out of the app. On the Receipts screen, Keep the draft and Set
+  aside went Back out of the app every time: a sheet closed and another opened in the
+  same tick, the step back off the first sheet's history entry landed after the second
+  pushed its own, and a later step went one entry too far. Now one entry, this page
+  load's own, is kept under any open sheet and reused, and stepped off only when no
+  sheet has been open for a moment; nothing is counted
+  ([ADR-0040](../adr/0040-a-tap-is-answered-by-the-page-before-the-server.md#changed-dec-11-one-sheet-entry-never-a-counted-step)).
 - **Dec 2026 (card K1):** the old app can be frozen after the move (`app_read_only`): every `rpc*` is listed once as a read or a write in `RPC_ACCESS_`, a write refuses first with one sentence, signing in and out still work and leave no audit row then, and every screen shows a read-only line ([read-only mode](read-only-mode.md), [ADR-0044](../adr/0044-the-old-app-is-frozen-by-one-setting.md)).
 
 - **Dec 6, 2026 (card S4, review B5):** one confirm sheet, `confirmSheet_`, replaces

@@ -168,3 +168,52 @@ is (a frozen copy of the ten functions that hold one is compared byte for byte, 
   argument on the same call is written in the same transaction as the change.
 - **A per-screen confirm for each place:** twelve copies of the same sheet; one function keeps the words, the focus
   and the double-tap guard the same everywhere.
+
+## Changed (Dec 11): one sheet entry, never a counted step
+
+A design reviewer found (Dec 10, Chromium, the live code) that on the Receipts screen **Keep the draft** and **Set
+aside** took the browser out of the app, every time. The Dec 6 change pushed an entry when a sheet opened and stepped
+back with `history.back()` the moment it closed, keeping a count of its own steps to ignore their `popstate`. A step
+back lands later. When the next sheet opened in the same tick (the receipt sheet's *Enter the figures by hand*, the
+review's *Set aside*), its entry was pushed before the step landed; Chromium had taken the step's target from the
+entry it knew when the step was asked, so it landed on the app's own entry, the count was used up, and the page
+believed the new sheet still had its entry. Closing that sheet stepped back once more: off the app, onto the page
+before it (a `historyDifferentDocument` navigation in the reviewer's trace).
+
+**Decision.** At most one history entry belongs to the sheets, and it is this page load's own: its state carries an
+id made when the page loads. A sheet that opens while the page is on that entry reuses it; no entry is pushed while
+the page's own step back is on its way (the sheet gets its entry when the step lands). The page steps off the entry
+only when no sheet has been open for 300 ms, and only from that entry. A `popstate` while the page's own step is on
+its way is that step; any other `popstate` that leaves the entry with a sheet open is Back, which closes the sheet or
+asks, as before. Nothing counts steps. A page shown again from the back-forward cache drops the "on its way" mark
+(no step of its own can still be pending there). Operations app only; Apps Script's `openSheet` and `closeSheet` are
+the old code byte for byte, and its page adds no history listener.
+
+**Why it cannot leave the app (to check against the HTML history rules).** The page calls `history.back()` in one
+place, and only when (a) `history.state` is this load's own sheet entry, which the page pushed with `pushState` from
+an entry of the same document (a push truncates what is ahead, and nothing is pushed from the sheet entry itself, so
+the entry just before it is always this document's); (b) no step of its own is on its way; (c) no sheet is open.
+Between that call and its landing the page pushes nothing, so the list of entries is the same when the step is asked
+and when it lands: a target taken at either time (Chromium takes it when asked; WebKit's scheduled history
+navigation and the standard's traversal queue take it when it runs) is the entry just before the sheet entry, a
+same-document entry of the app. The page never pushes while it is not on the app's document, and a reload makes a
+new id, so an entry left by an earlier load is never taken for this one's: the page never steps from it.
+What remains is the person's own Back: a Back pressed in the 300 ms after a sheet closed is a Back with no sheet
+open, and where it crosses the page's step it can leave the app, which is what that Back does anyway.
+
+**What a person notices.** Back with a sheet open closes it (or asks); Back with no sheet open, once the sheet has
+been closed for a moment, leaves the app as it always did, with no extra press. Back pressed within 300 ms of a
+sheet closing either leaves the app or needs one more press. After a reload made while a sheet was open, the
+earlier load's entry stays in the history: the first Back with no sheet open goes to it (the app loads again)
+rather than out of the app; the page cannot remove an entry, only step off it, and stepping across documents would
+reload the app by itself. Back between screens (with no sheet open) is unchanged and is a later card's.
+
+### Alternatives (this change)
+
+- **Keep the count and fix its timing:** the count of steps on their way is only right if every engine fires one
+  `popstate` per step, in order, and never cancels one; Chromium and WebKit already differ on where a step lands when
+  a push comes between. Reading `history.state` needs no count.
+- **Never step back (leave the entry and make it harmless):** safe, but every sheet would cost an extra Back press
+  to leave the app afterwards; stepping off after a quiet moment gives that press back without risk.
+- **`history.go(-n)` to the app's entry, or `replaceState` instead of a push:** the first is a counted step again;
+  the second gives Back nothing to close the sheet with.
