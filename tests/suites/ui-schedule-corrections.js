@@ -39,7 +39,7 @@ t.ok('this process is not in Toronto (so a browser-zone instant would be caught)
 const NEEDED = ['esc', 'money', 'isOpsApp_', 'scheduleCellOffers_', 'managerMayFix_', 'torontoWall_', 'torontoToday_', 'torontoInstant_',
   'torontoLocalValue_', 'instantFromLocal_', 'correctionPrefill_', 'owedText_', 'dayCorrectionHTML_', 'correctionHoursText_',
   'openDayCorrection_', 'editScheduleCell', 'scheduleTarget_', 'scheduleRoles_', 'scheduleStillOpen_', 'openStartedStill_',
-  'giveShiftPeople_', 'openGiveShift_', 'renderScheduleTab', 'loadScheduleTab', 'mondayOf', 'isoDate', 'addDays', 'todayMidnight', 'dayDate_'];
+  'giveShiftPeople_', 'openGiveShift_', 'renderScheduleTab', 'scheduleShowToday_', 'loadScheduleTab', 'mondayOf', 'isoDate', 'addDays', 'todayMidnight', 'dayDate_'];
 // Since card R3 the Schedule screen's "today" and "this week" are Toronto's in the Operations app (todayMidnight);
 // the frozen copy (before R3 and R4) reads the device's day. So the frozen Operations-app world is given a clock
 // whose "now" is noon on Toronto's day: the comparison then holds at every hour and in every process time zone.
@@ -64,6 +64,7 @@ H.uiScripts().forEach(([label, js]) => {
       get innerHTML() { return viewHTML; },
       set innerHTML(h) { viewHTML = h; dom = DOM.fromHTML(h); },
       querySelectorAll: () => [],
+      querySelector: () => null, // card K6: the Operations app looks for today's column to scroll to; this stand-in has no layout
     };
     const w = {
       sheets: [], calls: [], opened: [], toasts: [], reloads: 0,
@@ -366,7 +367,10 @@ H.uiScripts().forEach(([label, js]) => {
     const earlierInProgress = cells.filter(c => c.date === dayBefore && c.status === 'in_progress').length;
     t.ok('Operations app: an earlier day in progress reads "still open: needs an end time" for an admin and a manager (' + flags + ')',
       earlierInProgress === 2 && flags === 2 && (grid({ role: 'manager', ops: true, roles }).match(/still open: needs an end time/g) || []).length === 2);
-    t.ok('Operations app: an employee\'s and a payroll admin\'s grid is the frozen one', ['employee', 'payroll_admin'].every(role => grid({ role, ops: true, roles }) === grid({ role, ops: true, roles, frozen: true })));
+    // Card K6 changed three things in the Operations app only: the differ flag's words, a line saying the days scroll,
+    // and the scroll to today (not markup). Put the first two back and the grid is the frozen one (ui-schedule-phone.js pins them).
+    const k6Undone = h => h.replace(/<div class="sched-swipe">[^<]*<\/div>/g, '').replace(/⚠︎ hours differ/g, '⚠︎ sched≠worked');
+    t.ok('Operations app: an employee\'s and a payroll admin\'s grid is the frozen one (but for card K6\'s two wordings)', ['employee', 'payroll_admin'].every(role => k6Undone(grid({ role, ops: true, roles })) === grid({ role, ops: true, roles, frozen: true })));
     t.ok('Operations app: names are escaped on the grid', adminGrid.indexOf('<img') === -1);
 
     // A manager's sheet: an admin's on an employee's cell, their own row and another manager's (card R5); the Apps Script one on an admin's.

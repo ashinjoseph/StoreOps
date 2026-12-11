@@ -282,13 +282,17 @@ name.
   stores it blank, and the Schedule calls answer `rateAtAttendance: null` for
   such a day. Everything else the close writes is as before. The Schedule cell
   sheet shows no rate and is unchanged in both apps.
-- **The names stay beside the days** (Operations app, card S3): the Schedule grid
-  is as wide as its columns (`width: max(100%, 740px)`: 96 px for the names, 92 px a
-  day), because the name cell is `position: sticky; left: 0` and a sticky element
-  cannot leave the box it sits in. At 320 the names wrap (they are not cut) and the
-  first day is whole beside them; a fading edge on the right shows that the grid
-  scrolls and is gone at the end. The markup of the grid is unchanged in both apps
-  (`ui-schedule-corrections` holds it).
+- **The names stay beside the days, and only whole days show** (Operations app, cards S3 and K6): the
+  Schedule grid is as wide as its columns (a 64 px name column and seven days), because the name cell is
+  `position: sticky; left: 0` and a sticky element cannot leave the box it sits in. The scroll box is a size
+  container; the days share what the names leave of it equally, N to the screen: the most that keep a day 88 px
+  wide (what `SCHEDULED` and `09:00–23:00` need at 12 px): 2 below 328 px of box (a 320 phone), 3 from 328 (360,
+  375 and 390 phones), 4 from 416, and all 7 from 680, where nothing scrolls. Scrolling snaps to days and a stop
+  lands beside the names. Nothing a cell says leaves it: its text wraps, a status pill wraps (`IN / PROGRESS`) rather
+  than runs on, and the differ flag reads `⚠︎ hours differ` (the old `sched≠worked` ran into the next day). A cell is
+  44 px or more high; the whole cell is the tap target. A week opens with today's column beside the names (the last
+  whole run when today is near the end), another week at its Monday; a line says the days scroll. In Apps Script the
+  grid is byte for byte what it was (`ui-schedule-phone` holds it against a frozen copy).
 
 ## Code map
 
@@ -312,7 +316,8 @@ name.
 | `ops/test/day-correction-unchanged.test.ts` | card S1, through the real router: a day closed at 16:00:37 and opened at 08:00:12, corrected with the times the sheet sends (to the minute), keeps its times to the second and its hours; a real edit still changes them |
 | `ops/test/attendance.test.ts` | the Operations app's port of the schedule calls |
 | `ops/test/no-rate.test.ts` | the till close stores a blank rate blank, a real 0 as 0 and a rate as itself, every other column as before; the Schedule answers for people with a rate pinned against the pre-change code (card P4-11b) |
-| `ui-phone` | card S3: the sticky name column's cause fixed (the grid as wide as its columns, the name cell still sticky), the fading edge, the wrapped names; all under `html.ops-app` |
+| `ui-phone` | card S3: the name cell still `position: sticky; left: 0`; the grid's own rules moved to card K6 |
+| `ui-schedule-phone` | card K6: the CSS under `html.ops-app` (whole days: the number of days to the screen worked out from the rules for every width 320 to 1400, at least 88 px a day and the most that fit; snapping; 44 px cells; no text under 12 px; wrapping inside the cell); Apps Script's grid byte for byte the frozen `_lib/schedule-grid-before-k6.txt` for every role and week and no extra statement; the Operations app's grid is that grid but for the differ flag's words and the line saying the days scroll; the same cells tappable for the same roles; today beside the names on this week, Monday on another, behind `isOpsApp_()` |
 | `ui-no-rate` | the Schedule cell sheet byte-identical to a frozen copy in both apps, for every role |
 
 The Apps Script side has no dedicated suite yet; attendance is exercised
@@ -322,6 +327,12 @@ state machine and the paid-day guard is on the
 
 ## History
 
+- **Dec 11, 2026 (card K6, the owner):** the Schedule on a phone, in the Operations app. The owner, the day
+  after going live: "a bit difficult to operate". At 390 wide a flag ran out of its day into the next, a time was
+  cut by the screen's edge, today was off to the right and three days and a sliver of a fourth showed (9 labels
+  past their cell on the test week, measured). Now: whole days only (3 at 390, 2 at 320), snapping; a narrower
+  name column; labels that wrap inside their cell (`⚠︎ hours differ`); the week opens at today; a line says the days
+  scroll; 0 labels past their cell. Apps Script is unchanged.
 - **Dec 2026 (card S1):** opening a day's correction and saving it unchanged no
   longer moves its hours by 0.01 (the server compares before writing).
 - **Dec 6, 2026 (card S3, the mobile review):** on a phone the name column stays in

@@ -89,12 +89,9 @@ H.uiScripts().forEach(([label, js]) => {
     {
       const stickyBase = /\.schedule-staff-cell \{[^}]*position: sticky; left: 0;/.test(html);
       t.ok(label + ': the name cell is position: sticky; left: 0 (as it was)', stickyBase);
-      t.eq(label + ': the grid is at least as wide as its columns (so the sticky cell has room to stay): width max(100%, 740px)', decl(rules, 'html.ops-app .schedule-grid', 'width'), ['max(100%, 740px)']);
-      const cols = decl(rules, 'html.ops-app .schedule-grid', 'grid-template-columns')[0] || '';
-      t.ok(label + ': 96 px for the names and seven day columns of at least their share (96 + 7 x 92 = 740)', /^96px repeat\(7, minmax\(0, 1fr\)\)/.test(cols));
-      t.ok(label + ': the scrolling side has a fading edge that moves with the content (gone at the end), and the name column an edge of its own',
-        /local/.test((decl(rules, 'html.ops-app .schedule-scroll', 'background') || [''])[0]) && /box-shadow/.test((decl(rules, 'html.ops-app .schedule-staff-cell', 'box-shadow') || [''])[0] ? 'box-shadow' : ''));
-      t.ok(label + ': names wrap and are not cut (no min-width of 110 px, anywhere-wrap)', decl(rules, 'html.ops-app .schedule-staff-cell', 'min-width')[0] === '0' && decl(rules, 'html.ops-app .schedule-staff-cell', 'overflow-wrap')[0] === 'anywhere');
+      // The grid's width, its columns, the edge and the names' wrapping moved to card K6 (the Schedule on a phone):
+      // ui-schedule-phone.js pins them, with the rest of that card's CSS.
+      t.ok(label + ': the S3 block no longer sets the Schedule grid\'s width or columns (card K6 owns them)', !/\.schedule-grid \{/.test(block) && !/\.schedule-scroll \{/.test(block));
     }
 
     // The PIN is masked.

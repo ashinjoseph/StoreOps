@@ -2936,3 +2936,12 @@ memory-exhaustion denial of service; reached only through wrangler's local dev s
 7.1.2 (command injection when starting batch files on Windows; pulled in by the MCP SDK for a transport the app
 never uses, and a Worker cannot start a process). With them wrangler moves from 4.168.0 to 4.172.1. Only
 `ops/package-lock.json` changes. Neither finding was in code the deployed app runs; `npm audit` now reports none.
+
+**The Schedule works on a phone (Dec 11, card K6).** The owner, the day after the Operations app went live: the
+schedule screen was difficult to operate. At 390 px a flag ran past its day into the next, a time was cut by the
+screen's edge, today was off to the right, three days and a sliver of a fourth showed, and the names took a
+quarter of the width. Now the screen shows whole days only (3 at 390, 2 at 320; all 7 on a wide screen), scrolling
+snaps to a day, the name column is 64 px, every label stays inside its cell (the flag reads "hours differ"), a cell
+is 44 px or more high, the week opens at today, and a line says the days scroll. Operations app only; Apps Script is
+unchanged. New suite `ui-schedule-phone`, seen failing first; `ui-phone` and `ui-schedule-corrections` changed where
+they pinned the old grid.

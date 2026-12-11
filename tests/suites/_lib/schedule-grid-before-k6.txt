@@ -1,0 +1,95 @@
+// Frozen copy of renderScheduleTab as it was at commit 8892085, before card K6 (the Schedule screen on a phone).
+// ui-schedule-phone.js runs it against the current page inside Apps Script and requires byte-identical output for every
+// role, and against the Operations app, where only the three changes of card K6 may differ.
+function renderScheduleTab(data) {
+    const view = $('view-schedule');
+    const ws = new Date(data.weekStart + 'T00:00:00');
+    const we = new Date(data.weekEnd + 'T00:00:00');
+    const wsLabel = ws.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) +
+                    ' – ' + we.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const thisWeek = isoDate(mondayOf(todayMidnight()));
+    const isThisWeek = data.weekStart === thisWeek;
+
+    let html = '<div class="week-nav">' +
+      '<button class="week-nav-btn" id="weekPrev">‹</button>' +
+      '<div style="text-align:center">' +
+        '<div class="week-label">' + esc(wsLabel) + '</div>' +
+        (isThisWeek ? '<div style="font-size:11px;color:#6a6e79;margin-top:2px;font-weight:500">This week</div>'
+                    : '<div class="week-today-link" id="weekToday">Jump to this week</div>') +
+      '</div>' +
+      '<button class="week-nav-btn" id="weekNext">›</button>' +
+    '</div>';
+
+    if (data.staff.length === 0) {
+      html += '<div class="empty"><div class="empty-icon">👥</div>No active staff. Add staff in the spreadsheet first.</div>';
+      view.innerHTML = html;
+      return;
+    }
+
+    // Grid: header row + one row per staff
+    const cols = '110px repeat(7, 1fr)';
+    html += '<div class="schedule-scroll"><div class="schedule-grid" style="grid-template-columns:' + cols + '">';
+    html += '<div class="schedule-head schedule-staff-cell">Staff</div>';
+    const todayStr = isoDate(todayMidnight());
+    data.days.forEach(d => {
+      const isToday = d.date === todayStr;
+      html += '<div class="schedule-head' + (isToday ? ' schedule-today' : '') + '">' + esc(d.dayName) +
+              '<div style="font-size:10px;font-weight:500;color:#8a8e98">' + esc(d.date.slice(-2)) + '</div></div>';
+    });
+    data.staff.forEach(staff => {
+      html += '<div class="schedule-staff-cell">' + esc(staff.name) + '</div>';
+      data.days.forEach(d => {
+        const cell = data.cells.find(c => c.staffId === staff.staffId && c.date === d.date);
+        const isToday = d.date === todayStr;
+        html += '<div class="schedule-cell' + (isToday ? ' schedule-today' : '') +
+                '" data-staff-id="' + esc(staff.staffId) + '" data-date="' + esc(d.date) + '">';
+        if (cell && cell.status) {
+          html += '<div class="sched-status sched-' + esc(cell.status) + '">' + esc(cell.status.replace('_',' ')) + '</div>';
+          if (cell.scheduledStart && cell.scheduledEnd) {
+            html += '<div class="sched-time">' + esc(cell.scheduledStart) + '–' + esc(cell.scheduledEnd) + '</div>';
+          } else if (cell.hoursWorked) {
+            html += '<div class="sched-time">' + cell.hoursWorked.toFixed(2) + 'h</div>';
+          }
+          if (cell.scheduledHours > 0 && cell.actualHours > 0 &&
+              Math.abs(cell.scheduledHours - cell.actualHours) >= 0.01) {
+            if (cell.hoursBasis) {
+              html += '<div class="sched-flag sched-flag-ok" title="Reviewed — hours set to ' +
+                esc(cell.hoursBasis) + '">✓ ' + esc(cell.hoursBasis) + '</div>';
+            } else {
+              html += '<div class="sched-flag" title="Scheduled ' + cell.scheduledHours.toFixed(2) +
+                'h vs worked ' + cell.actualHours.toFixed(2) + 'h — tap to adjust">⚠︎ sched≠worked</div>';
+            }
+          }
+        } else {
+          html += '<div class="sched-empty">—</div>';
+        }
+        if (isOpsApp_() && scheduleStillOpen_(cell, d.date, state.me.role, torontoToday_())) {
+          html += '<div class="sched-flag">still open: needs an end time</div>';
+        }
+        html += '</div>';
+      });
+    });
+    html += '</div></div>';
+
+    const role = state.me.role;
+    const canEdit = role === 'admin' || role === 'manager';
+    if (canEdit) {
+      html += '<div style="font-size:11px;color:#6a6e79;text-align:center;margin-top:10px">Tap any cell to schedule or edit</div>';
+    }
+
+    view.innerHTML = html;
+
+    $('weekPrev').onclick = () => { haptic(); state.weekStart = addDays(state.weekStart, -7); loadScheduleTab(); };
+    $('weekNext').onclick = () => { haptic(); state.weekStart = addDays(state.weekStart, 7); loadScheduleTab(); };
+    const todayLink = $('weekToday');
+    if (todayLink) todayLink.onclick = () => { haptic(); state.weekStart = mondayOf(todayMidnight()); loadScheduleTab(); };
+
+    if (canEdit) {
+      view.querySelectorAll('.schedule-cell').forEach(cell => {
+        cell.onclick = () => {
+          haptic();
+          editScheduleCell(cell.dataset.staffId, cell.dataset.date, data);
+        };
+      });
+    }
+  }

@@ -1220,28 +1220,13 @@
   /* ── Operations app only (card S3): the app on a phone ──────────────────────────────────────
      Everything from here to "end of card S3" hangs off html.ops-app: Apps Script gets none of it. A test reads every
      selector, and reads the viewport and the PIN fields' changes at run time (isOpsApp_()).
-       1. The Schedule's name column stays beside the days while the grid scrolls sideways. position: sticky
-          is held inside the box of the element it sits in (the grid), and the grid was only as wide as the
-          screen while its days ran on past it: the grid is now as wide as its columns (96 px for the names, 92 px for each day, more where the screen is wider).
+       1. The Schedule on a phone: card K6, below.
        2. The PIN is not shown (-webkit-text-security; the field is type=text so no password manager is offered
           it, and the page falls back to type=password where the property does not exist: see opsHidePin_).
        3. A sheet is a column: header, a body that scrolls, and the buttons, which stay at the bottom above the
           home bar. The height follows the visible screen (dvh), so the address bar does not hide the buttons.
        4. Nothing under 12 px of text, no field under 16 px (iOS zooms the page on focus below that: the page
           also lets the person pinch-zoom, see opsViewport_), and every button at least 44 x 44. */
-  html.ops-app .schedule-scroll {
-    overscroll-behavior-x: contain;
-    /* A fading edge on the side that scrolls: the cover moves with the content, so at the end it hides the shadow. */
-    background:
-      linear-gradient(to left, #fff 25%, rgba(255,255,255,0)) 100% 0 / 36px 100% no-repeat local,
-      linear-gradient(to left, rgba(26,37,64,0.22), rgba(26,37,64,0)) 100% 0 / 20px 100% no-repeat scroll,
-      #fff;
-  }
-  html.ops-app .schedule-grid { width: max(100%, 740px); grid-template-columns: 96px repeat(7, minmax(0, 1fr)) !important; }
-  html.ops-app .schedule-staff-cell { min-width: 0; overflow-wrap: anywhere; box-shadow: 4px 0 6px -3px rgba(26,37,64,0.22); }
-  html.ops-app .schedule-head.schedule-staff-cell { z-index: 2; }
-  html.ops-app .sched-status { white-space: normal; text-align: center; }
-
   html.ops-app .pin-hidden { -webkit-text-security: disc; }
 
   html.ops-app .sheet { display: flex; flex-direction: column; overflow: hidden; max-height: 92vh; max-height: 92dvh; padding-bottom: 0; }
@@ -1357,6 +1342,60 @@
     font-size: 12px;
   }
   /* end of card S3 */
+
+  /* ── Operations app only (card K6): the Schedule on a phone ───────────────────────────────
+     The owner, the day after going live: the schedule screen is difficult to operate. Measured at 390 and 320 wide:
+     a flag ran out of its day into the next, a time was cut by the edge, today was off the screen, three days and a
+     sliver of a fourth showed, and the names took more than a quarter of the width. What this block does, for
+     Apps Script nothing (every selector hangs off html.ops-app; the script changes hang off isOpsApp_()):
+       1. Whole days only. The scroll box is a size container; the name column is 64 px and the days share the rest
+          equally, N of them to the screen, N being the most that keep a day 88 px wide (what "SCHEDULED" and
+          "09:00–23:00" need at 12 px): 2 below 328 px, 3 from 328 (360 and 390 phones), 4 from 416, and so on to 7
+          from 680, where the week fits and nothing scrolls. The grid is as wide as its columns, so the sticky name
+          column has room to stay (position: sticky is held inside the grid) and, with scroll-padding, a day that stops
+          after a swipe stops beside the names, never under them. Scrolling snaps to day boundaries.
+       2. Nothing leaves its cell: cell text wraps anywhere, a status pill wraps (IN / PROGRESS) rather than runs on.
+       3. A cell is at least 44 px high, so a person with nothing all week takes one short row. The tap target is the
+          cell (card R8 already dims it on press). */
+  html.ops-app .schedule-scroll {
+    container-type: inline-size;
+    scroll-snap-type: x mandatory;
+    scroll-padding-left: 64px;
+    overscroll-behavior-x: contain;
+    /* A fading edge on the side that scrolls: the cover moves with the content, so at the end it hides the shadow. */
+    background:
+      linear-gradient(to left, #fff 25%, rgba(255,255,255,0)) 100% 0 / 36px 100% no-repeat local,
+      linear-gradient(to left, rgba(26,37,64,0.22), rgba(26,37,64,0)) 100% 0 / 20px 100% no-repeat scroll,
+      #fff;
+  }
+  html.ops-app .schedule-grid {
+    --sched-nw: 64px;
+    --sched-n: 2;
+    --sched-dw: calc((100vw - 32px - var(--sched-nw)) / 3);
+    width: calc(var(--sched-nw) + 7 * var(--sched-dw));
+    grid-template-columns: var(--sched-nw) repeat(7, var(--sched-dw)) !important;
+  }
+  @supports (width: 1cqw) {
+    html.ops-app .schedule-grid { --sched-dw: calc((100cqw - var(--sched-nw)) / var(--sched-n)); }
+  }
+  @container (min-width: 328px) { html.ops-app .schedule-grid { --sched-n: 3; } }
+  @container (min-width: 416px) { html.ops-app .schedule-grid { --sched-n: 4; } }
+  @container (min-width: 504px) { html.ops-app .schedule-grid { --sched-n: 5; } }
+  @container (min-width: 592px) { html.ops-app .schedule-grid { --sched-n: 6; } }
+  @container (min-width: 680px) { html.ops-app .schedule-grid { --sched-n: 7; } }
+  html.ops-app .schedule-grid > div { padding: 6px 3px; min-width: 0; }
+  html.ops-app .schedule-grid > .schedule-head { padding: 8px 3px; scroll-snap-align: start; }
+  html.ops-app .schedule-grid > .schedule-cell { min-height: 44px; scroll-snap-align: start; }
+  html.ops-app .schedule-grid > .schedule-staff-cell {
+    padding: 6px; font-size: 13px; line-height: 1.25; overflow-wrap: anywhere; scroll-snap-align: none;
+    box-shadow: 3px 0 5px -3px rgba(26,37,64,0.22);
+  }
+  html.ops-app .schedule-grid > .schedule-head.schedule-staff-cell { z-index: 2; font-size: 12px; padding: 8px 6px; }
+  html.ops-app .schedule-cell > div { max-width: 100%; overflow-wrap: anywhere; line-height: 1.25; }
+  html.ops-app .sched-status { box-sizing: border-box; white-space: normal; text-align: center; padding: 2px 4px; letter-spacing: 0; border-radius: 10px; line-height: 1.2; }
+  html.ops-app .sched-swipe { display: none; font-size: 12px; color: #6a6e79; text-align: center; margin-top: 10px; }
+  @media (max-width: 711px) { html.ops-app .sched-swipe { display: block; } }
+  /* end of card K6 */
 
   /* ── Operations app only (card R8): a tap is seen at once ───────────────────────────────
      Everything the finger can press dims the moment it lands: opacity and brightness only, so nothing moves
@@ -3599,7 +3638,9 @@
                 esc(cell.hoursBasis) + '">✓ ' + esc(cell.hoursBasis) + '</div>';
             } else {
               html += '<div class="sched-flag" title="Scheduled ' + cell.scheduledHours.toFixed(2) +
-                'h vs worked ' + cell.actualHours.toFixed(2) + 'h — tap to adjust">⚠︎ sched≠worked</div>';
+                'h vs worked ' + cell.actualHours.toFixed(2) + 'h — tap to adjust">' +
+                // Operations app, a phone: two short lines inside the day (card K6).
+                (isOpsApp_() ? '⚠︎ hours differ' : '⚠︎ sched≠worked') + '</div>';
             }
           }
         } else {
@@ -3615,11 +3656,13 @@
 
     const role = state.me.role;
     const canEdit = role === 'admin' || role === 'manager';
+    if (isOpsApp_()) html += '<div class="sched-swipe">Swipe sideways for the other days</div>';
     if (canEdit) {
       html += '<div style="font-size:11px;color:#6a6e79;text-align:center;margin-top:10px">Tap any cell to schedule or edit</div>';
     }
 
     view.innerHTML = html;
+    if (isOpsApp_()) scheduleShowToday_(view);
 
     $('weekPrev').onclick = () => { haptic(); state.weekStart = addDays(state.weekStart, -7); loadScheduleTab(); };
     $('weekNext').onclick = () => { haptic(); state.weekStart = addDays(state.weekStart, 7); loadScheduleTab(); };
@@ -3634,6 +3677,18 @@
         };
       });
     }
+  }
+
+  // Operations app (card K6): the week opens with today's column in view, first beside the names (the last whole
+  // run of days when today is near the end of the week). Only the scroll box moves, never the page. A week with
+  // no today in it stays at its Monday. The columns snap, so the position is always a whole day.
+  function scheduleShowToday_(view) {
+    const box = view.querySelector('.schedule-scroll');
+    const head = view.querySelector('.schedule-head.schedule-today');
+    const names = view.querySelector('.schedule-staff-cell');
+    if (!box || !head || !names) return;
+    const left = head.getBoundingClientRect().left - box.getBoundingClientRect().left + box.scrollLeft - names.getBoundingClientRect().width;
+    box.scrollLeft = Math.max(0, Math.min(left, box.scrollWidth - box.clientWidth));
   }
 
   function editScheduleCell(staffId, date, weekData) {
