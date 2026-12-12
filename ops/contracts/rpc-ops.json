@@ -91,6 +91,7 @@
     { "name": "rpcGetCommissionWeekMarks", "params": ["token"], "roles": ["admin", "payroll_admin"], "needs_session": true },
     { "name": "rpcStartExport", "params": ["token", "input"], "roles": ["admin", "manager", "payroll_admin"], "needs_session": true },
     { "name": "rpcGetAccess", "params": ["token"], "roles": ["admin"], "needs_session": true },
+    { "name": "rpcGetMyAccess", "params": ["token"], "roles": null, "needs_session": true },
     { "name": "rpcSetAccess", "params": ["token", "input"], "roles": ["admin"], "needs_session": true },
     { "name": "rpcSetAccessLabel", "params": ["token", "input"], "roles": ["admin"], "needs_session": true },
     { "name": "rpcSaveAccessLabel", "params": ["token", "input"], "roles": ["admin"], "needs_session": true }

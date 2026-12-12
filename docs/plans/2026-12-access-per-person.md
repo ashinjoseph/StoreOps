@@ -1,6 +1,6 @@
 # Access ticked per person; the role becomes a label
 
-Status: investigated (Dec 12); cards A1 to A3, B1 to B3 and D1 built: the router, every check inside the code and assistant keys decide by ticks (on day one, today's answers). Still to build: the Access screen (C1) and the docs (E1).
+Status: built (Dec 12) on the working branch, not live: cards A1 to D1 (the abilities, the tables, the session, the router and every inside check, the Access screen, assistant keys). The docs card E1 closes it.
 screen for admin, where admin can select or unselect roles or module access for
 any user; we will only keep roles like manager or admin for the sake of
 display". This page is the investigation and the plan to build it.
@@ -106,7 +106,7 @@ is unchanged.
 | B1 (built Dec 12: `ops/src/rpc/router.ts`, `ops/test/router-abilities.test.ts`) | The router checks abilities | A manager ticked for Pay may pay; an admin with Settings unticked is refused; the comparison unchanged | M |
 | B2 (built Dec 12, all areas in one change: `requireAbility`, `holdsMoreThan`, `ops/src/auth/held.ts`; guard `ops/test/no-role-checks.test.ts`) | The inside checks, one area per card (pay; receipts and costs; staff; tills and days, with "whom"; deliveries and exports) | A guard test fails on any role check left outside `auth/` | 5 × S–M |
 | B3 (built Dec 12: `ops/src/modules/access.ts`, `rpcGetAccess`, `rpcSetAccess`, `rpcSetAccessLabel`, `rpcSaveAccessLabel`, migration 0032, `ops/test/access.test.ts`) | Read and change access, with the rails and audit rows; a new person gets their label's ticks; a role change moves the label, never the ticks | Each rail refused in words | M |
-| C1 | The Access screen | Screenshot; ticks and reasons; the More menu follows | M–L |
+| C1 (built Dec 12: `rpcGetMyAccess`, the Access screen in `src/Index.html`, `tests/suites/ui-access.js`) | The Access screen | Screenshot; ticks and reasons; the More menu follows | M–L |
 | D1 (built Dec 12: `ops/src/mcp/keys.ts`, `tools.ts`, `ops/test/mcp-ticks.test.ts`) | Assistant keys follow the ticks | A removed tick applies on the next call | S |
 | E1 | Docs: an ADR ("access is ticked per person; the role is a label"), a component page, AGENTS.md rule 5 | Docs guard green | S |
 

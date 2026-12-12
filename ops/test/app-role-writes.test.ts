@@ -50,7 +50,7 @@ const READ = new Set([
   // card P5-07: deliveries, read
   "rpcGetDeliveries", "rpcGetMyDeliveryRuns",
   // per-person access (card B3), read
-  "rpcGetAccess",
+  "rpcGetAccess", "rpcGetMyAccess",
 ]);
 
 /**

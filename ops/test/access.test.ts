@@ -83,6 +83,12 @@ describe("reading", () => {
     expect(r.result.mine).toEqual([...DAY_ONE.admin].sort());
   });
 
+  it("anyone signed in reads their own ticks and label, and nobody else's", async () => {
+    const r = await call("rpcGetMyAccess", "S_003");
+    expect(r.result).toEqual({ abilities: [], label: "employee", labelName: "Employee" });
+    expect((await call("rpcGetMyAccess", "S_002")).result).toEqual({ abilities: [...DAY_ONE.manager].sort(), label: "manager", labelName: "Manager" });
+  });
+
   it("anyone else is refused (on day one, Access is an admin's)", async () => {
     for (const who of ["S_002", "S_003", "S_006"]) expect((await call("rpcGetAccess", who)).ok, who).toBe(false);
   });

@@ -53,6 +53,7 @@
     "rpcGetLegacyPurchases": "receipts.view",
     "rpcGetLegacySpellings": "receipts.view",
     "rpcGetMe": null,
+    "rpcGetMyAccess": null,
     "rpcGetMyDeliveryRuns": null,
     "rpcGetMyOwedSummary": null,
     "rpcGetMyShiftState": null,

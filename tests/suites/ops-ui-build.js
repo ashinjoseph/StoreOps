@@ -125,7 +125,13 @@ const warmOf = js => js.split('\n').map(warmOfLine).filter(Boolean);
     t.eq('hidden inside Apps Script, even from an admin', tabs('admin', false), ['cash']);
     t.eq('shown to the roles it lists in the Operations app', tabs('admin', true), ['cash', 'settings']);
     t.eq('still by role in the Operations app', tabs('employee', true), ['cash']);
-    t.ok('the drawer uses it', /moreItemsFor_\(MORE_ITEMS, role, isOpsApp_\(\)\)/.test(js));
+    t.ok('the drawer uses it, with the person\'s own ticks', /moreItemsFor_\(MORE_ITEMS, role, isOpsApp_\(\), state\.me\.abilities\)/.test(js));
+    // Card C1: in the Operations app an item that names its tick follows the person's ticks, not their role.
+    const ticked = [{ tab: 'cash', roles: ['admin', 'employee'] }, { tab: 'payroll', roles: ['admin'], ability: 'pay' }, { tab: 'access', roles: ['admin'], opsOnly: true, ability: 'access' }];
+    t.eq('Operations app: a manager given Pay sees Payroll; Access stays hidden', pick(ticked, 'manager', true, ['pay']).map(i => i.tab), ['payroll']);
+    t.eq('Operations app: an admin whose Access was taken away does not see Access', pick(ticked, 'admin', true, ['pay']).map(i => i.tab), ['cash', 'payroll']);
+    t.eq('Operations app, ticks not known yet: by role as before', pick(ticked, 'admin', true).map(i => i.tab), ['cash', 'payroll', 'access']);
+    t.eq('Apps Script: by role, ticks or not', pick(ticked, 'manager', false, ['pay']).map(i => i.tab), []);
     const isOps = new Function('window', H.fnSource(js, 'isOpsApp_') + '; return isOpsApp_();');
     t.eq('the page asks the transport\'s marker', [isOps({}), isOps({ STOREOPS_APP: 'ops' }), isOps({ STOREOPS_APP: 'x' })], [false, true, false]);
     t.ok('the built page keeps both functions', out.indexOf('function moreItemsFor_(') !== -1 && out.indexOf('function isOpsApp_(') !== -1);

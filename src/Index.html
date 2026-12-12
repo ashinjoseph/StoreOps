@@ -1554,6 +1554,7 @@
     <div class="view" id="view-buy"></div>
     <div class="view" id="view-deliveries"></div>
     <div class="view" id="view-myrun"></div>
+    <div class="view" id="view-access"></div>
     <div class="view" id="view-shopping"></div>
     <div class="view" id="view-suppliers"></div>
     <div class="view" id="view-products"></div>
@@ -2624,7 +2625,7 @@
 
   // Tabs accessed only via the "More" drawer (no direct bottom-bar button).
   // Every role gets the More drawer; History/Shopping/Suppliers live there for all.
-  const DRAWER_TABS = ['shopping', 'suppliers', 'products', 'history', 'payroll', 'sales', 'commissions', 'rules', 'cash', 'recon', 'settings', 'staff', 'assistants', 'audit', 'receipts', 'businesses', 'costs', 'buy', 'deliveries', 'myrun'];
+  const DRAWER_TABS = ['shopping', 'suppliers', 'products', 'history', 'payroll', 'sales', 'commissions', 'rules', 'cash', 'recon', 'settings', 'staff', 'assistants', 'audit', 'receipts', 'businesses', 'costs', 'buy', 'deliveries', 'myrun', 'access'];
 
   // Items shown in the "More" drawer, with role visibility.
   const ALL_ROLES = ['admin', 'manager', 'payroll_admin', 'employee'];
@@ -2634,21 +2635,22 @@
     { tab: 'products',    icon: '📦', label: 'Product Master',   meta: 'Cost, sell, margin per product',   roles: ALL_ROLES },
     { tab: 'cash',        icon: '💵', label: 'Cash Handling',    meta: 'Shift takings you\'re holding',    roles: ALL_ROLES },
     { tab: 'history',     icon: '📋', label: 'History',          meta: 'Payment records',                 roles: ALL_ROLES },
-    { tab: 'sales',       icon: '📊', label: 'Sales',            meta: 'Trends, patterns & daily takings', roles: ['admin', 'manager', 'payroll_admin'] },
-    { tab: 'recon',       icon: '⚖️', label: 'Reconcile',        meta: 'Cash & card vs Clover, daily',    roles: ['admin', 'manager', 'payroll_admin'] },
-    { tab: 'payroll',     icon: '💰', label: 'Payroll',          meta: 'Pay owed shifts & bonuses',       roles: ['admin', 'payroll_admin'] },
-    { tab: 'commissions', icon: '🎯', label: 'Commissions',      meta: 'Run engine, approve runs',        roles: ['admin', 'manager', 'payroll_admin'], opsRoles: ['admin', 'payroll_admin'] },
-    { tab: 'rules',       icon: '⚙️', label: 'Commission Rules', meta: 'Create & manage commission rules', roles: ['admin', 'payroll_admin'] },
-    { tab: 'settings',    icon: '🛠️', label: 'Settings',         meta: 'Floats, limits, messages, Clover', roles: ['admin'], opsOnly: true },
-    { tab: 'staff',       icon: '👥', label: 'Staff',            meta: 'Add people, PINs, roles, pay rates', roles: ['admin', 'manager'], opsOnly: true },
-    { tab: 'assistants',  icon: '🤖', label: 'Assistants',       meta: 'Keys for AI assistants (MCP)',     roles: ['admin'], opsOnly: true },
-    { tab: 'audit',       icon: '🔎', label: 'Audit log',        meta: 'Who did what, newest first',       roles: ['admin'], opsOnly: true },
+    { tab: 'sales',       icon: '📊', label: 'Sales',            meta: 'Trends, patterns & daily takings', roles: ['admin', 'manager', 'payroll_admin'], ability: 'sales.view' },
+    { tab: 'recon',       icon: '⚖️', label: 'Reconcile',        meta: 'Cash & card vs Clover, daily',    roles: ['admin', 'manager', 'payroll_admin'], ability: 'reconcile' },
+    { tab: 'payroll',     icon: '💰', label: 'Payroll',          meta: 'Pay owed shifts & bonuses',       roles: ['admin', 'payroll_admin'], ability: 'pay' },
+    { tab: 'commissions', icon: '🎯', label: 'Commissions',      meta: 'Run engine, approve runs',        roles: ['admin', 'manager', 'payroll_admin'], opsRoles: ['admin', 'payroll_admin'], ability: 'commissions' },
+    { tab: 'rules',       icon: '⚙️', label: 'Commission Rules', meta: 'Create & manage commission rules', roles: ['admin', 'payroll_admin'], ability: 'commissions' },
+    { tab: 'settings',    icon: '🛠️', label: 'Settings',         meta: 'Floats, limits, messages, Clover', roles: ['admin'], ability: 'settings', opsOnly: true },
+    { tab: 'staff',       icon: '👥', label: 'Staff',            meta: 'Add people, PINs, roles, pay rates', roles: ['admin', 'manager'], ability: 'staff.manage', opsOnly: true },
+    { tab: 'assistants',  icon: '🤖', label: 'Assistants',       meta: 'Keys for AI assistants (MCP)',     roles: ['admin'], ability: 'assistants', opsOnly: true },
+    { tab: 'audit',       icon: '🔎', label: 'Audit log',        meta: 'Who did what, newest first',       roles: ['admin'], ability: 'audit', opsOnly: true },
     { tab: 'receipts',    icon: '🧾', label: 'Receipts',         meta: 'Add a photo or PDF of a receipt',  roles: ALL_ROLES, opsOnly: true },
-    { tab: 'businesses',  icon: '🏢', label: 'Businesses',       meta: 'Legal names, HST numbers, signs',  roles: ['admin', 'manager', 'payroll_admin'], opsOnly: true },
-    { tab: 'costs',       icon: '💲', label: 'Costs',            meta: 'What items cost, and price rises', roles: ['admin', 'manager', 'payroll_admin'], opsOnly: true },
-    { tab: 'buy',         icon: '🏷️', label: 'Check a price',    meta: 'Good buy or skip, against what we paid', roles: ['admin', 'manager'], opsOnly: true },
-    { tab: 'deliveries',  icon: '🗺️', label: 'Deliveries',       meta: 'Website orders and the plan to approve', roles: ['admin', 'manager'], opsOnly: true },
+    { tab: 'businesses',  icon: '🏢', label: 'Businesses',       meta: 'Legal names, HST numbers, signs',  roles: ['admin', 'manager', 'payroll_admin'], ability: 'receipts.view', opsOnly: true },
+    { tab: 'costs',       icon: '💲', label: 'Costs',            meta: 'What items cost, and price rises', roles: ['admin', 'manager', 'payroll_admin'], ability: 'receipts.view', opsOnly: true },
+    { tab: 'buy',         icon: '🏷️', label: 'Check a price',    meta: 'Good buy or skip, against what we paid', roles: ['admin', 'manager'], ability: 'prices', opsOnly: true },
+    { tab: 'deliveries',  icon: '🗺️', label: 'Deliveries',       meta: 'Website orders and the plan to approve', roles: ['admin', 'manager'], ability: 'deliveries', opsOnly: true },
     { tab: 'myrun',       icon: '🚗', label: 'My deliveries',    meta: 'Your run: stops, ETA, ID check',  roles: ALL_ROLES, opsOnly: true },
+    { tab: 'access',      icon: '🔐', label: 'Access',           meta: 'Who may do what: labels and ticks', roles: ['admin'], ability: 'access', opsOnly: true },
   ];
 
   // A screen that only the Operations app has is listed with `opsOnly: true` (ADR-0023).
@@ -2696,8 +2698,26 @@
   if (isOpsApp_()) document.addEventListener('touchstart', function () {}, { passive: true });
   // `opsRoles`, where an entry has it, replaces `roles` in the Operations app: there commissions
   // are hidden from a manager (card R5); inside Apps Script the drawer is as before.
-  function moreItemsFor_(items, role, opsApp) {
-    return items.filter(function (it) { return ((opsApp && it.opsRoles) || it.roles).indexOf(role) >= 0 && (!it.opsOnly || opsApp); });
+  // Per-person access (card C1): in the Operations app, an item that names its tick is shown to whoever holds it
+  // (`abilities`: the person's own ticks, from rpcGetMyAccess); otherwise, and inside Apps Script, by role as before.
+  function moreItemsFor_(items, role, opsApp, abilities) {
+    return items.filter(function (it) {
+      if (it.opsOnly && !opsApp) return false;
+      if (opsApp && it.ability && Array.isArray(abilities)) return abilities.indexOf(it.ability) >= 0;
+      return ((opsApp && it.opsRoles) || it.roles).indexOf(role) >= 0;
+    });
+  }
+
+  // The signed-in person's own ticks and label (Operations app only; kept on state.me). A failure leaves them unknown:
+  // the menu then goes by role, and the server still decides every call.
+  async function loadMyAccess_() {
+    if (!isOpsApp_() || !state.me) return null;
+    try {
+      const r = await cachedCall('rpcGetMyAccess', [state.token], TTL_REF);
+      state.me.abilities = r.abilities;
+      state.me.labelName = r.labelName;
+      return r;
+    } catch (e) { return null; }
   }
 
   function setupRoleVisibility() {
@@ -2721,7 +2741,7 @@
     return {
       shift: loadShiftTab, schedule: loadScheduleTab, mypay: loadMyPayTab,
       payroll: loadPayrollTab, sales: loadSalesTab, history: loadHistoryTab,
-      commissions: loadCommissionsTab, rules: loadRulesTab, settings: loadSettingsTab, staff: loadStaffAdminTab, assistants: loadAssistantsTab, audit: loadAuditLogTab, receipts: loadReceiptsTab, businesses: loadBusinessesTab, costs: loadCostsTab, buy: loadBuyTab, deliveries: loadDeliveriesTab, myrun: loadMyRunTab, more: loadMoreTab,
+      commissions: loadCommissionsTab, rules: loadRulesTab, access: loadAccessTab, settings: loadSettingsTab, staff: loadStaffAdminTab, assistants: loadAssistantsTab, audit: loadAuditLogTab, receipts: loadReceiptsTab, businesses: loadBusinessesTab, costs: loadCostsTab, buy: loadBuyTab, deliveries: loadDeliveriesTab, myrun: loadMyRunTab, more: loadMoreTab,
       shopping: loadShoppingTab, suppliers: loadSuppliersTab,
       products: loadProductsTab, cash: loadCashTab, recon: loadReconTab,
     };
@@ -2739,7 +2759,7 @@
     const titles = {
       shift: 'My Shift', schedule: 'Schedule', mypay: 'My Pay',
       payroll: 'Payroll', sales: 'Sales', history: 'History',
-      commissions: 'Commissions', rules: 'Commission Rules', settings: 'Settings', staff: 'Staff', assistants: 'Assistants', audit: 'Audit log', receipts: 'Receipts', businesses: 'Businesses', costs: 'Costs', buy: 'Check a price', deliveries: 'Deliveries', myrun: 'My deliveries', more: 'More',
+      commissions: 'Commissions', rules: 'Commission Rules', access: 'Access', settings: 'Settings', staff: 'Staff', assistants: 'Assistants', audit: 'Audit log', receipts: 'Receipts', businesses: 'Businesses', costs: 'Costs', buy: 'Check a price', deliveries: 'Deliveries', myrun: 'My deliveries', more: 'More',
       shopping: 'Shopping List', suppliers: 'Suppliers',
       products: 'Product Master', cash: 'Cash Handling', recon: 'Reconcile',
     };
@@ -5132,14 +5152,16 @@
   //  switchTab(target) — the "More" bottom button stays highlighted
   //  while the user is inside any drawer view.
   // ============================================================
-  function loadMoreTab() {
+  async function loadMoreTab() {
     renderMoreTab();
+    // Operations app: once the person's own ticks are known (a write clears the cache), draw the menu by them.
+    if (isOpsApp_() && await loadMyAccess_()) renderMoreTab();
   }
 
   function renderMoreTab() {
     const view = $('view-more');
     const role = state.me.role;
-    const items = moreItemsFor_(MORE_ITEMS, role, isOpsApp_());
+    const items = moreItemsFor_(MORE_ITEMS, role, isOpsApp_(), state.me.abilities);
     if (items.length === 0) {
       view.innerHTML = '<div class="empty"><div class="empty-icon">📭</div>Nothing here yet.</div>';
       return;
@@ -13715,6 +13737,130 @@
     view.querySelectorAll('[data-dl-fail]').forEach(b => { b.onclick = () => { haptic(); openDeliveryReason_('Could not deliver', 'What happened? (3 to 300 characters)', reason => act('rpcMarkDeliveryFailed', { deliveryId: b.dataset.dlFail, reason }, 'Recorded as not delivered.')); }; });
     view.querySelectorAll('[data-dl-eta]').forEach(b => { b.onclick = () => { haptic(); openDeliveryEta_(stopOf(b.dataset.dlEta), (eta) => act('rpcSetDeliveryEta', { deliveryId: b.dataset.dlEta, eta }, r => (r && r.eta && r.eta.message) || 'ETA set.')); }; });
   }
+  // ── Access (card C1; docs/plans/2026-12-access-per-person.md): who may do what, per person ──
+  // Each person: a label from a drop-down (the four built-ins and the admin's own) and ticks by group. A tick you
+  // do not hold, or a person who holds what you lack, cannot be changed here (the server refuses it too). Every
+  // change asks why; nothing is saved until Save.
+  function accessGroups_(abilities) {
+    const out = [];
+    abilities.forEach(a => {
+      let g = out.find(x => x.group === a.group);
+      if (!g) { g = { group: a.group, items: [] }; out.push(g); }
+      g.items.push(a);
+    });
+    return out;
+  }
+  function accessPersonHTML_(p, d) {
+    const lock = !p.mayChange;
+    const labels = d.labels.map(l => '<option value="' + esc(l.labelId) + '"' + (l.labelId === p.label ? ' selected' : '') + '>' + esc(l.name) + '</option>').join('');
+    const none = p.label ? '' : '<option value="" selected>No label</option>';
+    let h = '<div class="payroll-card card-pad" style="margin-bottom:10px" data-acc-person="' + esc(p.staffId) + '">' +
+      '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><strong style="overflow-wrap:anywhere">' + esc(p.name) + (p.active ? '' : ' <span style="color:#6a6e79;font-weight:400">(switched off)</span>') + '</strong>' +
+      '<select data-acc-label="' + esc(p.staffId) + '"' + (lock ? ' disabled' : '') + ' style="max-width:100%">' + none + labels + '</select></div>' +
+      (lock ? '<div style="font-size:12px;color:#6a6e79;margin-top:4px">Holds what you do not: only someone who holds it can change ' + esc(p.name) + '.</div>' : '') +
+      (!p.ticked ? '<div style="font-size:12px;color:#6a6e79;margin-top:4px">Never changed: the ticks of their role.</div>' : '');
+    accessGroups_(d.abilities).forEach(g => {
+      h += '<div style="font-size:12px;font-weight:700;margin:8px 0 2px;color:#374151">' + esc(g.group) + '</div>';
+      g.items.forEach(a => {
+        const on = p.abilities.indexOf(a.id) >= 0;
+        const mine = d.mine.indexOf(a.id) >= 0;
+        h += '<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;padding:3px 0"><input type="checkbox" data-acc-tick="' + esc(p.staffId) + '" value="' + esc(a.id) + '"' + (on ? ' checked' : '') + (lock || !mine ? ' disabled' : '') + '><span style="overflow-wrap:anywhere">' + esc(a.label) + '</span></label>';
+      });
+    });
+    if (!lock) h += '<button class="btn-primary" data-acc-save="' + esc(p.staffId) + '" style="margin-top:8px;width:100%">Save ' + esc(p.name) + '\'s ticks</button>';
+    return h + '</div>';
+  }
+  function accessHTML_(d) {
+    let h = '<div style="font-size:13px;color:#374151;margin-bottom:10px">What each person may do. The label is for show; the ticks decide. Changes need a reason and are in the audit log.</div>';
+    d.people.filter(p => p.active).forEach(p => { h += accessPersonHTML_(p, d); });
+    const off = d.people.filter(p => !p.active);
+    if (off.length) h += '<div style="font-size:13px;font-weight:700;margin:12px 0 6px">Switched off</div>' + off.map(p => accessPersonHTML_(p, d)).join('');
+    h += '<div style="font-size:13px;font-weight:700;margin:16px 0 6px">Labels</div>';
+    d.labels.forEach(l => {
+      h += '<div class="payroll-card card-pad" style="margin-bottom:8px;display:flex;justify-content:space-between;gap:8px;align-items:center"><div><strong>' + esc(l.name) + '</strong>' + (l.builtIn ? ' <span style="color:#6a6e79;font-size:12px">built in</span>' : '') +
+        '<div style="font-size:12px;color:#6a6e79">' + l.abilities.length + ' tick' + (l.abilities.length === 1 ? '' : 's') + '</div></div>' +
+        '<button class="payroll-btn payroll-btn-secondary" data-acc-edit-label="' + esc(l.labelId) + '">Change</button></div>';
+    });
+    h += '<button class="payroll-btn payroll-btn-secondary" id="accAddLabel" style="width:100%;margin-top:4px">+ Add a label</button>';
+    return h;
+  }
+  async function loadAccessTab(force) {
+    const view = $('view-access');
+    if (!view) return;
+    view.innerHTML = moreBack() + '<div class="loading"><div class="spinner"></div>Loading access…</div>';
+    let d;
+    try {
+      d = await call('rpcGetAccess', state.token);
+    } catch (e) {
+      if (e.message && e.message.indexOf('NOT_LOGGED_IN') !== -1) { handleRpcError(e); return; }
+      view.innerHTML = moreBack() + '<div class="empty">' + esc(plainRpcMessage_(e.message)) + '</div>';
+      return;
+    }
+    view.innerHTML = moreBack() + accessHTML_(d);
+    wireAccess_(view, d);
+  }
+  // A reason, then `done(reason)`; the server's words on a refusal, and the screen again on success.
+  function openAccessReason_(title, extraHTML, done) {
+    openSheet({
+      title,
+      bodyHTML: (extraHTML || '') + '<div class="sheet-field"><label>Why? (3 to 300 characters)</label><input type="text" id="accReason" maxlength="300" autocomplete="off"></div><div id="accErr" style="color:#b91c1c;font-size:13px"></div>',
+      actionsHTML: '<button class="sheet-cancel" onclick="closeSheet()">Cancel</button><button class="btn-primary" id="accGo">Save</button>',
+    });
+    $('accGo').onclick = async () => {
+      const reason = String($('accReason').value || '').trim();
+      if (reason.length < 3 || reason.length > 300) { $('accErr').textContent = 'Say why in 3 to 300 characters.'; return; }
+      const go = $('accGo');
+      go.disabled = true;
+      try {
+        const msg = await done(reason);
+        closeSheet();
+        toast(msg, 'success');
+        loadAccessTab(true);
+      } catch (e) {
+        go.disabled = false;
+        if (e && e.handled) return;
+        $('accErr').textContent = plainRpcMessage_(e.message);
+      }
+    };
+  }
+  function accessChange_(r) {
+    const n = (r.added || []).length + (r.removed || []).length;
+    return n ? 'Saved: ' + (r.added || []).length + ' given, ' + (r.removed || []).length + ' taken away.' : 'Saved: nothing changed.';
+  }
+  function wireAccess_(view, d) {
+    const nameOf = id => (d.people.find(p => p.staffId === id) || {}).name || id;
+    view.querySelectorAll('[data-acc-save]').forEach(b => {
+      b.onclick = () => {
+        haptic();
+        const id = b.dataset.accSave;
+        const ticks = Array.prototype.slice.call(view.querySelectorAll('[data-acc-tick="' + id + '"]')).filter(x => x.checked).map(x => x.value);
+        openAccessReason_('Save ' + nameOf(id) + '\'s ticks', '', reason => call('rpcSetAccess', state.token, { staffId: id, abilities: ticks, reason }).then(accessChange_));
+      };
+    });
+    view.querySelectorAll('[data-acc-label]').forEach(sel => {
+      sel.onchange = () => {
+        haptic();
+        const id = sel.dataset.accLabel;
+        const label = d.labels.find(l => l.labelId === sel.value);
+        if (!label) return;
+        openAccessReason_('Label ' + nameOf(id) + ' ' + label.name,
+          '<label style="display:flex;gap:8px;font-size:13px;margin-bottom:8px"><input type="checkbox" id="accApply"><span>Also give ' + esc(nameOf(id)) + ' the ' + esc(label.name) + ' ticks (' + label.abilities.length + '), in place of theirs</span></label>',
+          reason => call('rpcSetAccessLabel', state.token, { staffId: id, labelId: label.labelId, applyTicks: !!($('accApply') && $('accApply').checked), reason }).then(r => 'Label saved. ' + accessChange_(r)));
+      };
+    });
+    const editLabel = (label) => {
+      const ticks = d.abilities.map(a => '<label style="display:flex;gap:8px;font-size:13px;padding:2px 0"><input type="checkbox" class="acc-ltick" value="' + esc(a.id) + '"' + (label && label.abilities.indexOf(a.id) >= 0 ? ' checked' : '') + (d.mine.indexOf(a.id) < 0 ? ' disabled' : '') + '><span>' + esc(a.label) + '</span></label>').join('');
+      openAccessReason_(label ? 'Change the label ' + label.name : 'Add a label',
+        '<div class="sheet-field"><label>Name</label><input type="text" id="accLabelName" maxlength="40" value="' + esc(label ? label.name : '') + '"' + (label && label.builtIn ? ' disabled' : '') + '></div><div style="max-height:40vh;overflow:auto;margin-bottom:8px">' + ticks + '</div>',
+        reason => {
+          const abilities = Array.prototype.slice.call(document.querySelectorAll('.acc-ltick')).filter(x => x.checked).map(x => x.value);
+          return call('rpcSaveAccessLabel', state.token, Object.assign(label ? { labelId: label.labelId } : {}, { name: String($('accLabelName').value || '').trim(), abilities, reason })).then(() => 'Label saved.');
+        });
+    };
+    view.querySelectorAll('[data-acc-edit-label]').forEach(b => { b.onclick = () => { haptic(); editLabel(d.labels.find(l => l.labelId === b.dataset.accEditLabel)); }; });
+    if ($('accAddLabel')) $('accAddLabel').onclick = () => { haptic(); editLabel(null); };
+  }
+
   function openDeliveryReason_(title, label, done) {
     openSheet({
       title,

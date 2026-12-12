@@ -31,3 +31,14 @@ export const rpcSaveAccessLabel: RpcHandler = async (ctx, input) => {
   const o = fields(input);
   return access.saveLabel(ctx.db, actorOf(ctx), { labelId: o["labelId"], name: o["name"], abilities: o["abilities"], reason: o["reason"] }, ctx.now);
 };
+
+/** Anyone signed in: their own ticks and label, for the menu (card C1). Nothing about anyone else. */
+export const rpcGetMyAccess: RpcHandler = async (ctx) => {
+  const s = ctx.session;
+  if (!s) throw new Error("NOT_LOGGED_IN");
+  const row = await ctx.db.maybeOne<{ access_label: string | null; name: string | null }>(
+    "select st.access_label, l.name from ops.staff st left join ops.access_labels l on l.label_id = st.access_label where st.staff_id = $1",
+    [s.staffId],
+  );
+  return { abilities: [...(s.abilities ?? [])], label: row?.access_label ?? null, labelName: row?.name ?? null };
+};

@@ -3177,3 +3177,9 @@ role's ticks, the refusals keep today's words, and the comparison with the old a
 away applies on the person's (and their assistant keys') next call; a refusal for a tick taken away names it. "Whom you
 act on" (fixing someone's day or till, letting someone sign in) follows the owner's rule: they hold nothing you lack.
 A test fails on any role check left in the code outside the few listed with their reason.
+
+**The Access screen (Dec 12, not yet live).** More → Access (whoever holds the Access tick; an admin on day one): each
+person with a label drop-down (the four of today and any you add, such as Shift lead or Driver) and their ticks by group.
+Save asks why; a label change offers its ticks without applying them silently; labels are added and changed there. A tick
+you do not hold, or a person who holds what you lack, cannot be changed. In the Operations app the More menu now follows
+each person's own ticks: a manager given Pay sees Payroll.

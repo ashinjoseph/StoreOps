@@ -69,7 +69,7 @@ H.uiScripts().forEach(([label, js]) => {
   // ── Inside Apps Script neither screen is listed; in the Operations app, by role ──
   {
     const items = /const MORE_ITEMS = \[[\s\S]*?\n  \];/.exec(js)[0];
-    t.ok(label + ': Deliveries is for an admin or a manager, Operations app only', /\{ tab: 'deliveries',[^\n]*roles: \['admin', 'manager'\], opsOnly: true \}/.test(items));
+    t.ok(label + ': Deliveries is for an admin or a manager, Operations app only', /\{ tab: 'deliveries',[^\n]*roles: \['admin', 'manager'\], ability: 'deliveries', opsOnly: true \}/.test(items));
     t.ok(label + ': My deliveries is for every role, Operations app only', /\{ tab: 'myrun',[^\n]*roles: ALL_ROLES, opsOnly: true \}/.test(items));
   }
 
