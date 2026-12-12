@@ -104,7 +104,10 @@ reasoning.
    once with `setValues`. Tests count reads.
    [ADR-0010](docs/adr/0010-bulk-import-reads-once-writes-once.md)
 5. **Roles from the session only**, checked in the RPC with `Auth.require`.
-   Hiding a button is not enforcement.
+   Hiding a button is not enforcement. In the Operations app (`ops/`) a
+   person's **ticks** decide, read with the session: ask `can()` /
+   `requireAbility()` (`ops/src/auth/abilities.ts`), never compare a role.
+   [ADR-0053](docs/adr/0053-access-is-ticked-per-person-and-the-role-is-a-label.md)
 6. **Public pages expose no RPC.** Their data is inlined via
    `inlineJson_(payload)` (escapes `<`); the template must use
    `<?!= payload ?>`, and no other `<?` may appear in those files — not even

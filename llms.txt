@@ -24,6 +24,7 @@ Server code is `src/*.gs` (one module object per file, one global scope); the UI
 
 ## Components
 
+- [Access: who may do what](docs/components/access.md): What each person may do is a set of ticks an admin chooses
 - [App shell and auth](docs/components/app-shell-and-auth.md): One page that signs a person in with a PIN, shows them the tabs their role allows, and talks to the server through a small, cached RPC layer
 - [Assistants](docs/components/assistants.md): An AI assistant (Muse first, Claude after) reaches the Operations app through one door, `/mcp`, with a key an admin made for one person
 - [Audit log](docs/components/audit-log.md): An admin reads who did what, newest first, on a screen, where it used to be scrolling the Sheet's `audit_log` tab
@@ -103,6 +104,7 @@ Server code is `src/*.gs` (one module object per file, one global scope); the UI
 - [0050. A PDF original's pages are drawn by the page, with pdf.js from the app's own files](docs/adr/0050-pdf-pages-are-drawn-by-the-page.md)
 - [0051. The vape close reads the till's own close; the cash is counted once, on the till](docs/adr/0051-the-vape-close-reads-the-tills-own-close.md)
 - [0052. Deliveries are copied in, planned by an assistant, approved by a person](docs/adr/0052-deliveries-are-copied-planned-by-an-assistant-and-approved.md)
+- [0053. Access is ticked per person; the role is a label](docs/adr/0053-access-is-ticked-per-person-and-the-role-is-a-label.md)
 
 ## Guides
 

@@ -266,6 +266,7 @@ day in progress and a scheduled day are not touched.
 
 ## History
 
+- **Dec 12, 2026: access ticked per person** ([access](access.md), ADR-0053): adding a person gives them their role as label and its ticks; a role changed here moves the label, never the ticks; who may see rates and PINs, add a manager or let someone sign in is decided by ticks (on day one, as before).
 - **Dec 6, 2026 (card R9, the owner: "log it"):** the database records every
   person added and every change of role, rate, on/off, tills or PIN, whoever
   makes it (`ops.staff_change_log`, migration 0023), and the app names who is

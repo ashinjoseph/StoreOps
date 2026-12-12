@@ -65,6 +65,7 @@ requests and the code. Their dates are when the decision took effect.
 | [0050](0050-pdf-pages-are-drawn-by-the-page.md) | A PDF original's pages are drawn by the page, with pdf.js from the app's own files; anything that fails puts the browser's frame back | Accepted | 2026-12 |
 | [0051](0051-the-vape-close-reads-the-tills-own-close.md) | The vape close reads the till's own close: the cash is counted once, on the till; one tap records the till's figures to the cent; anything else is typed by hand | Accepted | 2026-12 |
 | [0052](0052-deliveries-are-copied-planned-by-an-assistant-and-approved.md) | Deliveries are copied in from the website, planned by an assistant and approved by the driver, a manager or an admin; customer details wiped 7 days after; Delivered needs the ID check | Accepted | 2026-12 |
+| [0053](0053-access-is-ticked-per-person-and-the-role-is-a-label.md) | Access is ticked per person (twenty abilities, rows never deleted, rails); the role is a label; the router, every inside check and assistant keys ask the ticks | Accepted |
 
 ## When to write one
 

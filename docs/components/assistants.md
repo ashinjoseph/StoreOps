@@ -354,6 +354,7 @@ nothing.
 
 ## History
 
+- **Dec 12, 2026: keys follow their person's ticks** ([access](access.md), ADR-0053): the tools a key sees are the ones its person is ticked for, read on every call; a refusal says "only to some people".
 - **Dec 11, 2026: the Shopping Helper's six tools** (`search_products`,
   `get_benchmark`, `get_price_history`, `check_price`, `unlinked_items`,
   `product_link_propose`): a buyer asks the assistant whether a shelf price is a
