@@ -194,7 +194,7 @@ async function callTool(scope: CallScope, name: string, rawArgs: unknown): Promi
         return refuse("no_right", `This key may only read; ${tool.name} makes a proposal. Ask an admin for a key that may propose.`);
       }
       // ADR-0042: the key sees what its person sees, by the person's role now (read with the key's row).
-      if (!roleAllows(tool, locked.key.role)) return refuse("not_for_role", notForRoleWords(tool, locked.key.staffName));
+      if (!roleAllows(tool, locked.key)) return refuse("not_for_role", notForRoleWords(tool, locked.key.staffName));
       const parsed = tool.input.safeParse(rawArgs ?? {});
       if (!parsed.success) return refuse("bad_input", badInputMessage(tool.name, parsed.error));
       if (proposal) {
@@ -255,7 +255,7 @@ function buildServer(scope: CallScope): Server {
   const server = new Server({ name: SERVER_NAME, version: "1.0.0" }, { capabilities: { tools: { listChanged: false } }, instructions: INSTRUCTIONS, jsonSchemaValidator: NO_VALIDATOR });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [...scope.tools.values()]
-      .filter((t) => rightAllows(scope.key.right, t.right) && roleAllows(t, scope.key.role))
+      .filter((t) => rightAllows(scope.key.right, t.right) && roleAllows(t, scope.key))
       .map((t) => {
         const { $schema: _drop, ...schema } = z.toJSONSchema(t.input) as Record<string, unknown>;
         return { name: t.name, title: t.title, description: t.description, inputSchema: { ...schema, type: "object" as const } };

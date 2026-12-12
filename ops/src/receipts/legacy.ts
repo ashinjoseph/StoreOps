@@ -26,17 +26,18 @@
 // Identity and role come from the caller (the session, or --as in the owner's tool); time is the caller's
 // `now`; SQL takes values as parameters only; one insert holds every row; nothing is removed; every write
 // is audited with counts and the spelling's key, never one entry a row.
+import { can } from "../auth/abilities";
 import type { Db } from "../db/client";
 import type { Tx } from "../db/tx";
 import * as audit from "../lib/audit";
 import { formatDate } from "../lib/dates";
 import { isBusiness, normalise, type Business } from "./businesses";
 import { realDay } from "./drafts";
-import { addSpelling, READ_ROLES, REVIEW_ROLES, SUPPLIER_LOCK, type Actor } from "./review";
+import { addSpelling, READ, REVIEW, SUPPLIER_LOCK, type Actor } from "./review";
 import type { SheetCell } from "../export/xlsx";
 
-export const LEGACY_READ_ROLES: readonly string[] = READ_ROLES;
-export const LEGACY_EDIT_ROLES: readonly string[] = REVIEW_ROLES;
+export const LEGACY_READ = READ;
+export const LEGACY_EDIT = REVIEW;
 export const PAGE_MAX = 100;
 export const PAGE_DEFAULT = 50;
 export const FIRST_YEAR = 2000;
@@ -400,10 +401,10 @@ const dayOrNull = (v: unknown, what: string): string | null => {
 const likeOf = (text: string): string => `%${text.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
 
 function mayRead(actor: Actor): void {
-  if (!LEGACY_READ_ROLES.includes(actor.role)) throw new Error("Only an admin, a manager or a payroll admin can see the old purchase list.");
+  if (!can(actor, LEGACY_READ)) throw new Error("Only an admin, a manager or a payroll admin can see the old purchase list.");
 }
 function mayEdit(actor: Actor): void {
-  if (!LEGACY_EDIT_ROLES.includes(actor.role)) throw new Error("Only an admin or a manager can change the old purchase list.");
+  if (!can(actor, LEGACY_EDIT)) throw new Error("Only an admin or a manager can change the old purchase list.");
 }
 
 /** The rows of the old list for one view (a business, or not sorted yet), newest date first, a page at a time, with the totals of the filter. */
@@ -462,7 +463,7 @@ export async function getPurchases(db: Db, input: Record<string, unknown>, actor
     totals: { count: t.count, totalCents: Number(t.cents) },
     counts: { unsorted: c.unsorted, cstore: c.cstore, vape: c.vape },
     imported: c.files > 0,
-    canEdit: LEGACY_EDIT_ROLES.includes(actor.role),
+    canEdit: can(actor, LEGACY_EDIT),
     label: NO_ORIGINAL,
   };
 }
@@ -528,7 +529,7 @@ export async function getSpellings(db: Db, actor: Actor): Promise<SpellingsView>
     }),
     files: files.map((f) => ({ name: f.file_name, tab: f.tab, rowsKept: f.rows_kept, rowsRejected: f.rows_rejected, importedAt: f.imported_at.toISOString() })),
     imported: any.n > 0,
-    canEdit: LEGACY_EDIT_ROLES.includes(actor.role),
+    canEdit: can(actor, LEGACY_EDIT),
     label: NO_ORIGINAL,
   };
 }

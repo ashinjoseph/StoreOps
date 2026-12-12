@@ -4,16 +4,17 @@
 // file cannot open them; a manager may enter their own shift, an employee's or another manager's (card
 // R5; the module checks, from the person's current role), and is shown no rate and nothing owed but on
 // their own. Identity is ctx.session, never an argument: an `actorId` or `role` in the input is dropped.
-import { requireRole, viewerCanSeePay } from "../../auth/roles";
+import { requireAbility } from "../../auth/abilities";
+import { viewerCanSeePay } from "../../auth/roles";
 import { payHiddenFor } from "../../modules/attendance-corrections";
 import * as missed from "../../modules/missed-shifts";
 import { commissionsFor } from "../../modules/till-corrections";
 import type { RpcContext, RpcHandler } from "../types";
 
 function fixer(ctx: RpcContext): { staffId: string; role: string } {
-  requireRole(ctx.session, ["admin", "manager"]);
+  requireAbility(ctx.session, "schedule.manage"); // card B2
   const s = ctx.session as NonNullable<RpcContext["session"]>;
-  return { staffId: s.staffId, role: s.role };
+  return { staffId: s.staffId, role: s.role, ...(s.abilities ? { abilities: s.abilities } : {}) };
 }
 
 /**

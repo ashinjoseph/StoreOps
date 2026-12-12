@@ -43,6 +43,7 @@
 // flagSalesChange, worked out in this transaction after the write, in a savepoint so its failing never undoes
 // the correction): a pay viewer is told who was paid too much and how much; a manager only that a commission
 // changes and whether one was already paid. The audit row keeps it under after.commission.
+import { ticksColumns } from "../auth/held";
 import { viewerCanSeePay } from "../auth/roles";
 import type { Db } from "../db/client";
 import { lockRow, type Tx } from "../db/tx";
@@ -359,8 +360,10 @@ const SYSTEM: Actor = { staffId: "", role: "admin" };
 
 /** Why this actor may not correct the till of this cashier, or null (actorMayFix; an unknown cashier is refused to a manager). */
 async function whoseTillRefusal(db: Db, actor: Actor, cashierId: string): Promise<string | null> {
-  if (actor.role === "admin") return null;
-  const person = await db.maybeOne<{ staff_id: string; role: string | null }>("select staff_id, role from ops.staff where staff_id = $1", [cashierId]);
+  const person = await db.maybeOne<{ staff_id: string; role: string | null; abilities: string[] | null; tick_rows: number }>(
+    `select s.staff_id, s.role, ${ticksColumns("s")} from ops.staff s where s.staff_id = $1`,
+    [cashierId],
+  );
   return person && actorMayFix(actor, person) ? null : MANAGER_TILL_REFUSAL;
 }
 

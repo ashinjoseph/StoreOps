@@ -27,6 +27,8 @@
 //   and a tool that answers receipt originals asks the page's own rule (originals.seeWindow / maySee)
 //   for each one: an original its person may not see answers exactly as one that does not exist, and
 //   the door records that call as refused, not_yours.
+import accessJson from "../../contracts/rpc-access.json";
+import { can } from "../auth/abilities";
 import { z } from "zod";
 import rpcOpsJson from "../../contracts/rpc-ops.json";
 import type { Tx } from "../db/tx";
@@ -87,25 +89,33 @@ export interface ToolDef {
 /** The only tools whose answer may carry a file block. */
 export const FILE_TOOLS: readonly string[] = Object.freeze(["receipt_original"]);
 
+/** The tick each call needs (card D1; ops/contracts/rpc-access.json). */
+const NEEDS: ReadonlyMap<string, string | null> = new Map(Object.entries((accessJson as { calls: Record<string, string | null> }).calls));
+
 /** Each call of the app's own contract and its roles (null: any signed-in person), as the router applies them. */
 const CONTRACT_ROLES: ReadonlyMap<string, readonly string[] | null> = new Map(
   (rpcOpsJson as { rpcs: Array<{ name: string; roles?: string[] }> }).rpcs.map((r) => [r.name, r.roles ?? null] as const),
 );
 
-/** Whether a key whose person has `role` (now) may use `tool`: the roles of the tool's screen in the contract. */
-export function roleAllows(tool: ToolDef, role: string): boolean {
+/**
+ * Whether a key's person (as they are now) may use `tool`: the tick the tool's screen needs (card D1; the same map
+ * the router uses, ops/contracts/rpc-access.json). A key is not a user of its own (the owner's answer 3).
+ */
+export function roleAllows(tool: ToolDef, person: { role: string; abilities?: readonly string[] }): boolean {
   if (tool.screen === undefined) return true;
   const roles = CONTRACT_ROLES.get(tool.screen);
   if (roles === undefined) throw new TypeError(`${tool.name}: its screen ${tool.screen} is not a call of the contract`);
-  return roles === null || roles.includes(role);
+  const need = NEEDS.get(tool.screen);
+  if (need === undefined) return roles === null || roles.includes(person.role);
+  return need === null || can(person, need);
 }
 
 /** The words a key gets for a tool its person's role may not use in the app. */
 export const notForRoleWords = (tool: ToolDef, staffName: string): string =>
-  `${tool.name} answers what the app shows only to some roles, and ${staffName} cannot see it in the app, so this key cannot either. A key sees what its person sees.`;
+  `${tool.name} answers what the app shows only to some people, and ${staffName} cannot see it in the app, so this key cannot either. A key sees what its person sees.`;
 
 /** The key's person as the page's rules take a viewer: the id and the role as it is now. */
-const viewerOf = (ctx: ToolContext): originals.Viewer => ({ staffId: ctx.key.staffId, role: ctx.key.role });
+const viewerOf = (ctx: ToolContext): originals.Viewer => ({ staffId: ctx.key.staffId, role: ctx.key.role, abilities: ctx.key.abilities });
 
 const NOTHING = z.object({}).strict();
 const textOrNull = (v: string | null, max?: number): string | null => (v === null ? null : asData(v, max));
@@ -170,7 +180,7 @@ const myProposals: ToolDef = {
     const limit = (input["limit"] as number | undefined) ?? 20;
     const uploads: Array<{ id: string; kind: string; status: string; made_at: string; decided_at: string | null; note: string }> = await tickets.proposals(ctx.db, ctx.key.keyId, ctx.now, { status, limit });
     // A draft's fate (on the books of which business, how much was changed) is what the review screen shows: only for a person who may see it there.
-    const read = roleAllows({ ...myProposals, screen: "rpcGetReceiptDraft" }, ctx.key.role) ? await drafts.proposals(ctx.db, ctx.key.keyId, { status, limit }) : [];
+    const read = roleAllows({ ...myProposals, screen: "rpcGetReceiptDraft" }, ctx.key) ? await drafts.proposals(ctx.db, ctx.key.keyId, { status, limit }) : [];
     // Newest first across both kinds (ISO instants sort as text), then by id, as each list is.
     const proposals = [...uploads, ...read].sort((a, b) => (a.made_at === b.made_at ? (a.id < b.id ? 1 : -1) : a.made_at < b.made_at ? 1 : -1)).slice(0, limit);
     if (proposals.length === 0) return { summary: "No proposals from this key yet.", data: { proposals } };
@@ -474,7 +484,7 @@ const suppliersTool: ToolDef = {
 
 const PRODUCT_ID_TEXT = z.string().regex(/^pd[0-9a-f]{20}$/, "a product id from search_products");
 const STORE = z.enum(["cstore", "vape"]);
-const keyActor = (ctx: ToolContext): products.Actor => ({ staffId: ctx.key.staffId, role: ctx.key.role });
+const keyActor = (ctx: ToolContext): products.Actor => ({ staffId: ctx.key.staffId, role: ctx.key.role, abilities: ctx.key.abilities });
 const productForAssistant = (p: products.ProductView) => ({
   id: p.id,
   business: p.business,
@@ -582,7 +592,7 @@ const checkPriceTool: ToolDef = {
   screen: "rpcCheckPrice",
   async run(ctx, input) {
     try {
-      const r = await products.checkPrice(ctx.db, { productId: input["product_id"], price: input["price"], units: input["units"] }, { staffId: ctx.key.staffId, role: ctx.key.role, via: "assistant", keyId: ctx.key.keyId }, ctx.config, ctx.now);
+      const r = await products.checkPrice(ctx.db, { productId: input["product_id"], price: input["price"], units: input["units"] }, { staffId: ctx.key.staffId, role: ctx.key.role, abilities: ctx.key.abilities, via: "assistant", keyId: ctx.key.keyId }, ctx.config, ctx.now);
       return {
         summary: asData(r.words, 280),
         data: {

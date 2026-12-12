@@ -30,6 +30,7 @@
 // Every write takes one advisory lock first, is audited, and takes its time from the caller. SQL takes
 // values as parameters only; no statement is run per line (one for the items and one for the
 // observations of a receipt, whatever its size). Nothing is erased.
+import { can } from "../auth/abilities";
 import type { Db } from "../db/client";
 import type { Tx } from "../db/tx";
 import * as audit from "../lib/audit";
@@ -37,9 +38,10 @@ import type { Config } from "../lib/config";
 import { type Business, checkLine, isBusiness, normalise } from "./businesses";
 import { parseMoney, parseQuantity, parseUnitPrice, unitPriceText } from "./drafts";
 
-export const READ_ROLES: readonly string[] = ["admin", "manager", "payroll_admin"];
-export const ACT_ROLES: readonly string[] = ["admin", "manager"];
-export const CATCH_UP_ROLES: readonly string[] = ["admin"];
+/** Card B2: the ticks (held on day one by admin, manager and payroll admin; admin and manager; admin). */
+export const READ = "receipts.view";
+export const ACT = "receipts.change";
+export const CATCH_UP = "businesses";
 export const PAGE_MAX = 50;
 export const PAGE_DEFAULT = 20;
 export const REASON_MIN = 3;
@@ -65,6 +67,8 @@ export type Why = "confirm" | "void" | "join" | "unjoin" | "catch_up";
 export interface Actor {
   staffId: string;
   role: string;
+  /** The person's ticks (card B2); absent: their role's day-one ticks. */
+  abilities?: readonly string[];
 }
 
 const LOCK = "select pg_advisory_xact_lock(hashtextextended('ops.cost_history', 0))";
@@ -484,7 +488,7 @@ export interface CatchUp {
 
 /** Observe every confirmed receipt that has not been (up to CATCH_UP_BATCH a time). Safe to run twice. Admin. */
 export async function observeEarlierReceipts(tx: Tx, actor: Actor, config: Config, now: Date, batchSize: number = CATCH_UP_BATCH): Promise<CatchUp> {
-  if (!CATCH_UP_ROLES.includes(actor.role)) throw new Error("Only an admin can work out costs for earlier receipts.");
+  if (!can(actor, CATCH_UP)) throw new Error("Only an admin can work out costs for earlier receipts.");
   await tx.query(LOCK);
   const waiting = await tx.query<{ purchase_id: string }>(
     `select p.purchase_id from ops.purchase_receipts p
@@ -829,7 +833,7 @@ export async function getItemCosts(db: Db, input: { itemId?: unknown }): Promise
 // ── Acting: flag states and joins (admin, manager) ─────────
 
 const mayAct = (actor: Actor): void => {
-  if (!ACT_ROLES.includes(actor.role)) throw new Error("Only an admin or a manager can do that.");
+  if (!can(actor, ACT)) throw new Error("Only an admin or a manager can do that.");
 };
 
 /** Mark a flag seen, price raised (with an optional note), or new again. A withdrawn flag cannot be marked. `{ flagId, state, note? }`. */

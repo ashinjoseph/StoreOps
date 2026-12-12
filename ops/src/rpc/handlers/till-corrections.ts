@@ -4,14 +4,14 @@
 // file cannot open them; whose till a manager may correct is checked by the module, from the session
 // and the cashier's current role. Identity is ctx.session, never an argument: an `actorId` or `role`
 // in the input is ignored.
-import { requireRole } from "../../auth/roles";
+import { requireAbility } from "../../auth/abilities";
 import * as corrections from "../../modules/till-corrections";
 import type { RpcContext, RpcHandler } from "../types";
 
 function fixer(ctx: RpcContext): { staffId: string; role: string } {
-  requireRole(ctx.session, ["admin", "manager"]);
+  requireAbility(ctx.session, "tills.others"); // card B2
   const s = ctx.session as NonNullable<RpcContext["session"]>;
-  return { staffId: s.staffId, role: s.role };
+  return { staffId: s.staffId, role: s.role, ...(s.abilities ? { abilities: s.abilities } : {}) };
 }
 
 /** The figures the correction sheet may send; anything else in the input is dropped. */

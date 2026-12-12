@@ -28,7 +28,7 @@ async function tillDeps(ctx: RpcContext) {
   const began = performance.now();
   return { config: await ctx.config(), env: ctx.env, fetch: ctx.fetch, now: ctx.now, sleep, elapsedMs: () => performance.now() - began };
 }
-const actor = (s: Session): deliveries.Actor => ({ staffId: s.staffId, role: s.role });
+const actor = (s: Session): deliveries.Actor => ({ staffId: s.staffId, role: s.role, ...(s.abilities ? { abilities: s.abilities } : {}) });
 
 export const rpcGetDeliveries: RpcHandler = async (ctx, input) => {
   who(ctx);

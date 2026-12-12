@@ -4,14 +4,14 @@
 // file cannot open them; whose day a manager may touch is checked by the module, from the session and
 // the person's current role. Identity is ctx.session, never an argument: an `actorId` or `role` in the
 // input is ignored.
-import { requireRole } from "../../auth/roles";
+import { requireAbility } from "../../auth/abilities";
 import * as corrections from "../../modules/attendance-corrections";
 import type { RpcContext, RpcHandler } from "../types";
 
 function fixer(ctx: RpcContext): corrections.Actor {
-  requireRole(ctx.session, ["admin", "manager"]);
+  requireAbility(ctx.session, "schedule.manage"); // card B2
   const s = ctx.session as NonNullable<RpcContext["session"]>;
-  return { staffId: s.staffId, role: s.role };
+  return { staffId: s.staffId, role: s.role, ...(s.abilities ? { abilities: s.abilities } : {}) };
 }
 
 /** Admin or manager: one person's day as the correction sheet shows it. */

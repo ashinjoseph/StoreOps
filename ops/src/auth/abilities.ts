@@ -6,7 +6,7 @@
 // the map gives exactly the answers the role lists give today, so the router can switch over (card B1) with no
 // change for anyone. Everything a person does for themselves (their own shift, the schedule, My Pay, their own
 // cash, sending a receipt, My deliveries) needs no ability, as it needs no role today.
-import type { Role, Session } from "./types";
+import { FORBIDDEN_PREFIX, NOT_LOGGED_IN, type Role, type Session } from "./types";
 
 export interface Ability {
   /** Stable id, stored per person: never renamed or reused (like a column). */
@@ -85,8 +85,8 @@ export const NARROWED_IN_CODE: Readonly<Record<string, { roles: readonly Role[];
  * Whether the person may do what `ability` covers: their standing ticks, or (a session built without them) their
  * role's day-one ticks. The one question every check asks (cards B1, B2).
  */
-export function can(session: Pick<Session, "role" | "abilities">, ability: string): boolean {
-  const held = session.abilities ?? DAY_ONE[session.role] ?? [];
+export function can(session: { readonly role: string; readonly abilities?: readonly string[] | undefined }, ability: string): boolean {
+  const held = session.abilities ?? DAY_ONE[session.role as Role] ?? [];
   return held.includes(ability);
 }
 
@@ -94,4 +94,25 @@ export function can(session: Pick<Session, "role" | "abilities">, ability: strin
 export function abilitiesFrom(role: Role, standing: readonly string[] | null, tickRows: number): readonly string[] {
   if (tickRows > 0) return [...(standing ?? [])].sort();
   return [...(DAY_ONE[role] ?? [])].sort();
+}
+
+/** The words of an ability, as the Access screen shows them. */
+export const abilityLabel = (id: string): string => BY_ID.get(id)?.label ?? id;
+
+/**
+ * Refuse unless the person holds `ability` (card B2: the one check inside the code). When their role never held
+ * it on day one, today's words ("FORBIDDEN: requires admin or manager, got employee"), so the old app's answers
+ * do not change; when it did and the tick was taken away, words that name the tick.
+ */
+export function requireAbility(session: Session | null | undefined, ability: string): Session {
+  if (!session) throw new Error(NOT_LOGGED_IN);
+  if (can(session, ability)) return session;
+  const holders = holdersOf(ability);
+  if (!holders.includes(session.role)) throw new Error(`${FORBIDDEN_PREFIX}: requires ${holders.join(" or ")}, got ${session.role}`);
+  throw new Error(`${FORBIDDEN_PREFIX}: ${session.name} does not hold "${abilityLabel(ability)}" (an admin gives it on the Access screen).`);
+}
+
+/** "Whom you act on" (the owner's answer 4): the person acted on holds nothing the actor lacks. Answers what they hold that the actor does not. */
+export function holdsMoreThan(actor: { readonly role: string; readonly abilities?: readonly string[] | undefined }, target: readonly string[]): string[] {
+  return target.filter((a) => !can(actor, a));
 }

@@ -4,12 +4,12 @@
 // here as well, in case the contract is ever wrong. Identity is ctx.session, never an argument.
 //
 // The key itself is in exactly one answer: the one of rpcCreateAssistantKey that makes it.
-import { requireRole } from "../../auth/roles";
+import { requireAbility } from "../../auth/abilities";
 import * as keys from "../../mcp/keys";
 import type { RpcContext, RpcHandler } from "../types";
 
 function admin(ctx: RpcContext): { staffId: string } {
-  requireRole(ctx.session, "admin");
+  requireAbility(ctx.session, "assistants"); // card B2
   return ctx.session as { staffId: string };
 }
 const fields = (input: unknown): Record<string, unknown> => (typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {});

@@ -29,6 +29,8 @@
 // Order: the Sheet listed sessions in the order they were opened. Lists here are
 // `order by start_time, session_id`; where the old code broke a tie by row ("the lower row is the
 // later close"), this breaks it by start_time, then session_id.
+import { heldBy } from "../auth/held";
+import { can } from "../auth/abilities";
 import type { Db } from "../db/client";
 import { DbError } from "../db/client";
 import { lockRow, type Tx } from "../db/tx";
@@ -574,8 +576,8 @@ export async function close(db: Tx, input: CloseInput, deps: TillDeps): Promise<
 
   // Only the cashier who opened, OR an admin/manager, can close
   if (session.staffId !== actorId) {
-    const actor = await staff.getById(db, actorId);
-    if (!actor || (actor.role !== "admin" && actor.role !== "manager")) {
+    const actor = await heldBy(db, actorId);
+    if (!actor || !can(actor, "tills.others")) {
       throw new Error("Only " + session.staffId + " or an admin/manager can close this session");
     }
   }
@@ -728,8 +730,8 @@ export async function edit(db: Tx, input: EditInput, deps: TillDeps): Promise<Ti
   if (!input.sessionId) throw new Error("sessionId required");
   if (!input.actorId) throw new Error("actorId required");
   const actorId = String(input.actorId);
-  const actor = await staff.getById(db, actorId);
-  if (!actor || (actor.role !== "admin" && actor.role !== "manager")) throw new Error("Only admin/manager can edit closed sessions");
+  const actor = await heldBy(db, actorId);
+  if (!actor || !can(actor, "tills.others")) throw new Error("Only admin/manager can edit closed sessions");
   if (typeof input.sessionId === "string") await lockRow(db, "till_sessions", input.sessionId);
   const session = await getById(db, input.sessionId);
   if (!session) throw new Error("Session not found: " + String(input.sessionId));

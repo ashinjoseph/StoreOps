@@ -26,6 +26,8 @@
 // The PIN: checked here (4 to 8 digits), hashed with pin.ts (hashPin / setPin), and never put into an
 // audit row, a message, an answer or a log. Time is the caller's `now`; SQL takes values as parameters.
 // No staff row is ever deleted (the app role cannot); deactivating sets `active = false`.
+import { can, holdsMoreThan } from "../auth/abilities";
+import { heldBy } from "../auth/held";
 import { dropDevices } from "../auth/devices";
 import { giveNewPerson, labelFollowsRole } from "./access";
 import { NAME_MAX_REFUSALS, NAME_WINDOW_MINUTES, PASS_MINUTES } from "../auth/limits";
@@ -57,6 +59,8 @@ const TILL_LOCK = "select pg_advisory_xact_lock(hashtextextended('ops.till.open:
 export interface Viewer {
   staffId: string;
   role: Role | string;
+  /** The viewer's ticks (card B2); absent: their role's day-one ticks. */
+  abilities?: readonly string[];
 }
 
 /** One person as an admin sees them. */
@@ -173,7 +177,7 @@ function byActiveThenName(a: Row, b: Row): number {
  */
 export async function list(db: Db, config: Config, viewer: Viewer, now: Date): Promise<StaffList> {
   const rows = (await db.query<Row>(`select ${ROW} from ops.staff where btrim(staff_id) <> ''`)).sort(byActiveThenName);
-  if (viewer.role !== "admin") return { viewerRole: "manager", staff: rows.map(managerView) };
+  if (!can(viewer, "staff.admin")) return { viewerRole: "manager", staff: rows.map(managerView) }; // card B2: rates and PINs need the tick
 
   const locked = await lockedOutKeys(db, config, now);
   const open = await db.query<{ staff_id: string; company: string }>("select staff_id, company from ops.till_sessions where status = 'open' order by company, session_id");
@@ -365,7 +369,7 @@ export interface CreateDeps {
 /** rpcCreateStaff. A manager may add an employee only, with no rate, email or notes. */
 export async function create(db: Tx, input: unknown, viewer: Viewer, deps: CreateDeps): Promise<AdminView | ManagerView> {
   const i = asObject(input);
-  const isAdmin = viewer.role === "admin";
+  const isAdmin = can(viewer, "staff.admin"); // card B2: anyone without it adds an employee only
   if (!isAdmin) {
     if (!blank(i["role"]) && i["role"] !== "employee") throw new Error("A manager can add an employee only.");
     if (!blank(i["hourlyRate"])) throw new Error("Only an admin sets a pay rate.");
@@ -653,13 +657,18 @@ export interface AllowSignInResult {
  */
 export async function allowSignIn(db: Tx, input: unknown, viewer: Viewer, now: Date): Promise<AllowSignInResult> {
   const i = asObject(input);
-  if (viewer.role !== "admin" && viewer.role !== "manager") throw new Error("Only an admin or a manager can let someone sign in.");
+  if (!can(viewer, "staff.manage")) throw new Error("Only an admin or a manager can let someone sign in.");
   const staffId = typeof i["staffId"] === "string" ? i["staffId"] : "";
   const exists = staffId !== "" && (await lockRow(db, "staff", staffId));
   const person = exists ? await readRow(db, staffId) : null;
   if (!person) throw new Error("Staff not found: " + String(i["staffId"]));
   const name = person.name.trim();
-  if (viewer.role === "manager" && person.role !== "employee") throw new Error("A manager can let an employee sign in only: ask an admin.");
+  // Card B2: without the Staff (rates, PINs, roles) tick, only someone who holds nothing you lack and no Staff tick
+  // of their own (on day one: an employee, as before).
+  if (!can(viewer, "staff.admin")) {
+    const theirs = await heldBy(db, person.staff_id);
+    if (!theirs || holdsMoreThan(viewer, theirs.abilities).length > 0 || theirs.abilities.includes("staff.manage")) throw new Error("A manager can let an employee sign in only: ask an admin.");
+  }
   if (person.active !== true) throw new Error(`${name} is switched off: switch them on first.`);
   const until = new Date(now.getTime() + PASS_MINUTES * MIN_MS);
   await db.query("delete from ops.signin_passes where staff_id = $1", [person.staff_id]);

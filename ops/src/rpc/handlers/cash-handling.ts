@@ -11,6 +11,7 @@
 //
 // None of the old five wrapped its body in a try/catch that prefixed the error, so none is in ERROR_PREFIXED.
 // None of the answers carries a Date: every date is already an ISO string (or '' / null), as before.
+import { can } from "../../auth/abilities";
 import type { Session } from "../../auth/types";
 import * as cashHandling from "../../modules/cash-handling";
 import type { RpcContext, RpcHandler } from "../types";
@@ -20,9 +21,9 @@ function who(ctx: RpcContext): Session {
   return ctx.session;
 }
 
-/** WebApp.gs _isCashPrivileged: an admin, or the configured cash manager. */
+/** WebApp.gs _isCashPrivileged: who holds "See everyone's cash" (an admin on day one), or the configured cash manager. */
 async function isPrivileged(ctx: RpcContext, session: Session): Promise<boolean> {
-  if (session.role === "admin") return true;
+  if (can(session, "cash.everyone")) return true;
   const manager = await cashHandling.cashManager(ctx.db, await ctx.config());
   return !!(manager && manager.staffId === session.staffId);
 }

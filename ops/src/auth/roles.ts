@@ -1,5 +1,6 @@
 // Port of Auth.require_ (src/Auth.gs:182-189). Roles come from the session only,
 // never from anything the client sent (AGENTS.md hard rule 5).
+import { can, requireAbility } from "./abilities";
 import { FORBIDDEN_PREFIX, NOT_LOGGED_IN, type Session } from "./types";
 
 /** Throws `NOT_LOGGED_IN` for no session, `FORBIDDEN: requires a or b, got role` for a wrong role. */
@@ -19,8 +20,9 @@ export const PAY_VIEWER_ROLES: readonly string[] = ["admin", "payroll_admin"];
  * True: the caller may see everyone's (an admin or a payroll admin). False: only their own (a manager, an
  * employee, or no session at all). Every place that answers pay asks this, and nothing else.
  */
-export function viewerCanSeePay(session: { readonly role: string } | null | undefined): boolean {
-  return !!session && PAY_VIEWER_ROLES.includes(session.role);
+export function viewerCanSeePay(session: { readonly role: string; readonly abilities?: readonly string[] } | null | undefined): boolean {
+  // Card B2: the tick "pay" (held on day one by exactly PAY_VIEWER_ROLES).
+  return !!session && can(session, "pay");
 }
 
 /** The refusal of a call only a pay viewer may make, in the router's own words for a role it does not list. */
@@ -32,7 +34,6 @@ export const payViewerRefusal = (role: string): string => `${FORBIDDEN_PREFIX}: 
  * the router refuses a role outside a contract (NOT_LOGGED_IN with no session).
  */
 export function requirePayViewer(session: Session | null | undefined): Session {
-  if (!session) throw new Error(NOT_LOGGED_IN);
-  if (!viewerCanSeePay(session)) throw new Error(payViewerRefusal(session.role));
-  return session;
+  // Card B2: commissions are their own tick (held on day one by exactly PAY_VIEWER_ROLES; the same words).
+  return requireAbility(session, "commissions");
 }

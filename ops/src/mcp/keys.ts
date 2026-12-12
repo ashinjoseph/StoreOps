@@ -15,6 +15,9 @@
 // may see in the app, by the person's role as it is at each call (ADR-0042): `role` is that role.
 //
 // Time is the caller's `now`; SQL takes values as parameters only; nothing is deleted.
+import type { Role } from "../auth/types";
+import { ticksColumns } from "../auth/held";
+import { abilitiesFrom } from "../auth/abilities";
 import type { Db } from "../db/client";
 import { lockRow, type Tx } from "../db/tx";
 import * as audit from "../lib/audit";
@@ -31,8 +34,10 @@ export interface KeyInfo {
   keyId: string;
   staffId: string;
   staffName: string;
-  /** The person's role AS IT IS NOW (read on every call with the key's row; ADR-0042): what the key may see follows it. */
+  /** The person's role AS IT IS NOW (read on every call with the key's row; ADR-0042). A label: the ticks decide. */
   role: string;
+  /** The person's ticks AS THEY ARE NOW (card D1; read with the key's row, in the same statement): what the key may see follows them. */
+  abilities: readonly string[];
   label: string;
   right: Right;
   personalDetails: boolean;
@@ -122,13 +127,16 @@ interface AuthRow {
   role: string;
   label: string;
   key_right: string;
+  abilities: string[] | null;
+  tick_rows: number;
   personal_details: boolean;
   key_hash: Uint8Array;
   expires_at: Date;
   withdrawn_at: Date | null;
 }
 
-const AUTH_SQL = `select k.key_id, k.staff_id, s.name, s.active, s.role, k.label, k.key_right, k.personal_details, k.key_hash, k.expires_at, k.withdrawn_at
+const AUTH_SQL = `select k.key_id, k.staff_id, s.name, s.active, s.role, k.label, k.key_right, k.personal_details, k.key_hash, k.expires_at, k.withdrawn_at,
+                         ${ticksColumns("s")}
                     from ops.assistant_keys k join ops.staff s on s.staff_id = k.staff_id
                    where k.key_id = $1`;
 
@@ -146,6 +154,7 @@ function toInfo(row: AuthRow): KeyInfo {
     staffId: row.staff_id.trim(),
     staffName: row.name.trim(),
     role: row.role,
+    abilities: abilitiesFrom(row.role as Role, row.abilities, row.tick_rows),
     label: row.label,
     right: row.key_right === "propose" ? "propose" : "read",
     personalDetails: row.personal_details === true,

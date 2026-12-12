@@ -37,6 +37,8 @@
 // recorded, newest first, ties newest-appended first. Here: `recorded_at desc` (blank last), then the
 // order written (`seq desc`, migration 0006). A handover's items are listed in the order they were allocated: the shift's
 // date, then start time, then id (the order `record` walks the shifts in).
+import { heldBy } from "../auth/held";
+import { can } from "../auth/abilities";
 import type { Db } from "../db/client";
 import { lockRow, type Tx } from "../db/tx";
 import * as audit from "../lib/audit";
@@ -533,8 +535,9 @@ export async function record(db: Tx, config: Config, input: RecordInput | null |
 
   // Either party may record it; an admin can record on anyone's behalf.
   const actor = await staffById(db, inp.actorId);
+  const actorHeld = actor ? await heldBy(db, actor.staffId) : null;
   const actorIsParty = inp.actorId === inp.fromStaffId || inp.actorId === toStaffId;
-  if (!actorIsParty && (!actor || actor.role !== "admin")) {
+  if (!actorIsParty && (!actorHeld || !can(actorHeld, "cash.everyone"))) {
     throw new Error("Only " + from.name + ", the cash manager, or an admin can record this handover");
   }
 

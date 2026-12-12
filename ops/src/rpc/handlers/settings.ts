@@ -2,14 +2,14 @@
 // ops/contracts/rpc-ops.json). Who may call is the contract's `roles` (admin), applied by the router
 // before these run; the check is made here as well, in case the contract is ever wrong. Identity is
 // ctx.session, never an argument: an `actorId` or `role` in the page's input is ignored.
-import { requireRole } from "../../auth/roles";
+import { requireAbility } from "../../auth/abilities";
 import { lastBackup } from "../../backup/status";
 import * as reportLink from "../../modules/report-link";
 import * as settings from "../../modules/settings";
 import type { RpcContext, RpcHandler } from "../types";
 
 function admin(ctx: RpcContext): { staffId: string } {
-  requireRole(ctx.session, "admin");
+  requireAbility(ctx.session, "settings"); // card B2
   return ctx.session as { staffId: string };
 }
 

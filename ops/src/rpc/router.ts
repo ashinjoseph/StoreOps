@@ -28,9 +28,15 @@ import type { Db } from "../db/client";
 import { withTransaction, type Tx } from "../db/tx";
 import { loadConfig, type Config } from "../lib/config";
 import type { Session } from "../auth/types";
+import { ABILITIES, can, NARROWED_IN_CODE } from "../auth/abilities";
+import accessJson from "../../contracts/rpc-access.json";
 import type { RpcContract } from "./contract";
 import { plainMessage } from "./plain";
 import type { RpcContext, RpcHandlers } from "./types";
+
+/** The ability each live call needs (card B1; ops/contracts/rpc-access.json). null: anyone signed in. */
+const NEEDS: ReadonlyMap<string, string | null> = new Map(Object.entries((accessJson as { calls: Record<string, string | null> }).calls));
+const labelOf = (id: string): string => ABILITIES.find((a) => a.id === id)?.label ?? id;
 
 export interface RpcRouterDeps {
   contract: RpcContract;
@@ -225,8 +231,19 @@ export function createRpcRouter(deps: RpcRouterDeps): (request: Request) => Prom
           ? await deps.resolveSession.withoutTransaction(conn, args[0], now)
           : await withTransaction(conn, (tx) => deps.resolveSession(tx, args[0], now));
         if (typeof session !== "object" || session === null) throw new TypeError("resolveSession returned no session");
-        if (entry.roles !== null && !entry.roles.includes(session.role)) {
-          throw new Error(`FORBIDDEN: requires ${entry.roles.join(" or ")}, got ${session.role}`);
+        if (entry.roles !== null) {
+          // Per-person access (card B1): the ability the call needs (rpc-access.json), held by this person. A call
+          // the map does not name (one the old app had and this app never moved) keeps its role list. A call whose
+          // code is narrower than its contract (NARROWED_IN_CODE) lets its role list through too, so the handler
+          // says no in its own words, as before.
+          const need = NEEDS.get(name);
+          const roleSays = entry.roles.includes(session.role);
+          const allowed = need === undefined ? roleSays : need === null || can(session, need) || (roleSays && name in NARROWED_IN_CODE);
+          if (!allowed) {
+            // Today's words when the role was never on the list; words naming the tick when it was (taken away).
+            if (!roleSays || need === undefined || need === null) throw new Error(`FORBIDDEN: requires ${entry.roles.join(" or ")}, got ${session.role}`);
+            throw new Error(`FORBIDDEN: ${session.name} does not hold "${labelOf(need)}" (an admin gives it on the Access screen).`);
+          }
         }
       }
 

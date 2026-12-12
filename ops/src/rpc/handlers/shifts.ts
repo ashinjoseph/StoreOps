@@ -8,6 +8,7 @@
 // (orchestrator's ruling), so it is not done twice.
 //
 // None of the three answers carries a Date: rpcOpenShift sends startTime as an ISO string, as before.
+import { can } from "../../auth/abilities";
 import { DbError } from "../../db/client";
 import { wallClock } from "../../lib/dates";
 import * as audit from "../../lib/audit";
@@ -70,7 +71,7 @@ export const rpcCloseShift: RpcHandler = async (ctx, input) => {
   const sessionId = field(input, "sessionId");
   const target = await tillSessions.getById(ctx.db, sessionId);
   if (!target) throw new Error("Session not found: " + String(sessionId));
-  if (target.staffId !== session.staffId && session.role !== "admin" && session.role !== "manager") {
+  if (target.staffId !== session.staffId && !can(session, "tills.others")) {
     throw new Error("FORBIDDEN: only the cashier who opened, or an admin/manager, can close this shift");
   }
   // Someone else's till closes through rpcCloseTillFor, which asks for a reason and audits it as a close for them.
@@ -91,7 +92,7 @@ export const rpcCloseShift: RpcHandler = async (ctx, input) => {
  */
 export const rpcCloseTillFor: RpcHandler = async (ctx, input) => {
   const session = who(ctx);
-  if (session.role !== "admin" && session.role !== "manager") throw new Error("FORBIDDEN: only an admin or manager can close someone else's till");
+  if (!can(session, "tills.others")) throw new Error("FORBIDDEN: only an admin or manager can close someone else's till");
   const sessionId = field(input, "sessionId");
   const target = await tillSessions.getById(ctx.db, sessionId);
   if (!target) throw new Error("Session not found: " + String(sessionId));
@@ -107,7 +108,7 @@ export const rpcCloseTillFor: RpcHandler = async (ctx, input) => {
  */
 export const rpcGetOpenTillsToClose: RpcHandler = async (ctx) => {
   const session = who(ctx);
-  if (session.role !== "admin" && session.role !== "manager") throw new Error("FORBIDDEN: only an admin or manager can close someone else's till");
+  if (!can(session, "tills.others")) throw new Error("FORBIDDEN: only an admin or manager can close someone else's till");
   const out: Array<{ company: string; sessionId: string; staffId: string; staffName: string; startTime: string | null; openingFloat: number }> = [];
   for (const company of ["cstore", "vape"]) {
     const open = await tillSessions.getOpenForCompany(ctx.db, company);
@@ -127,7 +128,7 @@ async function closableBy(ctx: RpcContext, sessionId: unknown): Promise<{ sessio
   const target = await tillSessions.getById(ctx.db, sessionId);
   if (!target) throw new Error("Session not found: " + String(sessionId));
   const own = target.staffId === session.staffId;
-  if (!own && session.role !== "admin" && session.role !== "manager") throw new Error("FORBIDDEN: only the cashier who opened, or an admin/manager, can close this shift");
+  if (!own && !can(session, "tills.others")) throw new Error("FORBIDDEN: only the cashier who opened, or an admin/manager, can close this shift");
   return { session, own };
 }
 

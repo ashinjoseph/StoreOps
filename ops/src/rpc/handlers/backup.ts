@@ -6,7 +6,7 @@
 // transaction for this call stays idle and commits empty), writes the files to the BACKUPS bucket, and writes
 // its one audit row. The page is told in words: what was copied, or why not. A copy already running is
 // refused with a readable message (a plain Error: the router shows its message as it is).
-import { requireRole } from "../../auth/roles";
+import { requireAbility } from "../../auth/abilities";
 import { runBackup } from "../../backup/nightly";
 import { backupStorage, isBackupBucket } from "../../backup/storage";
 import { connect } from "../../db/client";
@@ -16,7 +16,7 @@ import type { RpcContext, RpcHandler } from "../types";
 export const BUSY_MESSAGE = "A copy is already being made. Wait a few minutes, then look at the line at the top of this screen.";
 
 function admin(ctx: RpcContext): { staffId: string } {
-  requireRole(ctx.session, "admin");
+  requireAbility(ctx.session, "settings"); // card B2
   return ctx.session as { staffId: string };
 }
 

@@ -15,6 +15,7 @@
 //             (ten-thousandths of a dollar), never in floating point. Every check is kept, with what was decided.
 //
 // Nothing here changes a receipt, a cost or a till. Admin and manager only (the plan's default).
+import { can } from "../auth/abilities";
 import type { Db } from "../db/client";
 import type { Tx } from "../db/tx";
 import * as audit from "../lib/audit";
@@ -23,7 +24,8 @@ import { formatDate } from "../lib/dates";
 import { type Business, isBusiness, normalise } from "../receipts/businesses";
 import { centsText, parseMoney, parseQuantity, parseUnitPrice, unitPriceText } from "../receipts/drafts";
 
-export const ROLES: readonly string[] = ["admin", "manager"];
+/** Card B2: the tick the Shopping Helper needs (held on day one by admin and manager). */
+export const ABILITY = "prices";
 export const UNITS = ["can", "bottle", "pack", "piece", "box", "bag", "litre", "kg"] as const;
 export type Unit = (typeof UNITS)[number];
 export const VERDICTS = ["good_buy", "neutral", "skip", "no_history"] as const;
@@ -38,6 +40,8 @@ export const UNITS_MAX_THOUSANDTHS = 100_000_000;
 export interface Actor {
   staffId: string;
   role: string;
+  /** The person's ticks (card B2); absent: their role's day-one ticks. */
+  abilities?: readonly string[];
 }
 export interface KeyActor {
   keyId: string;
@@ -54,8 +58,8 @@ const hex = (b: Uint8Array): string => Array.from(b, (x) => x.toString(16).padSt
 const newId = (prefix: "pd" | "pa" | "pl" | "pp" | "lk"): string => prefix + hex(crypto.getRandomValues(new Uint8Array(10)));
 
 const refuse = (message: string): Error => new Error(message);
-export function mayUse(actor: { role: string }): void {
-  if (!ROLES.includes(actor.role)) throw refuse("Only an admin or a manager can use the Shopping Helper.");
+export function mayUse(actor: { role: string; abilities?: readonly string[] }): void {
+  if (!can(actor, ABILITY)) throw refuse("Only an admin or a manager can use the Shopping Helper.");
 }
 function businessOf(v: unknown): Business {
   if (!isBusiness(v)) throw refuse("Choose the store: cstore or vape.");
@@ -769,7 +773,7 @@ function amountWords(perUnit: bigint, unit: Unit): string {
 export async function checkPrice(
   tx: Tx,
   input: { productId?: unknown; price?: unknown; units?: unknown },
-  who: { staffId: string; role: string; via: "app" | "assistant"; keyId: string | null },
+  who: { staffId: string; role: string; abilities?: readonly string[]; via: "app" | "assistant"; keyId: string | null },
   config: Config,
   now: Date,
 ): Promise<CheckResult> {

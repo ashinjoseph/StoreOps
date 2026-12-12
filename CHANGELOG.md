@@ -3170,3 +3170,10 @@ change a label. The rails: you give or take away only what you hold; you change 
 lack; you never take away your own Access; somebody active always holds Access, Settings and Staff; a reason every
 time; one audit row per change; a tick taken away is marked, never deleted. A person added on the Staff screen gets
 their role's label and ticks; a role change moves the label and leaves the ticks. Migration 0032.
+
+**Per-person access: ticks decide (Dec 12, not yet on screen).** The router, every check inside the code and assistant
+keys now decide by a person's ticks instead of their role. Nobody's access changes: on day one everyone holds their
+role's ticks, the refusals keep today's words, and the comparison with the old app is unchanged. A tick given or taken
+away applies on the person's (and their assistant keys') next call; a refusal for a tick taken away names it. "Whom you
+act on" (fixing someone's day or till, letting someone sign in) follows the owner's rule: they hold nothing you lack.
+A test fails on any role check left in the code outside the few listed with their reason.

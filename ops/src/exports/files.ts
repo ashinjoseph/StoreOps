@@ -19,7 +19,8 @@
 // rows: beyond that the file is refused with words, never cut. Each is read by ONE select (so it is one
 // consistent snapshot by itself) with values as parameters only; the number of rows is counted by the same
 // statement wrapped in count(*).
-import { requireRole, viewerCanSeePay, payViewerRefusal } from "../auth/roles";
+import { requireAbility } from "../auth/abilities";
+
 import type { Session } from "../auth/types";
 import type { Db } from "../db/client";
 import type { Config } from "../lib/config";
@@ -28,7 +29,7 @@ import { totalForRow } from "../modules/sales";
 import { BUSINESSES, displayName, isBusiness, type Business } from "../receipts/businesses";
 import { KINDS } from "../receipts/drafts";
 import { CUTOVER_DAY } from "../receipts/purchases";
-import { BOOKS_JOIN_SQL, READ_ROLES } from "../receipts/review";
+import { BOOKS_JOIN_SQL, READ } from "../receipts/review";
 import type { Column } from "./csv";
 
 export const FILES = ["books", "purchases", "pay", "sales"] as const;
@@ -40,9 +41,9 @@ export const RANGE_MAX_DAYS = 370;
 /** The most rows a file may have. More is refused, never cut. */
 export const MAX_ROWS = 20_000;
 
-/** Who may make each file (the router lets admin, manager and payroll admin call; this decides per file). */
-export const SALES_ROLES: readonly string[] = ["admin", "manager", "payroll_admin"];
-export const BOOKS_ROLES: readonly string[] = READ_ROLES;
+/** The tick each file needs (card B2; the router lets anyone holding Sales call, and this decides per file). */
+export const SALES_ABILITY = "sales.view";
+export const BOOKS_ABILITY = READ;
 
 /** Exactly one export: what the ticket is for, and nothing else. */
 export interface ExportSpec {
@@ -103,13 +104,8 @@ export function parseSpec(input: unknown): { ok: true; spec: ExportSpec } | { ok
 
 /** Throws the router's own FORBIDDEN (or NOT_LOGGED_IN) unless this person may make this file now. */
 export function requireMayMake(session: Session | null | undefined, file: FileKind): Session {
-  if (file === "pay") {
-    if (!session) throw new Error("NOT_LOGGED_IN");
-    if (!viewerCanSeePay(session)) throw new Error(payViewerRefusal(session.role));
-    return session;
-  }
-  requireRole(session, file === "books" || file === "purchases" ? BOOKS_ROLES : SALES_ROLES);
-  return session as Session;
+  if (file === "pay") return requireAbility(session, "pay");
+  return requireAbility(session, file === "books" || file === "purchases" ? BOOKS_ABILITY : SALES_ABILITY);
 }
 
 /** May this person make this file now (the same rule, as a yes or no). */

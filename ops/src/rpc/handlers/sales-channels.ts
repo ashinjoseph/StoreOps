@@ -9,7 +9,7 @@
 // optional). The module decides what the range may be. The timer and the clock the module cannot have in
 // a Worker are the same two P5-02b's handler gives (`sleep`, `elapsedMs`); a rejected row is one log line
 // and no audit row (nothing was done).
-import { requireRole } from "../../auth/roles";
+import { requireAbility } from "../../auth/abilities";
 import * as channels from "../../modules/sales-channels";
 import { isRealDay } from "../../till/days";
 import type { RpcContext, RpcHandler } from "../types";
@@ -25,7 +25,7 @@ function dayOf(input: Record<string, unknown>, key: string, label: string, optio
 }
 
 export const rpcGetSalesByChannel: RpcHandler = async (ctx: RpcContext, inputArg) => {
-  requireRole(ctx.session, ROLES);
+  requireAbility(ctx.session, "sales.view"); // card B2
   const input = (typeof inputArg === "object" && inputArg !== null && !Array.isArray(inputArg) ? inputArg : {}) as Record<string, unknown>;
   const from = dayOf(input, "from", "start date", false) as string;
   const to = dayOf(input, "to", "end date", false) as string;

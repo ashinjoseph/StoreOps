@@ -207,7 +207,7 @@ export async function handleUpload(request: Request, deps: ReceiptRouteDeps): Pr
           fileName: decodedHeader(request, "x-receipt-filename"),
           note: decodedHeader(request, "x-receipt-note"),
         },
-        { staffId: session.staffId, role: session.role },
+        { staffId: session.staffId, role: session.role, ...(session.abilities ? { abilities: session.abilities } : {}) },
         now,
         archiveAfterDays(config),
       ),
@@ -250,7 +250,7 @@ export async function handleView(request: Request, deps: ReceiptRouteDeps): Prom
   const result = await withSession(deps, request, async (conn, session, now) => {
     if (deps.storage === null) return refuse(503, "Receipt storage is not set up on this server.");
     const looked = await withTransaction(conn, async (tx) => {
-      const original = await originals.forView(tx, { staffId: session.staffId, role: session.role }, id, now);
+      const original = await originals.forView(tx, { staffId: session.staffId, role: session.role, ...(session.abilities ? { abilities: session.abilities } : {}) }, id, now);
       return original === null ? null : { original, days: archiveAfterDays(await loadConfig(tx)) };
     });
     if (looked === null) return refuse(404, "No such receipt original.");

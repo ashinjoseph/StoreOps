@@ -203,7 +203,7 @@ describe("every other tool: what it answers, the screen that shows it, who sees 
       for (const [name, , roles] of TABLE) {
         if (roles.includes(role)) continue;
         const r = await c.callTool({ name, arguments: {} });
-        expect([r.isError, textOf(r)], `${role} ${name}`).toEqual([true, expect.stringMatching(new RegExp(`^${name} answers what the app shows only to some roles, and .+ cannot see it in the app, so this key cannot either\\. A key sees what its person sees\\.$`))]);
+        expect([r.isError, textOf(r)], `${role} ${name}`).toEqual([true, expect.stringMatching(new RegExp(`^${name} answers what the app shows only to some people, and .+ cannot see it in the app, so this key cannot either\\. A key sees what its person sees\\.$`))]);
       }
       const refused = (await calls(w)).filter((x) => x.key_id === keyId && x.refusal !== null);
       expect(refused.map((x) => x.refusal), role).toEqual(TABLE.filter(([, , roles]) => !roles.includes(role)).map(() => "not_for_role"));

@@ -115,7 +115,7 @@ describe("rpcGetAllStaff", () => {
   it("returns the eight fields, startDate always null, and no PIN", async () => {
     // Card R2: it carries the rates, so it asks viewerCanSeePay itself (the router's contract says admin first).
     const as = (role: string) => ({ ...ctx(), session: { staffId: "S_001", name: "Ada Quill", role, companiesAuthorized: [], expiresAt: 0 } as never });
-    await expect(rpcGetAllStaff(ctx())).rejects.toThrow("FORBIDDEN");
+    await expect(rpcGetAllStaff(ctx())).rejects.toThrow("NOT_LOGGED_IN"); // card B2: no session at all is not signed in (the router never gets here without one)
     await expect(rpcGetAllStaff(as("manager"))).rejects.toThrow("FORBIDDEN");
     const out = (await rpcGetAllStaff(as("admin"))) as Array<Record<string, unknown>>;
     expect(out.map((s) => s["staffId"])).toEqual(["S_001", "S_002", "S_003", "S_004", "S_005"]);

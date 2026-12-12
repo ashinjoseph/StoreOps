@@ -12,6 +12,7 @@
 // after, a statement, a receipt waiting for its Canadian amount, an old row nobody sorted.
 // Identity and role are the caller's (the session); time is the caller's `now` read in Toronto; SQL takes
 // values as parameters only; amounts are summed by Postgres as exact decimals and answered in cents.
+import { can } from "../auth/abilities";
 import type { Db } from "../db/client";
 import type { Tx } from "../db/tx";
 import type { Config } from "../lib/config";
@@ -19,7 +20,7 @@ import { formatDate } from "../lib/dates";
 import { BUSINESSES, displayName, isBusiness, normalise, type Business } from "./businesses";
 import * as drafts from "./drafts";
 import * as review from "./review";
-import { BOOKS_JOIN_SQL, READ_ROLES, REVIEW_ROLES, type Actor } from "./review";
+import { BOOKS_JOIN_SQL, READ, REVIEW, type Actor } from "./review";
 
 /** The day slips began (the switch to the Operations app, Dec 10, 2026): the old list counts before it, receipts from it. */
 export const CUTOVER_DAY = "2026-12-10";
@@ -117,7 +118,7 @@ function notesOf(s: Pick<StoreMonth, "creditNotes" | "waiting" | "statements" | 
  * business?: "cstore" | "vape" }`; no month is this month in Toronto. Four statements, whatever the month.
  */
 export async function summary(db: Db, input: Record<string, unknown>, actor: Actor, config: Config, now: Date): Promise<PurchaseSummary> {
-  if (!READ_ROLES.includes(actor.role)) throw new Error("Only an admin, a manager or a payroll admin can see what the stores bought.");
+  if (!can(actor, READ)) throw new Error("Only an admin, a manager or a payroll admin can see what the stores bought.");
   const today = formatDate(now);
   const thisMonth = today.slice(0, 7);
   const raw = input["month"];
@@ -280,7 +281,7 @@ export async function summary(db: Db, input: Record<string, unknown>, actor: Act
     stores,
     unsorted: { rows: unsortedRows, cents: unsortedCents },
     toFile: toFile.n,
-    canAdd: REVIEW_ROLES.includes(actor.role),
+    canAdd: can(actor, REVIEW),
   };
 }
 
@@ -312,7 +313,7 @@ const SAVEPOINT = "quick_purchase";
 
 /** Admin or manager: one slip from a waiting original to the books of the store the person chose. */
 export async function quickPurchase(tx: Tx, input: QuickInput, actor: Actor, config: Config, now: Date): Promise<QuickResult> {
-  if (!REVIEW_ROLES.includes(actor.role)) throw new Error("Only an admin or a manager can add a purchase to the books.");
+  if (!can(actor, REVIEW)) throw new Error("Only an admin or a manager can add a purchase to the books.");
   const originalId = typeof input.originalId === "string" && ORIGINAL.test(input.originalId) ? input.originalId : null;
   if (originalId === null) throw new Error("No receipt original with that id.");
   if (!isBusiness(input.business)) throw new Error("Choose the store: cstore or vape.");
@@ -415,7 +416,7 @@ const READING_SAVEPOINT = "confirm_reading";
 
 /** Admin or manager: the live draft of an original, confirmed as read, in one step. */
 export async function confirmReading(tx: Tx, input: ReadingInput, actor: Actor, config: Config, now: Date): Promise<ReadingResult> {
-  if (!REVIEW_ROLES.includes(actor.role)) throw new Error("Only an admin or a manager can add a purchase to the books.");
+  if (!can(actor, REVIEW)) throw new Error("Only an admin or a manager can add a purchase to the books.");
   const originalId = typeof input.originalId === "string" && ORIGINAL.test(input.originalId) ? input.originalId : null;
   if (originalId === null) throw new Error("No receipt original with that id.");
   const chosen = input.business === undefined || input.business === null || input.business === "" ? null : input.business;

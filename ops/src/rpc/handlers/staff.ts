@@ -1,7 +1,7 @@
 // The three read RPCs of Staff. Thin: each calls the module and shapes the answer
 // the way the old rpc* function in WebApp.gs did. Who may call is the contract's
 // `roles`, applied by the router before these run.
-import { viewerCanSeePay } from "../../auth/roles";
+import { requireAbility } from "../../auth/abilities";
 import * as staff from "../../modules/staff";
 import type { RpcHandler } from "../types";
 
@@ -17,9 +17,9 @@ export const rpcGetActiveStaffForLogin: RpcHandler = async (ctx) => {
 /** Any signed-in person: { staffId, name, active } for everyone, sorted by name. */
 export const rpcGetStaffDirectory: RpcHandler = (ctx) => staff.directory(ctx.db);
 
-/** Admin only. No PIN (the old one stripped it too). It carries the rates, so it also asks viewerCanSeePay (card R2). */
+/** Admin only. No PIN (the old one stripped it too). It carries the rates: the Staff (rates, PINs, roles) tick (card B2). */
 export const rpcGetAllStaff: RpcHandler = async (ctx) => {
-  if (!viewerCanSeePay(ctx.session)) throw new Error("FORBIDDEN: requires admin");
+  requireAbility(ctx.session, "staff.admin"); // card B2
   return (await staff.getAll(ctx.db)).map((s) => ({
     staffId: s.staffId,
     name: s.name,

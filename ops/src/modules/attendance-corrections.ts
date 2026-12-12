@@ -44,6 +44,9 @@
 //   - "Started at HH:MM, still working": today's empty or scheduled day becomes in progress from that
 //     time with no till (status in_progress).
 //   - "Give this shift to…" (give): person A's day moved to person B in one step.
+import { ROLES, type Role } from "../auth/types";
+import { ticksColumns } from "../auth/held";
+import { ABILITY_IDS, abilitiesFrom, can, holdsMoreThan } from "../auth/abilities";
 import type { Db } from "../db/client";
 import { lockRow, type Tx } from "../db/tx";
 import * as audit from "../lib/audit";
@@ -118,6 +121,8 @@ export interface AttendanceDay {
 export interface Actor {
   staffId: string;
   role: string;
+  /** The actor's ticks (card B2); absent: their role's day-one ticks. */
+  abilities?: readonly string[];
 }
 
 /** Server-side callers that are not a person's request (and the old tests) act as an admin. */
@@ -132,12 +137,13 @@ export const OWN_DAY_MARK = "Own day: ";
  * anyone's; a manager, their own, an employee's and another manager's, by the person's CURRENT role;
  * never an admin's or a payroll admin's (nor a person whose role is unknown).
  */
-export function actorMayFix(actor: Actor, person: { staff_id: string; role: string | null }): boolean {
-  if (actor.role === "admin") return true;
-  if (actor.role !== "manager") return false;
-  if (actor.staffId !== "" && person.staff_id === actor.staffId) return true;
+export function actorMayFix(actor: Actor, person: { staff_id: string; role: string | null; abilities?: string[] | null; tick_rows?: number }): boolean {
+  // Per-person access (card B2; the owner's answer 4): your own, or a person who holds nothing you lack. On day
+  // one this is card R5's rule (an admin, anyone's; a manager, their own, an employee's or another manager's).
+  if (actor.staffId !== "" && person.staff_id === actor.staffId) return can(actor, "schedule.manage") || can(actor, "tills.others");
   const role = (person.role || "").trim();
-  return role === "employee" || role === "manager";
+  if (!(ROLES as readonly string[]).includes(role) && !person.tick_rows) return holdsMoreThan(actor, ABILITY_IDS).length === 0;
+  return holdsMoreThan(actor, abilitiesFrom(role as Role, person.abilities ?? null, person.tick_rows ?? 0)).length === 0;
 }
 
 /** Why this actor may not correct this person's day, or null (actorMayFix). */
@@ -150,7 +156,7 @@ export const payHiddenFor = (actor: Actor, staffId: string): boolean => !viewerC
 
 /** The audit details: `mark` first when a manager acts on their own day or till (card R5), else as they are. */
 export const markOwn = (actor: Actor, staffId: string, mark: string, details: string): string =>
-  actor.role === "manager" && actor.staffId !== "" && actor.staffId === staffId ? mark + details : details;
+  !can(actor, "access") && actor.staffId !== "" && actor.staffId === staffId ? mark + details : details;
 
 export interface CorrectionInput {
   staffId?: unknown;
@@ -256,7 +262,7 @@ export function dayValue(r: Pick<CorrectionRecord, "hoursWorked" | "rateAtAttend
 // ── Reads ──────────────────────────────────────────────────
 
 async function readPerson(db: Db, staffId: string): Promise<Person | null> {
-  return db.maybeOne<Person>("select staff_id, name, active, hourly_rate, role from ops.staff where staff_id = $1", [staffId]);
+  return db.maybeOne<Person>(`select s.staff_id, s.name, s.active, s.hourly_rate, s.role, ${ticksColumns("s")} from ops.staff s where s.staff_id = $1`, [staffId]);
 }
 
 async function readRow(db: Db, id: string): Promise<Row | null> {

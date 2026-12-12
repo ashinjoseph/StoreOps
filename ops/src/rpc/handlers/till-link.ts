@@ -13,14 +13,14 @@
 //     STARTED. The budget (8 seconds for the whole RPC) is kept against it.
 // The connection and the transaction stay open while the till is read (at most the budget); only
 // the admin screen's one RPC does this, and nothing it holds is locked until the till has answered.
-import { requireRole } from "../../auth/roles";
+import { requireAbility } from "../../auth/abilities";
 import type { Session } from "../../auth/types";
 import * as tillLink from "../../modules/till-link";
 import type { Sleep } from "../../till/client";
 import type { RpcContext, RpcHandler } from "../types";
 
 function admin(ctx: RpcContext): Session {
-  requireRole(ctx.session, "admin");
+  requireAbility(ctx.session, "settings"); // card B2
   return ctx.session as Session;
 }
 

@@ -12,6 +12,7 @@
 // The customer's details are wiped 7 days after the delivery is done (wipeOld, from the nightly job); the order,
 // postal code and outcome stay. Nothing is written to the website yet (its "mark delivered" call is a later
 // request): the website's state is shown beside ours.
+import { can } from "../auth/abilities";
 import type { Db } from "../db/client";
 import type { Tx } from "../db/tx";
 import * as audit from "../lib/audit";
@@ -29,13 +30,16 @@ export const KEEP_DETAILS_DAYS = 7;
 /** A run holds at most this many stops. */
 export const MAX_STOPS = 25;
 const DEADLINE_SLACK_MS = 20;
-const MANAGERS = ["admin", "manager"];
+/** Card B2: planning deliveries and acting on any run (admin and manager on day one). */
+const MANAGES = "deliveries";
 /** A run's id: "dr" and 20 hex digits. */
 const newRunId = (): string => "dr" + Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => b.toString(16).padStart(2, "0")).join("");
 
 export interface Actor {
   staffId: string;
   role: string;
+  /** The actor's ticks (card B2); absent: their role's day-one ticks. */
+  abilities?: readonly string[];
 }
 
 // ── Refresh: the website's deliveries copied in ───────────────
@@ -330,7 +334,7 @@ export async function decide(db: Tx, input: { runId: unknown; approve: unknown; 
     [input.runId],
   );
   if (run === null) throw new Error("No such run.");
-  if (actor.staffId !== run.driver_staff_id && !MANAGERS.includes(actor.role)) throw new Error("FORBIDDEN: only the run's driver, a manager or an admin can decide on it");
+  if (actor.staffId !== run.driver_staff_id && !can(actor, MANAGES)) throw new Error("FORBIDDEN: only the run's driver, a manager or an admin can decide on it");
   if (run.status !== "proposed") throw new Error(`This run is already ${run.status}.`);
   const approve = input.approve === true;
   const reason = input.reason === undefined || input.reason === null ? "" : String(input.reason).trim();
@@ -359,7 +363,7 @@ async function forDriver(db: Tx, deliveryId: unknown, actor: Actor, action: "eta
   await db.query("select 1 from ops.deliveries where delivery_id = $1 for update", [deliveryId]);
   const d = await deliveryById(db, deliveryId);
   if (d === null) throw new Error("No such delivery.");
-  if (!MANAGERS.includes(actor.role)) {
+  if (!can(actor, MANAGES)) {
     const driver = d.runId === null ? null : await db.maybeOne<{ driver_staff_id: string }>("select driver_staff_id from ops.delivery_runs where run_id = $1", [d.runId]);
     if (driver === null || driver.driver_staff_id !== actor.staffId) throw new Error("FORBIDDEN: only the driver of the approved run, a manager or an admin");
   }

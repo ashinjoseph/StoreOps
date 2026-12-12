@@ -32,6 +32,7 @@
 // parameters only; nothing is removed; every write is audited (figures, never the original's bytes).
 // Locks: every reading, confirm and void takes the drafts' advisory lock, then the original's row (or the
 // receipt's row); supplier and spelling writes take the suppliers' advisory lock; signs the Businesses one.
+import { can } from "../auth/abilities";
 import type { Db } from "../db/client";
 import type { Tx } from "../db/tx";
 import * as audit from "../lib/audit";
@@ -44,8 +45,9 @@ import * as drafts from "./drafts";
 import * as originals from "./originals";
 import { companiesOf } from "../auth/sessions";
 
-export const REVIEW_ROLES: readonly string[] = ["admin", "manager"];
-export const READ_ROLES: readonly string[] = ["admin", "manager", "payroll_admin"];
+/** Card B2: the ticks a person needs (held on day one by admin and manager; by admin, manager and payroll admin). */
+export const REVIEW = "receipts.change";
+export const READ = "receipts.view";
 export { REASON_MAX, REASON_MIN } from "../lib/reason";
 export const PAGE_MAX = 50;
 export const PAGE_DEFAULT = 20;
@@ -54,6 +56,8 @@ export const SUPPLIER_NAME_MAX = 120;
 export interface Actor {
   staffId: string;
   role: string;
+  /** The person's ticks (card B2); absent: their role's day-one ticks. */
+  abilities?: readonly string[];
 }
 
 const ORIGINAL_ID = /^ro[0-9a-f]{24}$/;
@@ -71,7 +75,7 @@ const notConfirmed = not("confirmed");
 const notVoided = not("voided");
 
 function mayReview(actor: Actor): void {
-  if (!REVIEW_ROLES.includes(actor.role)) throw new Error("Only an admin or a manager can review, confirm or void a receipt.");
+  if (!can(actor, REVIEW)) throw new Error("Only an admin or a manager can review, confirm or void a receipt.");
 }
 
 /** A reason a person gives: the one reason rule (ops/src/lib/reason.ts, card S4), in the words this module has always given. */
@@ -529,12 +533,12 @@ async function prepare(db: Db, d: drafts.DraftView, actor: Actor, config: Config
   if (d.business.key === null) missing.push("the business");
   if (supplier === null) missing.push("the supplier");
   const why: string[] = [];
-  if (!REVIEW_ROLES.includes(actor.role)) why.push("Only an admin or a manager can confirm.");
+  if (!can(actor, REVIEW)) why.push("Only an admin or a manager can confirm.");
   if (supplier !== null && !supplier.active) why.push(`${supplier.displayName} is no longer an active supplier: choose another, or make it active again on the supplier list.`);
   if (d.business.key !== null && checked.business !== d.business.key) why.push(DRIFT);
   const failed = checked.checks.filter((c) => c.passed === false);
   const adminOnly = !statement && failed.some((c) => c.check === "duplicate") && checked.duplicates.some((m) => m.sameInvoice && m.status === "confirmed");
-  if (adminOnly && actor.role !== "admin") why.push(DUPLICATE_WHY);
+  if (adminOnly && !can(actor, "businesses")) why.push(DUPLICATE_WHY);
   const counts = countsView(d, d.business.key === null ? "the business not chosen yet" : displayName(config, d.business.key), true);
   const revision = await revisionOf(db, d, checked, failed, missing, why, config);
   // Card R2 (review A8): a copy of a receipt ON THE BOOKS cannot be confirmed at all, by anyone, with or
@@ -622,7 +626,7 @@ async function replaceOld(tx: Tx, rv: Revision, newId: string, by: drafts.DraftV
     return costs.unobserveReceipt(tx, rv.purchaseId, actor, now);
   }
   // Still a draft of another original: that original is set aside (its draft leaves the live list with it).
-  if (old.original_id !== null) await originals.setAside(tx, { id: old.original_id, aside: true, reason: REPLACED_ASIDE_REASON }, { staffId: actor.staffId, role: actor.role }, now);
+  if (old.original_id !== null) await originals.setAside(tx, { id: old.original_id, aside: true, reason: REPLACED_ASIDE_REASON }, { staffId: actor.staffId, role: actor.role, ...(actor.abilities ? { abilities: actor.abilities } : {}) }, now);
   await audit.write(tx, { actorId: actor.staffId, action: "receipt.replaced", targetType: "purchase_receipts", targetId: rv.purchaseId, before: { status: "draft" }, after: { status: "draft", replacedBy: newId, originalId: old.original_id, total: old.total, business: old.business } }, { now });
   return null;
 }
@@ -722,7 +726,7 @@ export async function preChoices(db: Db, d: drafts.DraftView, o: { business: Bus
 
 /** Everything the review sheet shows for one original (admin, manager, payroll admin). */
 export async function getReview(db: Db, originalId: unknown, actor: Actor, config: Config, now: Date): Promise<ReviewView> {
-  if (!READ_ROLES.includes(actor.role)) throw new Error("Only an admin, a manager or a payroll admin can see a receipt's review.");
+  if (!can(actor, READ)) throw new Error("Only an admin, a manager or a payroll admin can see a receipt's review.");
   const id = typeof originalId === "string" && ORIGINAL_ID.test(originalId) ? originalId : null;
   const o =
     id === null
@@ -749,11 +753,11 @@ export async function getReview(db: Db, originalId: unknown, actor: Actor, confi
     signOffers: p?.offers ?? null,
     spelling: p?.spelling ?? null,
     confirm: p?.state ?? null,
-    canEdit: REVIEW_ROLES.includes(actor.role) && draft !== null,
-    canLearnSigns: actor.role === "admin",
+    canEdit: can(actor, REVIEW) && draft !== null,
+    canLearnSigns: can(actor, "businesses"),
     onBooks: onBooks === null ? null : { id: onBooks.purchase_id, business: onBooks.business },
     businessNames: businessNames(config),
-    preChosen: draft === null || !REVIEW_ROLES.includes(actor.role) ? { supplier: null, business: null } : await preChoices(db, draft, o, config),
+    preChosen: draft === null || !can(actor, REVIEW) ? { supplier: null, business: null } : await preChoices(db, draft, o, config),
   };
 }
 
@@ -914,10 +918,10 @@ export async function confirm(tx: Tx, input: ConfirmInput, actor: Actor, config:
     throw notConfirmed("That receipt is not one this invoice can replace: only a receipt of the same business with the same supplier and invoice number is offered as the one it updates.");
   }
   if (replacing && rv !== null && rv.sameFigures) throw notConfirmed("It has the same figures as the receipt it would replace: it is a copy, not an update. Set it aside instead.");
-  if (!replacing && p.state.adminOnly && actor.role !== "admin") throw notConfirmed("It duplicates a receipt already on the books (the same supplier and invoice number): only an admin can confirm it, with a reason.");
+  if (!replacing && p.state.adminOnly && !can(actor, "businesses")) throw notConfirmed("It duplicates a receipt already on the books (the same supplier and invoice number): only an admin can confirm it, with a reason.");
   const reasonNeeded = replacing && rv !== null ? rv.reasonNeeded : p.state.reasonNeeded;
   const reason = reasonNeeded ? cleanReason(input.reason, `A check failed: say why it is right to confirm it anyway, in ${REASON_MIN} to ${REASON_MAX} characters.`, notConfirmed) : null;
-  if (learn.length > 0 && actor.role !== "admin") throw notConfirmed("Only an admin can add a sign (as on the Businesses screen): untick it, or ask an admin to confirm.");
+  if (learn.length > 0 && !can(actor, "businesses")) throw notConfirmed("Only an admin can add a sign (as on the Businesses screen): untick it, or ask an admin to confirm.");
   const business = draft.business.key as Business;
   const toLearn = (learn as string[]).map((id) => {
     const offer = p.offers.offers.find((o) => o.id === id);
@@ -1141,7 +1145,7 @@ export function totalsNotes(t: { voided: number; statements: number; waiting: nu
 
 /** One business's books, newest on the books first, a page at a time, with the totals of the filter; or, with `receiptId`, one receipt. */
 export async function books(db: Db, input: Record<string, unknown>, actor: Actor, config: Config, now: Date): Promise<Books | { receipt: ReceiptDetail }> {
-  if (!READ_ROLES.includes(actor.role)) throw new Error("Only an admin, a manager or a payroll admin can see the books.");
+  if (!can(actor, READ)) throw new Error("Only an admin, a manager or a payroll admin can see the books.");
   if (input["receiptId"] !== undefined) {
     const rid = input["receiptId"];
     const ok = typeof rid === "string" && PURCHASE_ID.test(rid) ? await db.maybeOne<{ n: number }>("select 1 as n from ops.purchase_receipts where purchase_id = $1 and status in ('confirmed', 'voided')", [rid]) : null;
@@ -1295,7 +1299,7 @@ export async function books(db: Db, input: Record<string, unknown>, actor: Actor
       shown: t.shown,
       notes: totalsNotes(counts),
     },
-    canVoid: REVIEW_ROLES.includes(actor.role),
+    canVoid: can(actor, REVIEW),
   };
 }
 
@@ -1310,7 +1314,7 @@ const notAdded = not("added");
  * database's trigger allows exactly this change and refuses any other, and a second one.
  */
 export async function addCanadianAmount(tx: Tx, input: { receiptId?: unknown; totalCad?: unknown }, actor: Actor, config: Config, now: Date): Promise<{ receipt: ReceiptDetail; message: string }> {
-  if (!REVIEW_ROLES.includes(actor.role)) throw new Error("Only an admin or a manager can add the Canadian amount paid to a receipt.");
+  if (!can(actor, REVIEW)) throw new Error("Only an admin or a manager can add the Canadian amount paid to a receipt.");
   const id = typeof input.receiptId === "string" && PURCHASE_ID.test(input.receiptId) ? input.receiptId : null;
   const raw = input.totalCad;
   const cents = raw === undefined || raw === null || raw === "" ? null : drafts.parseMoney(raw);

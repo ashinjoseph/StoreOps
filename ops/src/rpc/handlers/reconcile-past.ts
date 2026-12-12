@@ -5,7 +5,7 @@
 // The router applies the contract's rule before this runs, and the handler checks again. Identity is
 // ctx.session, never an argument: an `actorId`, `role` or `staffId` in the input is ignored (only
 // `date` and `reason` are read).
-import { requireRole } from "../../auth/roles";
+import { requireAbility } from "../../auth/abilities";
 import * as pastDay from "../../modules/reconcile-past";
 import type { RpcContext, RpcHandler } from "../types";
 
@@ -13,7 +13,7 @@ import type { RpcContext, RpcHandler } from "../types";
 export const MAY_RERUN = ["admin", "manager", "payroll_admin"] as const;
 
 function who(ctx: RpcContext): string {
-  requireRole(ctx.session, MAY_RERUN);
+  requireAbility(ctx.session, "reconcile"); // card B2
   return (ctx.session as NonNullable<RpcContext["session"]>).staffId;
 }
 

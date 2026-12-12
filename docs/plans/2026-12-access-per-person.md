@@ -1,6 +1,6 @@
 # Access ticked per person; the role becomes a label
 
-Status: investigated (Dec 12); cards A1 to A3 and B3 built (the abilities, the map, the tables, the session carrying its ticks, and the calls that read and change ticks and labels; the router still decides by role until B1).
+Status: investigated (Dec 12); cards A1 to A3, B1 to B3 and D1 built: the router, every check inside the code and assistant keys decide by ticks (on day one, today's answers). Still to build: the Access screen (C1) and the docs (E1).
 screen for admin, where admin can select or unselect roles or module access for
 any user; we will only keep roles like manager or admin for the sake of
 display". This page is the investigation and the plan to build it.
@@ -103,11 +103,11 @@ is unchanged.
 | A1 (built Dec 12: `ops/src/auth/abilities.ts`, `ops/contracts/rpc-access.json`, `ops/test/abilities.test.ts`) | The ability list and the day-one map | Every call and every assistant tool is mapped; a test fails on an unmapped one; the defaults equal today's roles | S |
 | A2 (built Dec 12: `ops/migrations/0031_staff_access.sql`, `ops/test/staff-access-migration.test.ts`) | Migration: `ops.staff_access`, `ops.access_labels` and `ops.staff.access_label`, filled from roles | Runs twice safely; the app can't delete a row; what it fills equals the defaults | M |
 | A3 (built Dec 12: `ops/src/auth/sessions.ts`, `can()` in `abilities.ts`, `ops/test/session-abilities.test.ts`) | The session carries the abilities; a person never ticked holds their role's day-one ticks | No extra query per call | S |
-| B1 | The router checks abilities | A manager ticked for Pay may pay; an admin with Settings unticked is refused; the comparison unchanged | M |
-| B2 | The inside checks, one area per card (pay; receipts and costs; staff; tills and days, with "whom"; deliveries and exports) | A guard test fails on any role check left outside `auth/` | 5 × S–M |
+| B1 (built Dec 12: `ops/src/rpc/router.ts`, `ops/test/router-abilities.test.ts`) | The router checks abilities | A manager ticked for Pay may pay; an admin with Settings unticked is refused; the comparison unchanged | M |
+| B2 (built Dec 12, all areas in one change: `requireAbility`, `holdsMoreThan`, `ops/src/auth/held.ts`; guard `ops/test/no-role-checks.test.ts`) | The inside checks, one area per card (pay; receipts and costs; staff; tills and days, with "whom"; deliveries and exports) | A guard test fails on any role check left outside `auth/` | 5 × S–M |
 | B3 (built Dec 12: `ops/src/modules/access.ts`, `rpcGetAccess`, `rpcSetAccess`, `rpcSetAccessLabel`, `rpcSaveAccessLabel`, migration 0032, `ops/test/access.test.ts`) | Read and change access, with the rails and audit rows; a new person gets their label's ticks; a role change moves the label, never the ticks | Each rail refused in words | M |
 | C1 | The Access screen | Screenshot; ticks and reasons; the More menu follows | M–L |
-| D1 | Assistant keys follow the ticks | A removed tick applies on the next call | S |
+| D1 (built Dec 12: `ops/src/mcp/keys.ts`, `tools.ts`, `ops/test/mcp-ticks.test.ts`) | Assistant keys follow the ticks | A removed tick applies on the next call | S |
 | E1 | Docs: an ADR ("access is ticked per person; the role is a label"), a component page, AGENTS.md rule 5 | Docs guard green | S |
 
 A1 to B1 change nothing anyone sees while the defaults hold.
@@ -175,3 +175,14 @@ editor (add, rename, set preset ticks; a label in use can't be deleted).
 - The four built-in labels are seed rows: the restore treats them as it treats
   the store row (`MIGRATION_SEEDS`), and the cutover check lists the two tables
   as the new app's own.
+- **B1/B2:** a refusal keeps today's words when the person's role never held the
+  ability ("FORBIDDEN: requires admin or manager, got employee"), so the
+  comparison with the old app is unchanged; when the tick was taken away it
+  names the tick ("Bram Hale does not hold ... (an admin gives it on the Access
+  screen)"). The file download (`rpcStartExport`) still needs Sales at the
+  router, then the file's own tick (Pay for the pay file).
+- **Left on purpose** (`ops/test/no-role-checks.test.ts` lists each with why):
+  the router's fallback for calls never moved from the old app, the contract's
+  own checks, the Staff screen's "an active person labelled Admin" rule, the
+  old app's admin-only "open a till for someone else", and the owner's import
+  tool.

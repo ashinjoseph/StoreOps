@@ -17,6 +17,7 @@
 //     original an employee may not see answers exactly as one that does not exist.
 //   - The file name and the note are shown to people only: cleaned, capped, never used in a key or a path.
 // Time is the caller's `now`; ids from crypto; SQL takes values as parameters only.
+import { can } from "../auth/abilities";
 import type { Db } from "../db/client";
 import type { Tx } from "../db/tx";
 import * as audit from "../lib/audit";
@@ -34,8 +35,9 @@ export const STATUSES = ["waiting", "drafted", "confirmed", "set_aside"] as cons
 export type Status = (typeof STATUSES)[number];
 export const SOURCES = ["photo", "upload"] as const;
 export type Source = (typeof SOURCES)[number];
-export const SEE_ALL: readonly string[] = ["admin", "manager", "payroll_admin"];
-export const SET_ASIDE_ROLES: readonly string[] = ["admin", "manager"];
+/** Card B2: the ticks (held on day one by admin, manager and payroll admin; by admin and manager). */
+export const SEE_ALL = "receipts.view";
+export const SET_ASIDE = "receipts.change";
 export const EMPLOYEE_DAYS = 7;
 export const FILE_NAME_MAX = 120;
 export const NOTE_MAX = 300;
@@ -54,6 +56,8 @@ const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u206
 export interface Viewer {
   staffId: string;
   role: string;
+  /** The person's ticks (card B2); absent: their role's day-one ticks. */
+  abilities?: readonly string[];
 }
 
 /** The largest original accepted, in bytes: the setting receipt_max_mb, whole MB from 1 to 25 (default 10). */
@@ -214,7 +218,7 @@ function view(r: Row, viewer: Viewer, now: Date, days: number): OriginalView {
  * tools (ADR-0042: a key sees what its person sees) all ask this, never a copy of it.
  */
 export function seeWindow(viewer: Viewer, now: Date): { all: true } | { all: false; staffId: string; since: Date } {
-  if (SEE_ALL.includes(viewer.role)) return { all: true };
+  if (can(viewer, SEE_ALL)) return { all: true };
   return { all: false, staffId: viewer.staffId, since: new Date(now.getTime() - EMPLOYEE_DAYS * DAY_MS) };
 }
 
@@ -360,7 +364,7 @@ export async function inbox(db: Db, viewer: Viewer, input: InboxInput, now: Date
     }),
     counts,
     next: rows.length > limit ? (page[page.length - 1]?.receipt_id ?? null) : null,
-    canSetAside: SET_ASIDE_ROLES.includes(viewer.role),
+    canSetAside: can(viewer, SET_ASIDE),
   };
 }
 
