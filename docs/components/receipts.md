@@ -1193,7 +1193,8 @@ for admin, manager and payroll admin, on **Purchases**: a *Both stores / Cstore
 / Vape* switch (no new call; kept while the app is open), the month with ‹ ›
 (no month after this one), and one card per store: its total, last month (this
 month: last month to the same day, then all of last month) with the change in
-per cent, how many purchases and where they came from (*all with a slip*, or
+words (*3% less than the same days last month (Nov 1–11: $…)*, *All of
+November 2026: $…*), how many purchases and where they came from (*all with a slip*, or
 how many *from the old list (no slip)*), the suppliers ranked (six, then *Show
 all*), what was left out in words, and *For the bookkeeper* (the books file for
 the month's days from the cut-over). A store with nothing recorded says
@@ -1496,6 +1497,10 @@ Read from the code and the platforms' documentation, not yet tried on a phone:
 
 ## History
 
+- **Dec 12, 2026: the Purchases card says what it compares with.** The line
+  "Nov 1–11: $… −3% · all of Nov: $…" under a December total read as if it
+  were about November. It now reads "3% less than the same days last month
+  (Nov 1–11: $…)", with "All of November 2026: $…" on its own line.
 - **Dec 12, 2026: a download stays inside the app.** On an iPhone home-screen
   app the Purchases (and books) download replaced the app with the file and no
   way back. The page now fetches the file: on a phone a sheet offers **Save or

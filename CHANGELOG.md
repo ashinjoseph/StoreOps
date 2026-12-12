@@ -3108,3 +3108,7 @@ the original scrolls away with the page instead of staying pinned over the field
 and no way back. The page now fetches the file itself: on a phone a sheet says it is ready and **Save or share the
 file** opens the phone's share sheet (Save to Files, Numbers, Excel); on a computer it is saved as before. A refusal
 (an expired ticket, an ended session) is shown in the sheet. Same single-use tickets, limits and audit. ADR-0043.
+
+**The Purchases card says what it compares with (Dec 12).** Under December's total the line "Nov 1–11: $… −3% · all
+of Nov: $…" read as if it were about November. It now says "3% less than the same days last month (Nov 1–11: $…)"
+and, on its own line, "All of November 2026: $…"; a past month reads "12% more than October 2026 ($…)".

@@ -126,13 +126,13 @@ H.uiScripts().forEach(([label, js]) => {
     t.ok(label + ': a switch of three: Both stores, Cstore, Vape (Both chosen)', /data-purchase-pick=""[^>]*>Both stores/.test(h) && /class="seg-btn on" data-purchase-pick=""/.test(h) && /data-purchase-pick="cstore"/.test(h) && /data-purchase-pick="vape"/.test(h));
     t.ok(label + ': the month by name between two arrows', /November 2026/.test(h) && /data-purchase-month="-1"/.test(h) && /data-purchase-month="1"/.test(h));
     t.ok(label + ': a past month has a month after it', !/data-purchase-month="1"[^>]*disabled/.test(h));
-    t.ok(label + ': cstore: its total with thousands, last month and the change in the colour of less spent', /\$7,635\.79/.test(h) && /Oct: \$10,728\.99/.test(text(h)) && /#15803d;font-weight:700">−29%/.test(h));
+    t.ok(label + ': cstore: its total with thousands, last month and the change in the colour of less spent', /\$7,635\.79/.test(h) && /29% less than October 2026 \(\$10,728\.99\)/.test(text(h)) && /#15803d;font-weight:700">29% less<\/span> than /.test(h));
     t.ok(label + ': cstore: where its purchases came from', /14 purchases from the old list \(no slip\)/.test(text(h)));
     t.ok(label + ': every name and note escaped', h.indexOf('Fictional &lt;Corner&gt; Mart') !== -1 && h.indexOf('Harbour &lt;b&gt;Tobacco&lt;/b&gt;') !== -1 && h.indexOf('&lt;the old list&gt;') !== -1 && h.indexOf('<Corner>') === -1 && h.indexOf('<b>Tobacco') === -1);
     t.ok(label + ': suppliers in the order the server ranked them, six at first, then "Show all 7 suppliers"', h.indexOf('Harbour') < h.indexOf('Oakridge') && h.indexOf('Oakridge') < h.indexOf('Pinebrook') && (h.match(/class="purchase-sup"/g) || []).length === 6 && /Show all 7 suppliers/.test(h));
     t.ok(label + ': only a supplier with receipts is tapped through to the books (not an old-list spelling, not a supplier only in the old list)',
       /data-purchase-sup="cstore\|s:sp1"/.test(h) && /data-purchase-sup="cstore\|s:sp2"/.test(h) && !/data-purchase-sup="cstore\|k:/.test(h));
-    t.ok(label + ': vape with nothing recorded says so, and shows no $0.00 for it', /Nothing recorded for November 2026/.test(h) && !/\$0\.00/.test(h) && /Oct: nothing recorded/.test(text(h)));
+    t.ok(label + ': vape with nothing recorded says so, and shows no $0.00 for it', /Nothing recorded for November 2026/.test(h) && !/\$0\.00/.test(h) && /October 2026: nothing recorded/.test(text(h)));
     t.ok(label + ': the old rows with no store are said, with their amount, and not counted', /2 rows of the old list for November 2026 have no store yet \(\$19\.99\): not counted above/.test(text(h)));
     t.ok(label + ': what is not counted yet: 3 to file', /Not counted yet/.test(h) && /3 to file/.test(h));
     t.ok(label + ': + Add a purchase, the bookkeeper\'s file per store, and the pilot line with the cut-over day',
@@ -171,12 +171,12 @@ H.uiScripts().forEach(([label, js]) => {
     const nh = n.els.rcptSummary.innerHTML;
     t.eq(label + ': no month: the read is asked for this month (the server\'s Toronto month)', n.calls[0], ['rpcGetPurchaseSummary', ['tok', {}]]);
     t.ok(label + ': this month has no month after it', /data-purchase-month="1"[^>]*disabled/.test(nh));
-    t.ok(label + ': this month against last month to the same day, then all of last month', /Nov 1–9: \$100\.00 [^·]*\+64%/.test(text(nh)) && /all of Nov: \$335\.50/.test(text(nh)));
+    t.ok(label + ': this month against last month to the same day, then all of last month', /64% more than the same days last month \(Nov 1–9: \$100\.00\)/.test(text(nh)) && /#b91c1c;font-weight:700">64% more/.test(nh) && /All of November 2026: \$335\.50/.test(text(nh)));
     t.ok(label + ': a mix of slips and old rows is said', /6 purchases: 3 with a slip, 3 from the old list \(no slip\)/.test(text(nh)) && /1 purchase, all with a slip/.test(text(nh)));
     t.ok(label + ': no "Not counted yet" when nothing waits, no unsorted line when none', !/Not counted yet/.test(nh) && !/no store yet/.test(nh));
     const z = ops({ rpcGetPurchaseSummary: Object.assign({}, NOW, { stores: [store('vape', { totalCents: 5650, count: 1, fromReceipts: 1, previous: { month: '2026-11', totalCents: 0, count: 0 }, sameDaysLastMonth: { toDay: 9, totalCents: 0 } })] }) });
     await z.fns.loadPurchaseSummary_(null);
-    t.ok(label + ': nothing last month, to the day or in all: "nothing recorded", never $0.00', /Nov 1–9: nothing recorded · all of Nov: nothing recorded/.test(text(z.els.rcptSummary.innerHTML)) && !/\$0\.00/.test(z.els.rcptSummary.innerHTML));
+    t.ok(label + ': nothing last month, to the day or in all: "nothing recorded", never $0.00', /The same days last month \(Nov 1–9\): nothing recorded/.test(text(z.els.rcptSummary.innerHTML)) && /All of November 2026: nothing recorded/.test(text(z.els.rcptSummary.innerHTML)) && !/\$0\.00/.test(z.els.rcptSummary.innerHTML));
     const nbox = n.els.rcptSummary;
     nbox.wired['[data-purchase-sup]'][0].onclick();
     t.eq(label + ': in December a supplier\'s books start at the cut-over day', n.books[0][1], { from: '2026-12-10', to: '2026-12-31' });

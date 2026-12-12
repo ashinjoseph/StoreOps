@@ -9192,11 +9192,13 @@
     return month + '-' + (d < 10 ? '0' : '') + d;
   }
   // "+12%" in red (more spent), "−29%" in green (less), nothing when there is nothing to compare with.
+  // Dec 12 (the owner: "why does December say Nov"): the comparison says in words what it is compared with,
+  // "3% less than …", "64% more than …", "About the same as …"; less spent is green, more is red.
   function purchaseChangeHTML_(cents, baseCents) {
     if (!baseCents) return '';
     const pct = Math.round(((cents - baseCents) / Math.abs(baseCents)) * 100);
-    if (pct === 0) return ' <span style="color:#6a6e79;font-weight:700">same</span>';
-    return ' <span style="color:' + (pct > 0 ? '#b91c1c' : '#15803d') + ';font-weight:700">' + (pct > 0 ? '+' : '−') + esc(Math.abs(pct)) + '%</span>';
+    if (pct === 0) return '<span style="color:#6a6e79;font-weight:700">About the same</span> as ';
+    return '<span style="color:' + (pct > 0 ? '#b91c1c' : '#15803d') + ';font-weight:700">' + esc(Math.abs(pct)) + '% ' + (pct > 0 ? 'more' : 'less') + '</span> than ';
   }
   function purchaseStoreHTML_(st, s) {
     const prevShort = purchaseMonthName_(s.previousMonth, true);
@@ -9209,13 +9211,21 @@
       html += '<div class="purchase-total" style="font-size:28px;font-weight:800;margin:4px 0 2px;font-variant-numeric:tabular-nums">' + esc(money(st.totalCents / 100)) + '</div>';
     }
     // Against last month: the whole month for a past month; this month against last month to the same day.
+    // Nothing in those days, or in the whole month, is "nothing recorded", never $0.00.
+    const prevLong = purchaseMonthName_(s.previousMonth, false);
     if (s.current && st.sameDaysLastMonth) {
       const d = st.sameDaysLastMonth;
-      // Nothing in those days, or in the whole month, is "nothing recorded", never $0.00.
-      html += '<div style="font-size:12px;color:#6a6e79">' + esc(prevShort) + ' 1–' + esc(d.toDay) + ': ' + (d.totalCents ? esc(money(d.totalCents / 100)) + (nothing ? '' : purchaseChangeHTML_(st.totalCents, d.totalCents)) : 'nothing recorded') +
-        ' · all of ' + esc(prevShort) + ': ' + (st.previous.count ? esc(money(st.previous.totalCents / 100)) : 'nothing recorded') + '</div>';
+      const days = esc(prevShort) + ' 1–' + esc(d.toDay);
+      const change = d.totalCents && !nothing ? purchaseChangeHTML_(st.totalCents, d.totalCents) : '';
+      html += '<div style="font-size:12px;color:#6a6e79">' +
+        (change ? change + 'the same days last month (' + days + ': ' + esc(money(d.totalCents / 100)) + ')'
+          : 'The same days last month (' + days + '): ' + (d.totalCents ? esc(money(d.totalCents / 100)) : 'nothing recorded')) + '</div>' +
+        '<div style="font-size:12px;color:#6a6e79">All of ' + esc(prevLong) + ': ' + (st.previous.count ? esc(money(st.previous.totalCents / 100)) : 'nothing recorded') + '</div>';
     } else {
-      html += '<div style="font-size:12px;color:#6a6e79">' + esc(prevShort) + ': ' + (st.previous.count ? esc(money(st.previous.totalCents / 100)) + (nothing ? '' : purchaseChangeHTML_(st.totalCents, st.previous.totalCents)) : 'nothing recorded') + '</div>';
+      const change = st.previous.count && !nothing ? purchaseChangeHTML_(st.totalCents, st.previous.totalCents) : '';
+      html += '<div style="font-size:12px;color:#6a6e79">' +
+        (change ? change + esc(prevLong) + ' (' + esc(money(st.previous.totalCents / 100)) + ')'
+          : esc(prevLong) + ': ' + (st.previous.count ? esc(money(st.previous.totalCents / 100)) : 'nothing recorded')) + '</div>';
     }
     if (!nothing) {
       const p = n => n + ' purchase' + (n === 1 ? '' : 's');
