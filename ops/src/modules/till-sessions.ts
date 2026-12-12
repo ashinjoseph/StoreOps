@@ -382,6 +382,8 @@ export interface CloseInput {
   endTime?: Date;
   /** Card P5-03: what the audit row says the figures came from (the till's shift id and z number). */
   fromTill?: { shiftId: string; zNumber: number | null };
+  /** Card P5-03: e-transfer takings from the till's close (never typed on the sheet). */
+  etransfer?: number | null;
 }
 
 export interface CloseResult {
@@ -423,6 +425,8 @@ export interface CloseFiguresInput {
   miscNotes?: unknown;
   cardTotal?: unknown;
   miscCard?: unknown;
+  /** Card P5-03: e-transfer takings from the till's close; absent or null: none recorded. Never cash: expected cash is unchanged. */
+  etransfer?: number | null;
   /** The lotto till's count as the caller reads it (the close reads a blank as lottoExpected first); null: not counted. Ignored on other tills. */
   lottoCounted: number | null;
   lottoTopupFromTill?: unknown;
@@ -495,6 +499,7 @@ export function closeFigures(config: Config, f: CloseFiguresInput): CloseFigures
     miscCreditSales: Number(f.miscCredit) || 0,
     miscDebitSales: Number(f.miscDebit) || 0,
     miscNotes: f.miscNotes || "",
+    ...(f.etransfer === undefined || f.etransfer === null ? {} : { etransferSales: f.etransfer }),
   };
   if (sentTotal) {
     salesInput.cardTotalSales = Number(f.cardTotal) || 0;
@@ -609,6 +614,7 @@ export async function close(db: Tx, input: CloseInput, deps: TillDeps): Promise<
     miscNotes: input.miscNotes,
     cardTotal: input.cardTotal,
     miscCard: input.miscCard,
+    ...(input.etransfer === undefined ? {} : { etransfer: input.etransfer }),
     lottoCounted: lottoCountedIn,
     lottoTopupFromTill: input.lottoTopupFromTill,
     lottoNote: input.lottoNote,

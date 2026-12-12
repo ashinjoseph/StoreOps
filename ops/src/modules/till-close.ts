@@ -13,11 +13,13 @@
 //   cash sales      the till's cash takings, net of cash refunds
 //   credit, debit   the till's credit and debit takings, net (one card shape: credit/debit)
 //   misc cash       the delivery cash the driver put in this drawer (door_cash), with a note saying so
+//   e-transfer      the till's e-transfer takings, net (sales.etransfer_sales, migration 0030): in the day's
+//                   sales, never in the drawer, so expected cash is unchanged
 //   counted         the till's count
 //   end time        the till's close: the day's hours end there, not when this close was recorded
 // It is made only when the app's arithmetic gives the till's own expected cash to the cent. Otherwise it
-// refuses, in words, and the close is entered by hand as before: an e-transfer or "other" payment (the
-// sales row has no column for them yet), money paid in or out of the drawer, a shift closed without a
+// refuses, in words, and the close is entered by hand as before: an "other" payment (the sales row has
+// no column for it), money paid in or out of the drawer, a shift closed without a
 // count, a float that differs, or any other difference.
 //
 // What the till said is kept as it was sent (ops.till_close_snapshots), once, never changed. Nothing is
@@ -64,6 +66,8 @@ export interface TillFigures {
   debitCents: number;
   doorCashOrders: number;
   doorCashCents: number;
+  /** E-transfer takings, net of refunds (the owner, Dec 12): counted in the day's sales, never in the drawer. */
+  etransferCents: number;
   expectedCents: number;
   countedCents: number;
   varianceCents: number;
@@ -150,7 +154,6 @@ export function figuresOf(shift: Shift, sessionFloat: number): { ok: true; figur
   if ([cash, credit, debit, et, etSales, other, otherSales, door, paidIn, paidOut, fl, expected, counted].some((v) => v === null)) {
     return { ok: false, why: "The till sent a figure that is not a number." + hand };
   }
-  if ((et as number) !== 0 || (etSales as number) !== 0) return { ok: false, why: "This shift took an e-transfer, which the app cannot record yet." + hand };
   if ((other as number) !== 0 || (otherSales as number) !== 0) return { ok: false, why: 'This shift took an "other" payment, which the app cannot record.' + hand };
   if ((paidIn as number) !== 0 || (paidOut as number) !== 0) return { ok: false, why: "Money was paid into or out of the drawer in this shift, which the app does not record." + hand };
   if ((cash as number) < 0) return { ok: false, why: "The till's cash sales are below zero for this shift." + hand };
@@ -178,6 +181,7 @@ export function figuresOf(shift: Shift, sessionFloat: number): { ok: true; figur
       debitCents: debit as number,
       doorCashOrders: shift.door_cash.orders,
       doorCashCents: door as number,
+      etransferCents: et as number,
       expectedCents: expected as number,
       countedCents: counted as number,
       varianceCents: (counted as number) - (expected as number),
@@ -186,6 +190,9 @@ export function figuresOf(shift: Shift, sessionFloat: number): { ok: true; figur
     },
   };
 }
+
+/** The e-transfer sales of a shift, before refunds, in cents. */
+const etSalesOf = (shift: Shift): number | null => cents(shift.takings.etransfer.sales_total);
 
 /** Pick the till shift for an open vape session, or say why there is none to record. */
 async function find(db: Db, session: tillSessions.TillSessionRecord, deps: TillDeps): Promise<Found> {
@@ -270,6 +277,8 @@ export async function close(db: Tx, input: CloseFromTillInput, deps: TillDeps): 
       miscCash: door / 100,
       miscNotes: door === 0 ? "" : `Delivery cash at the door, ${f.doorCashOrders} order${f.doorCashOrders === 1 ? "" : "s"} (from the till)`,
       physicalCount: f.countedCents / 100,
+      // E-transfer, when the shift took any (a sale and its refund net to 0 still records 0: the till took one).
+      ...(f.etransferCents !== 0 || (etSalesOf(found.shift) ?? 0) !== 0 ? { etransfer: f.etransferCents / 100 } : {}),
       notes: f.note ?? "",
       endTime: new Date(f.closedAt),
       fromTill: { shiftId: f.shiftId, zNumber: f.zNumber },

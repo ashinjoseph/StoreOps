@@ -65,9 +65,10 @@ interface Joined {
   misc_notes: string | null;
   card_total_sales: number | null;
   misc_card_sales: number | null;
+  etransfer_sales?: number | null;
 }
 
-const COLUMNS = ["sales_id", "session_id", "staff_id", "company", "date", "cash_sales", "credit_card_sales", "debit_card_sales", "cashback_paid", "hst_collected", "bottle_deposit", "round_off", "misc_cash_sales", "misc_credit_sales", "misc_debit_sales", "misc_notes", "card_total_sales", "misc_card_sales"].map((c) => `s.${c}`).join(", ");
+const COLUMNS = ["sales_id", "session_id", "staff_id", "company", "date", "cash_sales", "credit_card_sales", "debit_card_sales", "cashback_paid", "hst_collected", "bottle_deposit", "round_off", "misc_cash_sales", "misc_credit_sales", "misc_debit_sales", "misc_notes", "card_total_sales", "misc_card_sales", "etransfer_sales"].map((c) => `s.${c}`).join(", ");
 /** The order written (see the header). */
 const ROW_ORDER = "order by s.seq";
 const trimmed = (v: string | null): string => (v || "").toString().trim();
@@ -96,6 +97,8 @@ function toRecord(r: Joined): SalesRecord {
     cardTotalSales: numOrNull(r.card_total_sales),
     miscCardSales: numOrNull(r.misc_card_sales),
     cardSplit: numOrNull(r.credit_card_sales) !== null || numOrNull(r.debit_card_sales) !== null,
+    // Card P5-03: only on a close that recorded e-transfers; totalForRow counts it.
+    ...(numOrNull(r.etransfer_sales ?? null) !== null ? { etransferSales: Number(r.etransfer_sales) } : {}),
   };
 }
 
@@ -145,6 +148,7 @@ export type DashRow = Pick<
   | "cardTotalSales"
   | "miscCardSales"
   | "cardSplit"
+  | "etransferSales"
 >;
 
 export interface Daily {
@@ -634,6 +638,7 @@ export async function getDashboard(db: Db, input: DashboardInput, _ctx?: { confi
       card: r.cardSplit ? null : roundMoney(r.cardTotalSales || 0),
       misc: roundMoney((r.miscCashSales || 0) + (r.miscCreditSales || 0) + (r.miscDebitSales || 0) + (r.miscCardSales || 0)),
       cashback: r.cashbackPaid || 0,
+      ...(r.etransferSales !== undefined ? { etransfer: roundMoney(r.etransferSales) } : {}),
       total: sales.totalForRow(r),
       miscNotes: r.miscNotes,
     })),

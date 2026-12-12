@@ -3129,3 +3129,7 @@ WhatsApp when the template is set), ID checked, then Delivered or Could not deli
 days after a delivery is done. Built against a fake website: it goes live when the website offers the draft
 `GET /deliveries`. Migration 0029; ADR-0052.
 
+**E-transfer on the vape close (Dec 12, not yet live).** A till shift that took an e-transfer is now closed in one tap
+like any other: the e-transfer goes in its own column, counts in the day's total (Sales screen, commissions, the sales
+file's new E-transfer column) and never in the cash expected in the drawer. A typed close leaves it blank. Migration 0030.
+

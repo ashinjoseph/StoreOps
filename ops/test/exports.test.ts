@@ -494,7 +494,7 @@ describe("sales by day", () => {
     const s = await owner.one<any>("select closing_cash_counted::text as c, closing_variance::text as v, variance_status from ops.till_sessions where session_id = $1", [vape["Close reference"]]);
     expect([cents(vape["Cash counted"]), cents(vape["Variance"])]).toEqual([cents(s.c), cents(s.v)]);
     expect(vape["Variance status"]).toBe({ OK: "OK", minor: "Minor", investigate: "Investigate", pending_validation: "Waiting for validation" }[s.variance_status as string] ?? "");
-    expect(Object.keys(vape)).toEqual(["Date", "Till", "Cashier", "Cash sales", "Credit", "Debit", "Card total", "Misc cash", "Misc credit", "Misc debit", "Misc card", "Total", "Cashback paid", "Cash counted", "Expected cash", "Variance", "Variance status", "Close reference"]);
+    expect(Object.keys(vape)).toEqual(["Date", "Till", "Cashier", "Cash sales", "Credit", "Debit", "Card total", "Misc cash", "Misc credit", "Misc debit", "Misc card", "E-transfer", "Total", "Cashback paid", "Cash counted", "Expected cash", "Variance", "Variance status", "Close reference"]);
   });
 
   it("a close whose cash sales nobody entered: blank in the file (the screen says not entered), and a negative cash figure stays a number", async () => {

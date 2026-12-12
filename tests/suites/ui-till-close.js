@@ -18,7 +18,7 @@ const READY = {
   state: 'ready',
   message: 'Closed on the till at 11:01 p.m.: counted $190.00, expected $184.15.',
   figures: { shiftId: '22222222-bbbb-4bbb-8bbb-000000000001', zNumber: 76, register: 'T1', openedAt: '2026-11-26T14:05:00.000Z', closedAt: '2026-11-27T04:01:00.000Z', openedBy: 'Maya Chen',
-    floatCents: 6000, cashCents: 10415, creditCents: 11610, debitCents: 14381, doorCashOrders: 1, doorCashCents: 2000, expectedCents: 18415, countedCents: 19000, varianceCents: 585, note: null, correctedAt: null },
+    floatCents: 6000, cashCents: 10415, creditCents: 11610, debitCents: 14381, doorCashOrders: 1, doorCashCents: 2000, expectedCents: 18415, countedCents: 19000, varianceCents: 585, etransferCents: 0, note: null, correctedAt: null },
 };
 const pending = [];
 const tick = () => new Promise(r => setImmediate(r));
@@ -97,6 +97,9 @@ H.uiScripts().forEach(([label, js]) => {
       t.ok('the box shows the till\'s figures to the cent: cash, credit, debit, the door cash, float, expected, counted and the variance',
         /Cash sales \$104\.15/.test(text) && /Credit card sales \$116\.10/.test(text) && /Debit card sales \$143\.81/.test(text) && /Delivery cash at the door \(1 order\) \$20\.00/.test(text) &&
         /Float \$60\.00/.test(text) && /Expected cash \$184\.15/.test(text) && /Counted on the till \$190\.00/.test(text) && /Variance \+\$5\.85/.test(text));
+      t.ok('no e-transfer row when the till took none', !/E-transfer/.test(text));
+      const et = vm.runInContext('tillCloseHTML_', w)(Object.assign({}, READY, { figures: Object.assign({}, READY.figures, { etransferCents: 2260 }) }));
+      t.ok('an e-transfer shows as its own row, said not to be in the drawer', /E-transfer \(not in the drawer\)<\/span><span[^>]*>\$22\.60/.test(et));
       t.ok('it says when the till closed, and the Z number', /Closed on the till at 11:01 p\.m\.: counted \$190\.00, expected \$184\.15\. Z 76, T1\./.test(text));
       t.ok('one button, and the way back to typing', /id="tillCloseGo"[^>]*>Close with the till's figures</.test(box) && /Enter the close by hand below/.test(text));
       await w.$('tillCloseGo').onclick();

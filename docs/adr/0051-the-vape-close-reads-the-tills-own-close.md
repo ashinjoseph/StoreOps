@@ -67,3 +67,14 @@ difference. Card P5-03 planned to use it.
   check that flags it afterwards is still to be built (card P5-03).
 - The till's hosting is asked once per look and once per close: a few calls
   a day.
+
+## Changed (Dec 12): e-transfer is recorded
+
+The owner: "etransfer is also recorded in till". A shift with e-transfer is no
+longer refused. Its takings go in `sales.etransfer_sales` (migration 0030):
+counted in the day's total everywhere a total is made (`totalForRow`, so the
+Sales screen, reconcile's totals, commissions and the sales file, which gains an
+**E-transfer** column), never in expected cash, never as card. A typed close
+leaves it blank. The old-app comparison leaves the column out: the old app can't
+make a close from the till.
+

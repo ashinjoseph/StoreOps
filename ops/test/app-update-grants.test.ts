@@ -432,8 +432,13 @@ describe("migration 0022", () => {
       expect(done.applied[0]).toBe(FILE.slice(0, -4));
       const fresh = await catalog(db.ownerUrl);
       expect(await catalog(empty.ownerUrl)).toEqual(fresh);
-      // Twice: the same file again, as the owner, changes nothing.
+      // Twice: the same file again, as the owner, then every later file in order (each is safe to run again), changes
+      // nothing. The later ones are run again because a later migration may grant a column of a table this file revokes
+      // (0030 grants sales.etransfer_sales): run alone, this file would take that grant back, which the runner never does.
       await as(empty.ownerUrl, (c) => c.query(readFileSync(join(DEFAULT_MIGRATIONS_DIR, FILE), "utf8")));
+      for (const f of readdirSync(DEFAULT_MIGRATIONS_DIR).filter((f) => f > FILE && f.endsWith(".sql")).sort()) {
+        await as(empty.ownerUrl, (c) => c.query(readFileSync(join(DEFAULT_MIGRATIONS_DIR, f), "utf8")));
+      }
       expect(await catalog(empty.ownerUrl)).toEqual(fresh);
       // And the rows are all still there.
       expect(await as(empty.appUrl, async (c) => (await c.query("select count(*)::int as n from ops.payment_items")).rows[0])).toEqual({ n: 2 });

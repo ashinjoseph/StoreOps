@@ -12,6 +12,7 @@ import { createSession } from "../src/auth/sessions";
 import { connect, type Db } from "../src/db/client";
 import { withTransaction } from "../src/db/tx";
 import { Config, loadConfig } from "../src/lib/config";
+import * as sales from "../src/modules/sales";
 import * as ts from "../src/modules/till-sessions";
 import { mergeOpsContract, parseRpcContract } from "../src/rpc/contract";
 import { ERROR_PREFIXED, handlers, resolveSession } from "../src/rpc/registry";
@@ -175,6 +176,30 @@ describe("a closed, counted till shift: one tap records it to the cent", () => {
     expect(JSON.parse(a.after).fromTill).toEqual({ shiftId: daraShift().shift_id, zNumber: 76, closedAt: TILL_CLOSED });
   });
 
+  it("an e-transfer (the owner, Dec 12): recorded as e-transfer, in the day's total, never in the drawer", async () => {
+    till.state.data.shifts[DAY] = [daraShift({ takings: { ...daraShift().takings, etransfer: m(22.6) } })];
+    const look = await call("rpcGetTillClose", "tok-dara", { sessionId: VAPE });
+    expect([look.result.state, look.result.figures.etransferCents, look.result.figures.expectedCents]).toEqual(["ready", 2260, 18415]);
+    const r = await closeIt();
+    expect(r.ok).toBe(true);
+    expect(r.result).toMatchObject({ expectedCash: 184.15, counted: 190, variance: 5.85 });
+    const sale = await db.one<any>("select * from ops.sales where session_id = $1", [VAPE]);
+    expect([Number(sale.cash_sales), Number(sale.misc_cash_sales), Number(sale.etransfer_sales)]).toEqual([104.15, 20, 22.6]);
+    // The Sales screen's total for the day counts it: cash + credit + debit + misc cash + e-transfer.
+    const total = await db.one<{ t: string }>("select (cash_sales + credit_card_sales + debit_card_sales + misc_cash_sales + etransfer_sales)::text as t from ops.sales where session_id = $1", [VAPE]);
+    expect(total.t).toBe("406.66");
+    // And the app's own total, the one every screen and file uses, counts it too.
+    const rec = await sales.getForSession(db, VAPE);
+    expect([rec?.etransferSales, sales.totalForRow(rec)]).toEqual([22.6, 406.66]);
+  });
+
+  it("a typed close records no e-transfer: blank, never 0", async () => {
+    await withTransaction(db, async (tx) => ts.close(tx, { sessionId: VAPE, actorId: "S_004", cashSales: 10, creditCard: 0, debitCard: 0, physicalCount: 70 }, { config: await loadConfig(tx), now: NOW }));
+    expect((await db.one<any>("select etransfer_sales from ops.sales where session_id = $1", [VAPE])).etransfer_sales).toBeNull();
+    // A row without e-transfer has no such field at all, so it reads exactly as before (the old app's answers are compared).
+    expect(Object.keys((await sales.getForSession(db, VAPE)) as object)).not.toContain("etransferSales");
+  });
+
   it("the till's snapshot is the app's to write once: ops_app may not change it", async () => {
     expect((await closeIt()).ok).toBe(true);
     await expect(db.query("update ops.till_close_snapshots set counted = 0")).rejects.toThrow(/permission denied/);
@@ -212,9 +237,9 @@ describe("what is refused, in words, with nothing written", () => {
     till.state.data.shifts[DAY] = [daraShift({ opened_by: FAKE_PEOPLE.casey })];
     await refusedWith("not_found", /The till has no shift for you on 2026-11-26/);
   });
-  it("an e-transfer in the shift (no column for it yet)", async () => {
-    till.state.data.shifts[DAY] = [daraShift({ takings: { ...daraShift().takings, etransfer: m(22.6) } })];
-    await refusedWith("cannot", /e-transfer, which the app cannot record yet\. Enter the close by hand\./);
+  it("an \"other\" payment in the shift (the sales row has no column for it)", async () => {
+    till.state.data.shifts[DAY] = [daraShift({ takings: { ...daraShift().takings, other: m(5) } })];
+    await refusedWith("cannot", /"other" payment, which the app cannot record\. Enter the close by hand\./);
   });
   it("money paid out of the drawer", async () => {
     till.state.data.shifts[DAY] = [daraShift({ cash_moves: { paid_in: 0, paid_out: 15, no_sale_count: 0 }, expected: 169.15 })];

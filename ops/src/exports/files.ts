@@ -209,7 +209,7 @@ function salesStatement(spec: ExportSpec): Statement {
   return {
     sql: `select s.sales_id, s.date, s.company, coalesce(st.name, s.staff_id) as cashier,
                  s.cash_sales, s.credit_card_sales, s.debit_card_sales, s.card_total_sales,
-                 s.misc_cash_sales, s.misc_credit_sales, s.misc_debit_sales, s.misc_card_sales, s.cashback_paid,
+                 s.misc_cash_sales, s.misc_credit_sales, s.misc_debit_sales, s.misc_card_sales, s.etransfer_sales, s.cashback_paid,
                  t.closing_cash_counted, t.expected_cash, t.closing_variance, t.variance_status
             from ops.sales s
             left join ops.till_sessions t on t.session_id = s.session_id
@@ -315,6 +315,8 @@ export const SALES_COLUMNS: readonly Column[] = [
   { name: "Misc credit", type: "money" },
   { name: "Misc debit", type: "money" },
   { name: "Misc card", type: "money" },
+  // Card P5-03: e-transfer from the till's close; blank on every typed close.
+  { name: "E-transfer", type: "money" },
   { name: "Total", type: "money" },
   { name: "Cashback paid", type: "money" },
   { name: "Cash counted", type: "money" },
@@ -397,6 +399,7 @@ function salesRow(r: Row): unknown[] {
     miscCreditSales: n("misc_credit_sales"),
     miscDebitSales: n("misc_debit_sales"),
     miscCardSales: n("misc_card_sales"),
+    etransferSales: n("etransfer_sales"),
   });
   return [
     r["date"],
@@ -410,6 +413,7 @@ function salesRow(r: Row): unknown[] {
     n("misc_credit_sales"),
     n("misc_debit_sales"),
     n("misc_card_sales"),
+    n("etransfer_sales"),
     roundMoney(total),
     n("cashback_paid"),
     n("closing_cash_counted"),

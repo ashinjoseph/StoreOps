@@ -1335,6 +1335,12 @@
             "src/modules/till-corrections.ts#correct"
           ],
           "why": "the close; rpcCorrectTillSession"
+        },
+        "etransfer_sales": {
+          "by": [
+            "src/modules/sales.ts#write"
+          ],
+          "why": "the close from the till (card P5-03, migration 0030): e-transfer takings; null on a typed close"
         }
       }
     },

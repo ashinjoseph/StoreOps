@@ -40,6 +40,7 @@ export const NEW_ONLY_COLUMNS: readonly { table: string; column: string; reason:
   { table: "login_failures", column: "failure_id, failed_at (per row)", reason: "the old app keeps one {count, firstFailAt, lastFailAt} per name; both sides are compared in that form" },
   { table: "audit_log, payments, sales, cash_handovers, commission_runs, validation_results", column: "seq", reason: "the order rows were written in, numbered by the database (migrations 0004 to 0008); the Sheet has it as the row's position, which the comparison does not use either" },
   { table: "payments", column: "voided_at, voided_by, void_reason", reason: "the new app voids a payment where the old one deleted it (VOIDED_PAYMENTS_RULE); the Sheet has no such columns" },
+  { table: "sales", column: "etransfer_sales", reason: "e-transfer from the till's own close (card P5-03, migration 0030); only a close made from the till writes it, which the old app has no way to make, so it is blank on every row a case can write" },
 ];
 
 /**
@@ -69,7 +70,7 @@ const VOID_COLUMNS = new Set(["voided_at", "voided_by", "void_reason"]);
 /** Tables with a `seq` column (migration 0004): new-only, never compared. */
 const WRITTEN_ORDER = new Set(["audit_log", "payments", "sales", "cash_handovers", "commission_runs", "validation_results"]);
 
-const excluded = (table: string, column: string): boolean => column === "store_id" || (table === "staff" && column === "pin_hash") || (table === "payments" && VOID_COLUMNS.has(column)) || (WRITTEN_ORDER.has(table) && column === "seq");
+const excluded = (table: string, column: string): boolean => column === "store_id" || (table === "staff" && column === "pin_hash") || (table === "payments" && VOID_COLUMNS.has(column)) || (WRITTEN_ORDER.has(table) && column === "seq") || (table === "sales" && column === "etransfer_sales");
 
 const SESSION_PREFIX = "session:";
 const FAIL_PREFIX = "loginFails:";

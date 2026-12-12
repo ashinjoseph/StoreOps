@@ -216,6 +216,8 @@ export interface SalesRow {
   misc_notes: string | null;
   card_total_sales: number | null;
   misc_card_sales: number | null;
+  /** Card P5-03: e-transfer from the till's close; a correction leaves it as it is. */
+  etransfer_sales?: number | null;
   store_id: string;
   seq: number;
 }
@@ -426,6 +428,7 @@ function salesTotal(r: SalesRow): number {
     miscCreditSales: r.misc_credit_sales,
     miscDebitSales: r.misc_debit_sales,
     miscCardSales: r.misc_card_sales,
+    etransferSales: r.etransfer_sales ?? null,
   });
 }
 

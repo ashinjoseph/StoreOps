@@ -397,6 +397,7 @@ anything the till can't give
   | Cash sales | cash takings, net of refunds |
   | Credit, debit | credit and debit takings, net |
   | Misc cash | the delivery cash at the door, with the note *Delivery cash at the door, N orders (from the till)* |
+  | E-transfer | the till's e-transfer takings, net: counted in the day's sales, never in the drawer (`sales.etransfer_sales`, migration 0030; blank on a typed close) |
   | Cash counted | the till's count |
   | End time (and so the day's hours) | the till's close time |
   | Notes | the till's close note |
@@ -407,7 +408,7 @@ anything the till can't give
   - the till's shift still open ("close it and count the cash on the till first");
   - no shift for that person that day, or the person not matched to a till login;
   - closed without a count (never read as $0);
-  - an e-transfer or "other" payment, which the sales row has no column for yet;
+  - an "other" payment, which the sales row has no column for;
   - money paid in or out of the drawer;
   - a float or an expected cash that differs from the app's;
   - the till not answering within 8 seconds;
@@ -538,6 +539,10 @@ button enabled. Apps Script keeps its old `call`.
 
 ## History
 
+- **Dec 12, 2026: e-transfer on the close from the till.** A shift that took an
+  e-transfer is no longer typed by hand: its e-transfer goes in a column of its
+  own, counted in the day's total, the Sales screen and the sales file, never in
+  expected cash (migration 0030).
 - **Dec 12, 2026: the vape close reads the till's own close** (card P5-03).
   The cashier counts once, on the till; the sheet shows the till's figures to
   the cent and closes with one tap; hours end at the till's close; the till's

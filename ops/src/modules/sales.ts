@@ -44,6 +44,8 @@ export interface SalesRecord {
   miscCardSales: number | null;
   /** True when the row carries a credit/debit breakdown: from the row itself, never from config. */
   cardSplit: boolean;
+  /** Card P5-03: e-transfer takings, present only when a close recorded some (from the till). */
+  etransferSales?: number;
 }
 
 interface SalesRow {
@@ -65,10 +67,11 @@ interface SalesRow {
   misc_notes: string | null;
   card_total_sales: number | null;
   misc_card_sales: number | null;
+  etransfer_sales?: number | null;
 }
 
 const COLUMNS =
-  "sales_id, session_id, staff_id, company, date, cash_sales, credit_card_sales, debit_card_sales, cashback_paid, hst_collected, bottle_deposit, round_off, misc_cash_sales, misc_credit_sales, misc_debit_sales, misc_notes, card_total_sales, misc_card_sales";
+  "sales_id, session_id, staff_id, company, date, cash_sales, credit_card_sales, debit_card_sales, cashback_paid, hst_collected, bottle_deposit, round_off, misc_cash_sales, misc_credit_sales, misc_debit_sales, misc_notes, card_total_sales, misc_card_sales, etransfer_sales";
 const ORDER = "order by seq";
 const trimmed = (v: string | null): string => (v || "").toString().trim();
 const num0 = (v: number | null): number => Number(v) || 0;
@@ -96,6 +99,8 @@ function toRecord(r: SalesRow): SalesRecord {
     cardTotalSales: numOrNull(r.card_total_sales),
     miscCardSales: numOrNull(r.misc_card_sales),
     cardSplit: numOrNull(r.credit_card_sales) !== null || numOrNull(r.debit_card_sales) !== null,
+    // Card P5-03: present only on a close that recorded e-transfers (from the till), so every other row is as before.
+    ...(numOrNull(r.etransfer_sales ?? null) !== null ? { etransferSales: Number(r.etransfer_sales) } : {}),
   };
 }
 
@@ -162,9 +167,12 @@ export async function getForDateRange(db: Db, startDate: Date | string, endDate:
 
 // ── Totals ─────────────────────────────────────────────────
 
-type Totalled = Pick<SalesRecord, "cashSales" | "creditCardSales" | "debitCardSales" | "cardTotalSales" | "miscCashSales" | "miscCreditSales" | "miscDebitSales" | "miscCardSales">;
+type Totalled = Pick<SalesRecord, "cashSales" | "creditCardSales" | "debitCardSales" | "cardTotalSales" | "miscCashSales" | "miscCreditSales" | "miscDebitSales" | "miscCardSales"> & {
+  /** Card P5-03: e-transfer takings, when recorded. */
+  etransferSales?: number | null;
+};
 
-/** Cash + every card column of both shapes + the misc four, rounded (cashback excluded). (Sales.totalForRow) */
+/** Cash + every card column of both shapes + the misc four + e-transfer (card P5-03), rounded (cashback excluded). (Sales.totalForRow) */
 export function totalForRow(row: Totalled | null | undefined): number {
   if (!row) return 0;
   return roundMoney(
@@ -175,7 +183,8 @@ export function totalForRow(row: Totalled | null | undefined): number {
       (row.miscCashSales || 0) +
       (row.miscCreditSales || 0) +
       (row.miscDebitSales || 0) +
-      (row.miscCardSales || 0),
+      (row.miscCardSales || 0) +
+      (row.etransferSales || 0),
   );
 }
 
@@ -237,6 +246,8 @@ export interface SalesInput {
   /** Present (even 0) only on a till that reports one card figure. */
   cardTotalSales?: number | null;
   miscCardSales?: number | null;
+  /** Card P5-03: e-transfer takings, from the till's close; null or absent: none recorded (blank, never 0). */
+  etransferSales?: number | null;
 }
 
 /** A money figure to store: rounded here (never by the database), and refused if it is not a finite number (the schema cannot hold one). */
@@ -301,6 +312,7 @@ export async function write(db: Db, input: SalesInput, actorId: string | null | 
     values.miscNotes === "" ? null : String(values.miscNotes),
     cell(values.cardTotal),
     cell(values.miscCard),
+    input.etransferSales === null || input.etransferSales === undefined ? null : stored("etransferSales", input.etransferSales),
   ];
 
   const existing = await getForSession(db, sessionId);
@@ -314,14 +326,14 @@ export async function write(db: Db, input: SalesInput, actorId: string | null | 
     await db.query(
       `update ops.sales set cash_sales = $2, credit_card_sales = $3, debit_card_sales = $4,
          cashback_paid = $5, hst_collected = $6, bottle_deposit = $7, round_off = $8, misc_cash_sales = $9, misc_credit_sales = $10,
-         misc_debit_sales = $11, misc_notes = $12, card_total_sales = $13, misc_card_sales = $14
+         misc_debit_sales = $11, misc_notes = $12, card_total_sales = $13, misc_card_sales = $14, etransfer_sales = $15
        where sales_id = $1`,
       [existing.salesId, ...params.slice(4)],
     );
   } else {
     action = "sales.create";
     before = null;
-    await db.query(`insert into ops.sales (${COLUMNS}) values ($1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`, params);
+    await db.query(`insert into ops.sales (${COLUMNS}) values ($1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`, params);
   }
 
   await audit.write(

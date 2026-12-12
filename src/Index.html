@@ -3687,6 +3687,7 @@
       row('Credit card sales', c(f.creditCents)) +
       row('Debit card sales', c(f.debitCents)) +
       (f.doorCashCents ? row('Delivery cash at the door (' + f.doorCashOrders + (f.doorCashOrders === 1 ? ' order)' : ' orders)'), c(f.doorCashCents)) : '') +
+      (f.etransferCents ? row('E-transfer (not in the drawer)', c(f.etransferCents)) : '') +
       row('Float', c(f.floatCents)) +
       row('Expected cash', c(f.expectedCents), true) +
       row('Counted on the till', c(f.countedCents), true) +
