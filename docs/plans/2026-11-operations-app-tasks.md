@@ -87,7 +87,7 @@ hand one out.
 | P5-05a | Receipt drafts: what was read off a receipt, checked by the app | T3 | P5-12b | money | done (kinds of receipt it does not hold well, for the owner, in the card) |
 | P5-05b | Review a draft beside the original: correct, confirm, void; learn signs and supplier spellings | T3 | P5-05a | money | done (notes and questions in the card) |
 | P5-06 | Receipt test set through each assistant | T2 + owner | P5-05b, P5-10 | | todo |
-| P5-07 | Delivery runs: spec first, then build | T3 | P5-02a | | spec with route planning (Dec 12): cards P5-07a–f; a–d buildable against the fake till; needs `GET /deliveries` (with latitude and longitude) from the till side to go live |
+| P5-07 | Delivery runs: spec first, then build | T3 | P5-02a | | built Dec 12 on the working branch (not merged): the owner's flow (copy in, assistant proposes, driver/manager approves, driver's screen with ETA, ID check, outcome; details wiped after 7 days). Against the fake website; needs the website's `GET /deliveries` (draft contract) to go live |
 | P5-08 | Send a vape delivery to the till, on a button | T2 | P5-05, P1-02 | money | todo |
 | P5-09 | Bookkeeping export of receipts, per business, in QuickBooks's layout | T2 | P5-05b | money | todo (the bookkeeper to say: bills or expenses) |
 | P5-10 | Trial with Muse: can it hand over an original, and how does it connect | T2 + owner | P2-10 | security | todo (needs a public address: the hosted setup) |

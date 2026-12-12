@@ -1,8 +1,11 @@
 # Delivery runs: first draft of the spec
 
-Status: draft (2026-11-27); the owner answered three of the questions the
-same day, and three more on Dec 12, when route planning was added (both at the
-end). Nothing here is built.
+Status: built on the working branch (Dec 12), against the fake website; not live.
+The owner's flow of Dec 12 (below) changes two things this draft said: the
+customer's details ARE stored (wiped 7 days after the delivery), and an
+assistant proposes the run, which a person approves. See
+[deliveries](../components/deliveries.md) and
+[ADR-0052](../adr/0052-deliveries-are-copied-planned-by-an-assistant-and-approved.md).
 Card P5-07 in the [task cards](2026-11-operations-app-tasks.md). The owner's
 request (Nov 27): **see the deliveries, mark them delivered, and see the
 delivery plan.**
@@ -212,3 +215,22 @@ Questions 5 (paying at the door: cash only, or a card machine too) and 6 (a
 failed delivery: tried again, or cancelled with the fee kept) are still
 open, and so is whether customers pick a time window (part of 4). None of
 them blocks P5-07a to P5-07d.
+
+## The owner's flow of Dec 12, as built
+
+1. Get the delivery and address details from the website and store them with
+   the delivery (the draft `GET /deliveries`; details wiped 7 days after the
+   delivery is done).
+2. An AI assistant pulls them through MCP when triggered from its app
+   (`deliveries_to_plan`).
+3. It submits a delivery plan back (`delivery_plan_propose`).
+4. The driver, a manager or an admin approves it.
+
+The driver's screen has the products, the delivery details, **Set ETA** (the
+customer is messaged when the template is set), **ID checked** (required
+before **Delivered**), **Delivered** and **Could not deliver**.
+
+Built: P5-07a to P5-07d in this shape. Waiting on the website side: its
+`GET /deliveries` (the draft), then a call to mark a delivery delivered from
+here (P5-07e), and the driver's cash handover (P5-07f).
+

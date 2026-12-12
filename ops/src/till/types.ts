@@ -190,6 +190,35 @@ export interface OrdersAnswer {
   orders: PurchaseOrder[];
 }
 
+// ── Deliveries: the DRAFT addition (ops/contracts/till-api-deliveries.draft.yaml), not in 1.1.0 ──
+
+export type DeliveryState = "waiting" | "out" | "delivered" | "failed" | "cancelled";
+
+export interface Delivery {
+  delivery_id: Uuid;
+  order_number: string;
+  /** The Toronto day it is to be delivered. */
+  business_day: Day;
+  placed_at: Moment;
+  window: { from: Moment; to: Moment } | null;
+  state: DeliveryState;
+  items: Array<{ name: string; quantity: number; barcode?: string | null }>;
+  order_total: Money;
+  to_collect: { amount: Money; method: "none" | "cash" | "card" };
+  id_required: boolean;
+  customer: { name: string; phone: string; address_line: string; unit: string | null; city: string; postal_code: string; note: string | null };
+  location: { lat: number; lng: number } | null;
+  delivered_at: Moment | null;
+  failed_reason: string | null;
+}
+
+export interface DeliveriesAnswer {
+  store_id: Uuid;
+  from: Day;
+  to: Day;
+  deliveries: Delivery[];
+}
+
 /** The till's own error codes (the contract's `Error.error.code` enum). */
 export const TILL_ERROR_CODES = ["bad_request", "unauthorized", "forbidden_store", "not_found", "conflict", "rejected", "rate_limited", "server_error", "unavailable"] as const;
 export type TillErrorCode = (typeof TILL_ERROR_CODES)[number];

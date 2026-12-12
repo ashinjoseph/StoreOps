@@ -3120,3 +3120,12 @@ delivery cash at the door, float, expected, counted, variance) and **Close with 
 in one tap. The day's hours end at the till's close. What the till said is kept, never changed. A shift the app
 can't record exactly (still open on the till, no count, an e-transfer, cash paid in or out, a different float) is
 refused in words and typed as before. Migration 0028; ADR-0051.
+
+**Deliveries and the driver's run (Dec 12; card P5-07, not yet live).** The website's delivery orders are read in
+with the items and the customer's details; an AI assistant reads them through its key (`deliveries_to_plan`) and
+proposes the run (`delivery_plan_propose`); the driver, a manager or an admin approves it. The driver's screen, My
+deliveries, has Open the route, each stop's items, address, Call, what to collect, Set ETA (the customer is told on
+WhatsApp when the template is set), ID checked, then Delivered or Could not deliver. Customer details are wiped 7
+days after a delivery is done. Built against a fake website: it goes live when the website offers the draft
+`GET /deliveries`. Migration 0029; ADR-0052.
+

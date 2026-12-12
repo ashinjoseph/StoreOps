@@ -28,6 +28,7 @@ import { daysBetween, isRealDay, torontoDay } from "./days";
 import {
   TILL_ERROR_CODES,
   type DailySalesAnswer,
+  type DeliveriesAnswer,
   type OrdersAnswer,
   type ProductsAnswer,
   type ShiftsAnswer,
@@ -86,7 +87,12 @@ export interface TillClient {
   listSuppliers(storeId: string): Promise<TillResult<SuppliersAnswer>>;
   /** Purchase orders sent or arrived and not yet received. `open` is the only status in v1. */
   listOrders(storeId: string, status?: "open"): Promise<TillResult<OrdersAnswer>>;
+  /** DRAFT endpoint (till-api-deliveries.draft.yaml): the website's delivery orders, `from` to `to`, at most 14 days. */
+  listDeliveries(input: { storeId: string; from: string; to: string }): Promise<TillResult<DeliveriesAnswer>>;
 }
+
+/** GET /deliveries: the most days one request covers, both ends counted. */
+export const DELIVERY_MAX_DAYS = 14;
 
 // ── Checking inputs ────────────────────────────────────────
 
@@ -169,6 +175,7 @@ export const SHAPES = {
   products: { endpoint: "GET /products", required: ["store_id", "products"], arrays: ["products"] },
   suppliers: { endpoint: "GET /suppliers", required: ["store_id", "suppliers"], arrays: ["suppliers"] },
   orders: { endpoint: "GET /orders", required: ["store_id", "orders"], arrays: ["orders"] },
+  deliveries: { endpoint: "GET /deliveries", required: ["store_id", "from", "to", "deliveries"], arrays: ["deliveries"] },
 } as const satisfies Record<string, Shape>;
 
 type Settled = { ok: true; res: Response; text: string } | { ok: false; error: unknown };
@@ -351,5 +358,20 @@ export function createTillClient(options: TillClientOptions): TillClient {
           return null;
         }),
       ),
+    listDeliveries: async (input) => {
+      const storeId = isObj(input) ? input.storeId : undefined;
+      const from = isObj(input) ? input.from : undefined;
+      const to = isObj(input) ? input.to : undefined;
+      return clean(
+        await get<DeliveriesAnswer>(SHAPES.deliveries, "/deliveries", [["store_id", String(storeId)], ["from", String(from)], ["to", String(to)]], String(storeId), () => {
+          const s = needStore(storeId);
+          if (s !== null) return s;
+          if (!isRealDay(from) || !isRealDay(to)) return "from and to must be real dates written YYYY-MM-DD";
+          if (from > to) return "from cannot be after to";
+          if (daysBetween(from, to) > DELIVERY_MAX_DAYS - 1) return `from and to can be at most ${DELIVERY_MAX_DAYS} days apart, both counted`;
+          return null;
+        }),
+      );
+    },
   };
 }

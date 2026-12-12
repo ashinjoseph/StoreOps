@@ -1,0 +1,78 @@
+# DRAFT, not part of the agreed contract (till-api.v1.yaml 1.1.0 is unchanged).
+# What Operations asks the website/till side to add for deliveries (docs/plans/2026-11-delivery-runs-spec.md,
+# card P5-07; the owner, Dec 12). Operations is built and tested against a fake that answers exactly this.
+# One read, the same key and store as the rest of the API. Customer details are in it: the key that reads it
+# must be one the owner allowed to see them (the Operations key is).
+openapi: 3.1.0
+info:
+  title: Till API, deliveries (draft for 1.2.0)
+  version: 1.2.0-draft
+paths:
+  /deliveries:
+    get:
+      summary: The store's website delivery orders for a few days, with the customer's details and the items
+      description: |
+        A delivery belongs to the day it is to be delivered (Toronto). Every delivery of those days whatever its state.
+        At most 14 days per request. `location` is where the address is (the website prices delivery by distance, so
+        it already knows); null when it does not.
+      operationId: listDeliveries
+      parameters:
+        - { name: store_id, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date }, description: 'Inclusive; at most 13 days after from.' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [store_id, from, to, deliveries]
+                properties:
+                  store_id: { type: string, format: uuid }
+                  from: { type: string, format: date }
+                  to: { type: string, format: date }
+                  deliveries: { type: array, items: { $ref: '#/components/schemas/Delivery' } }
+components:
+  schemas:
+    Delivery:
+      type: object
+      required: [delivery_id, order_number, business_day, placed_at, window, state, items, order_total, to_collect, id_required, customer, location, delivered_at, failed_reason]
+      properties:
+        delivery_id: { type: string, format: uuid }
+        order_number: { type: string }
+        business_day: { type: string, format: date, description: The Toronto day it is to be delivered. }
+        placed_at: { type: string, format: date-time }
+        window:
+          oneOf:
+            - { type: 'null' }
+            - { type: object, required: [from, to], properties: { from: { type: string, format: date-time }, to: { type: string, format: date-time } } }
+        state: { type: string, enum: [waiting, out, delivered, failed, cancelled] }
+        items:
+          type: array
+          items: { type: object, required: [name, quantity], properties: { name: { type: string }, quantity: { type: integer, minimum: 1 }, barcode: { type: [string, 'null'] } } }
+        order_total: { type: number, description: What the customer pays in all, HST and the fee included. }
+        to_collect:
+          type: object
+          required: [amount, method]
+          properties:
+            amount: { type: number, description: 0 when paid online. }
+            method: { type: string, enum: [none, cash, card] }
+        id_required: { type: boolean }
+        customer:
+          type: object
+          required: [name, phone, address_line, unit, city, postal_code, note]
+          properties:
+            name: { type: string }
+            phone: { type: string }
+            address_line: { type: string }
+            unit: { type: [string, 'null'] }
+            city: { type: string }
+            postal_code: { type: string }
+            note: { type: [string, 'null'], description: The customer's note for the driver. }
+        location:
+          oneOf:
+            - { type: 'null' }
+            - { type: object, required: [lat, lng], properties: { lat: { type: number }, lng: { type: number } } }
+        delivered_at: { type: [string, 'null'], format: date-time }
+        failed_reason: { type: [string, 'null'] }

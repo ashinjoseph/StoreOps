@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { loadContract } from "../src/till/contract";
 import { noGlobalFetch } from "./helpers/no-network";
-import { FAKE_BASE_URL, FAKE_DAYS, FAKE_HIDDEN_STORE_ID, FAKE_KEY, FAKE_PEOPLE, FAKE_START, FAKE_STORE_ID, createFakeClock, createFakeTill, type FakeTill } from "../src/till/fake";
+import { FAKE_BASE_URL, FAKE_CUSTOMERS, FAKE_DAYS, FAKE_HIDDEN_STORE_ID, FAKE_KEY, FAKE_PEOPLE, FAKE_START, FAKE_STORE_ID, createFakeClock, createFakeTill, type FakeTill } from "../src/till/fake";
 import { checkDailyRow, checkDailyRows, checkProducts, checkShift, type Difference } from "../src/till/rules";
 import type { DailySalesAnswer, ShiftsAnswer } from "../src/till/types";
 import { NIL_STAFF_ID } from "../src/till/types";
@@ -178,7 +178,7 @@ describe("the cases later cards need", () => {
   it("uses only invented names: nobody outside the fixture's people and the one stranger", async () => {
     const text = JSON.stringify(till.state.data);
     const found = [...text.matchAll(/"(?:name|display_name)":"([^"]+)"/g)].map((m) => m[1]);
-    const allowed = new Set([...Object.values(FAKE_PEOPLE).map((p) => p.name), "Not known", "Fictional Corner Store", "Mango Ice 10ml", "Cool Mint 10ml", "Berry Blast 10ml", "Acme Wholesale (fictional)", "Beta Imports (fictional)"]);
+    const allowed = new Set([...Object.values(FAKE_PEOPLE).map((p) => p.name), ...Object.values(FAKE_CUSTOMERS).map((c) => c.name), "Not known", "Fictional Corner Store", "Mango Ice 10ml", "Cool Mint 10ml", "Berry Blast 10ml", "Acme Wholesale (fictional)", "Beta Imports (fictional)"]);
     for (const n of found) expect(allowed.has(n!), n).toBe(true);
   });
 });

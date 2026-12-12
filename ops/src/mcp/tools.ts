@@ -36,6 +36,7 @@ import * as archive from "../receipts/archive";
 import { list as listBusinesses, normalise } from "../receipts/businesses";
 import * as drafts from "../receipts/drafts";
 import * as emails from "../receipts/emails";
+import * as deliveries from "../deliveries/deliveries";
 import * as products from "../products/products";
 import * as originals from "../receipts/originals";
 import { CONTENT_TYPES, type ContentType } from "../receipts/sniff";
@@ -55,6 +56,8 @@ export interface ToolContext {
   origin: string;
   /** Where receipt originals are kept; null when the binding is missing. */
   storage: ReceiptStorage | null;
+  /** Card P5-07: what the website link needs (its key binding, outbound HTTP); null where not given (tests, unless they ask). */
+  till: { env: Readonly<Record<string, unknown>>; fetch: typeof fetch; sleep: (ms: number, signal?: AbortSignal) => Promise<void> } | null;
 }
 
 /** A stored original, for the one file block after the text. */
@@ -662,6 +665,80 @@ const productLinkPropose: ToolDef = {
   },
 };
 
+// ── Deliveries (card P5-07; the owner, Dec 12): an assistant reads the day's deliveries and proposes the run ──
+
+const deliveriesToPlan: ToolDef = {
+  name: "deliveries_to_plan",
+  right: "read",
+  title: "Deliveries to plan",
+  description:
+    "The website's delivery orders still to go out on a day (day, YYYY-MM-DD; default today in Toronto), read fresh from the website first when the link is set up. " +
+    "Each with its delivery_id, order number, the promised window (or null), the items (name and quantity), what to collect at the door (amount and how: none, cash or card), whether proof of age is needed, " +
+    "the customer's name, phone, address, unit, city, postal code and note, and where it is (lat and lng, or null). Also the people who can drive (staff_id and name), where the driver starts from (start_address, or null), " +
+    "and the runs already proposed or approved that day. A delivery already in an approved run is not listed. " +
+    "Plan the order of the stops (the shortest drive that keeps every window) and hand it back with delivery_plan_propose. " +
+    DATA_SENTENCE,
+  input: z.object({ day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "a day written YYYY-MM-DD").optional() }).strict(),
+  screen: "rpcGetDeliveries",
+  async run(ctx, input) {
+    const day = (input["day"] as string | undefined) ?? deliveries.torontoDay(ctx.now);
+    let refreshed: string;
+    if (ctx.till === null) refreshed = "not read from the website (no link here)";
+    else {
+      const began = Date.now();
+      const r = await deliveries.refresh(ctx.db, { config: ctx.config, env: ctx.till.env, fetch: ctx.till.fetch, now: ctx.now, sleep: ctx.till.sleep, elapsedMs: () => Date.now() - began });
+      refreshed = r.state === "ok" ? "read fresh from the website" : `not read from the website: ${r.message}`;
+    }
+    const all = await deliveries.deliveriesOn(ctx.db, day);
+    const open = all.filter((d) => deliveries.isOpen(d) && d.runId === null);
+    const runs = (await deliveries.runsOn(ctx.db, day)).filter((r) => r.status === "proposed" || r.status === "approved");
+    const start = ctx.config.value("delivery_start_address", "") || null;
+    return {
+      summary: `${open.length} deliver${open.length === 1 ? "y" : "ies"} to plan on ${day} (${refreshed}); ${runs.length} run${runs.length === 1 ? "" : "s"} proposed or approved.`,
+      data: {
+        day,
+        start_address: start,
+        deliveries: open.map((d) => ({
+          delivery_id: d.id, order_number: d.orderNumber, window: d.window, items: d.items.map((i) => ({ name: i.name, quantity: i.quantity })),
+          to_collect: d.collect, id_required: d.idRequired, customer: d.customer, postal_code: d.postalCode, location: d.location,
+        })),
+        drivers: (await deliveries.drivers(ctx.db)).map((p) => ({ staff_id: p.staffId, name: p.name })),
+        runs: runs.map((r) => ({ run_id: r.id, status: r.status, driver: r.driver.name, stops: r.stops.map((st) => st.delivery.orderNumber) })),
+      },
+    };
+  },
+};
+
+const deliveryPlanPropose: ToolDef = {
+  name: "delivery_plan_propose",
+  right: "propose",
+  title: "Propose a delivery run",
+  description:
+    "Propose one run for a day: the driver (driver_staff_id from deliveries_to_plan's drivers) and the stops in the order to drive them (stops: [{ delivery_id, eta }], eta optional, an ISO time such as 2026-12-12T19:40:00-05:00), with an optional note (500 characters). " +
+    "Every stop must be a delivery still to go out that day and in no approved run. A newer proposal for the same day and driver replaces yours while it waits. " +
+    "Nothing changes until the driver, a manager or an admin approves it in the app. " +
+    DATA_SENTENCE,
+  input: z
+    .object({
+      day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "a day written YYYY-MM-DD"),
+      driver_staff_id: z.string().min(1).max(40),
+      stops: z.array(z.object({ delivery_id: z.string().max(40), eta: z.string().max(40).optional() }).strict()).min(1).max(deliveries.MAX_STOPS),
+      note: z.string().max(500).optional(),
+    })
+    .strict(),
+  screen: "rpcGetDeliveries",
+  async run(ctx, input) {
+    try {
+      const r = await deliveries.propose(ctx.db, { day: input["day"], driverStaffId: input["driver_staff_id"], stops: input["stops"], note: input["note"] }, { staffId: ctx.key.staffId, keyId: ctx.key.keyId }, ctx.now);
+      return { summary: `Run ${r.runId} kept for the driver, a manager or an admin to approve${r.replaced.length ? `; it replaces ${r.replaced.join(", ")}` : ""}. Nothing changes until they do.`, data: { run_id: r.runId, replaced: r.replaced } };
+    } catch (err) {
+      const r = refused(err);
+      if (r !== null) return r;
+      throw err;
+    }
+  },
+};
+
 /** receipts_on_file: the longest range of receipt dates one call covers, and the most receipts it answers. */
 export const ON_FILE_MAX_DAYS = 92;
 export const ON_FILE_MAX = 200;
@@ -920,7 +997,7 @@ const receiptPropose: ToolDef = {
 };
 
 /** The allowlist. Adding a tool here is the only way to add one (and the pinned list in test/mcp-door.test.ts must change with it). */
-export const TOOLS: readonly ToolDef[] = Object.freeze([whoami, businesses, myProposals, receiptsToRead, receiptOriginal, receiptUploadStart, receiptsFromEmail, receiptsOnFile, suppliersTool, receiptEmailDone, receiptPropose, searchProducts, getBenchmark, getPriceHistory, checkPriceTool, unlinkedItems, productLinkPropose]);
+export const TOOLS: readonly ToolDef[] = Object.freeze([whoami, businesses, myProposals, receiptsToRead, receiptOriginal, receiptUploadStart, receiptsFromEmail, receiptsOnFile, suppliersTool, receiptEmailDone, receiptPropose, searchProducts, getBenchmark, getPriceHistory, checkPriceTool, unlinkedItems, productLinkPropose, deliveriesToPlan, deliveryPlanPropose]);
 
 /** Whether a key with `right` may use a tool that needs `needs`. */
 export function rightAllows(right: Right, needs: Right): boolean {

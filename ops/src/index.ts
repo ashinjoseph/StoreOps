@@ -28,7 +28,10 @@ import rpcOpsJson from "../contracts/rpc-ops.json";
 import { runWeeklyCommissions } from "./cron";
 import { runNightlyFiring } from "./backup/nightly";
 import { backupStorage, isBackupBucket } from "./backup/storage";
-import { connect } from "./db/client";
+import { wipeOld as wipeOldDeliveries } from "./deliveries/deliveries";
+import { connect, type Db } from "./db/client";
+import { withTransaction } from "./db/tx";
+import { sleep as tillSleep } from "./rpc/handlers/till-link";
 import { connectionString, DbNotConfiguredError } from "./db/connection";
 import { keepDatabaseAwake } from "./db/keep-awake";
 import { EXPORT_PREFIX, handleExport } from "./exports/route";
@@ -201,6 +204,7 @@ async function route(request: Request, env: Env): Promise<Response> {
       now: () => new Date(),
       log: (entry) => console.error(entry),
       storage: isBucket(env.RECEIPTS) ? bucketStorage(env.RECEIPTS) : null,
+      till: { env: env as unknown as Readonly<Record<string, unknown>>, fetch: (input, init) => fetch(input, init), sleep: tillSleep },
     });
   }
   if (request.method !== "GET" && request.method !== "HEAD") {
@@ -222,6 +226,16 @@ function timed(res: Response, t0: number, path: string): Response {
   if (path.startsWith("/files/") || path === "/mcp") return res;
   if (!res.headers.has("server-timing")) res.headers.set("server-timing", `total;dur=${(Math.round((performance.now() - t0) * 10) / 10).toFixed(1)}`);
   return res;
+}
+
+/** The nightly wipe of delivery customers' details: its own connection and transaction, after the copy. */
+export async function wipeDeliveryDetails(openDb: () => Promise<Db & { close(): Promise<void> }>, now: Date): Promise<number> {
+  const conn = await openDb();
+  try {
+    return await withTransaction(conn, (tx) => wipeOldDeliveries(tx, now));
+  } finally {
+    await conn.close().catch(() => undefined);
+  }
 }
 
 export default {
@@ -272,6 +286,10 @@ export default {
         log: (entry) => console.error(entry),
         actorId: "SYSTEM",
       }).catch((err: unknown) => console.error({ event: "backup.cron.error", errorClass: err instanceof Error ? err.name : typeof err }));
+      // Card P5-07: after the copy, blank the customer details of deliveries done more than 7 days ago (the owner, Dec 12).
+      await wipeDeliveryDetails(async () => connect(connectionString(env)), new Date(controller.scheduledTime + (performance.now() - t0))).catch((err: unknown) =>
+        console.error({ event: "delivery.wipe.error", errorClass: err instanceof Error ? err.name : typeof err }),
+      );
       return;
     }
     await runWeeklyCommissions({

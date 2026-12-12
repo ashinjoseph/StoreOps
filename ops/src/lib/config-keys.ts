@@ -102,6 +102,11 @@ export const CONFIG_KEYS = {
   buy_verdict_percent: setting("number", "5"),
   buy_stale_days: setting("number", "60"),
   buy_old_days: setting("number", "120"),
+  // card P5-07, deliveries: the approved WhatsApp template that tells a customer the driver's ETA (blank: no message),
+  // with exactly three body parameters ({{1}} the customer's first name, {{2}} the order number, {{3}} the time);
+  // and where the driver starts from, for an assistant planning the route (an address; blank: not said).
+  whatsapp_template_delivery_eta: setting("text", ""),
+  delivery_start_address: setting("text", ""),
   // card R2 (review A4): the report pages' secret, made by "Make a new report link" (modules/report-link.ts).
   // Operations only; listed in OPS_ONLY_KEYS below. Kind "stored": never shown, typed or returned.
   public_report_secret: { kind: "stored", read: "text", default: "" },
@@ -143,6 +148,9 @@ export const OPS_ONLY_KEYS: readonly string[] = [
   "buy_verdict_percent",
   "buy_stale_days",
   "buy_old_days",
+  // card P5-07, deliveries
+  "whatsapp_template_delivery_eta",
+  "delivery_start_address",
   // card R2, the report pages' secret
   "public_report_secret",
 ];

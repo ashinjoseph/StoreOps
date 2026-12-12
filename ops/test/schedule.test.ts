@@ -246,8 +246,13 @@ describe("what a firing sends: the guard's one statement, then the job's own, no
     await owner(db, "delete from ops.audit_log");
     const f = await fire({ scheduledTime: Date.parse("2026-07-15T07:00:00Z") }, envWith(memoryBackupBucket()));
     expect(f.statements[0]).toBe(READ_MARK_SQL);
-    expect(f.statements.slice(1)).toEqual(alone);
-    expect(f.opened).toBe(2);
+    expect(f.statements.slice(1, 1 + alone.length)).toEqual(alone);
+    // Card P5-07: then, on a connection of its own, the 7-day wipe of delivery customers' details (nothing to wipe here: no audit row).
+    const wipe = f.statements.slice(1 + alone.length);
+    expect(wipe).toHaveLength(3);
+    expect([wipe[0], wipe[2]]).toEqual(["begin", "commit"]);
+    expect(wipe[1]).toMatch(/^update ops\.delivery_customers c set name = null/);
+    expect(f.opened).toBe(3);
     expect(await audits("backup.%")).toEqual(["backup.nightly"]);
   });
 

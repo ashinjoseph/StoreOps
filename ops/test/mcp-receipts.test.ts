@@ -666,8 +666,10 @@ describe("receipt_original", () => {
       check_price: { product_id: product.id, price: "1.00" },
       unlinked_items: { business: "cstore" },
       product_link_propose: { item_id: "it" + "0".repeat(20), product_id: product.id, units_per_pack: 1 },
+      // Card P5-07: no deliveries in this world, so the proposal is refused (one text block, checked below).
+      delivery_plan_propose: { day: "2026-11-27", driver_staff_id: "S_001", stops: [{ delivery_id: "33333333-cccc-4ccc-8ccc-000000000099" }] },
     });
-    const MAY_REFUSE = new Set(["product_link_propose"]);
+    const MAY_REFUSE = new Set(["product_link_propose", "delivery_plan_propose"]);
     for (const tool of TOOLS) {
       const r = await client.callTool({ name: tool.name, arguments: ARGS[tool.name] ?? {} });
       if (!MAY_REFUSE.has(tool.name)) expect(r.isError, tool.name).toBeFalsy();

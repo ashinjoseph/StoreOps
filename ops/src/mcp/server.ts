@@ -51,6 +51,8 @@ export interface McpDeps {
   tools?: readonly ToolDef[];
   /** Where receipt originals are kept (the RECEIPTS binding); null or absent when it is not bound. */
   storage?: ReceiptStorage | null;
+  /** Card P5-07: the website link's binding and outbound HTTP, for deliveries_to_plan's refresh; absent: no refresh. */
+  till?: { env: Readonly<Record<string, unknown>>; fetch: typeof fetch; sleep: (ms: number, signal?: AbortSignal) => Promise<void> } | null;
   /** One entry per fault: the tool's name and the error's class, never a message, argument or key. */
   log?: (entry: object) => void;
 }
@@ -202,7 +204,7 @@ async function callTool(scope: CallScope, name: string, rawArgs: unknown): Promi
       let answer;
       try {
         answer = await tool.run(
-          { db: tx, key: locked.key, now: started, config: scope.config, origin: scope.origin, storage: scope.deps.storage ?? null },
+          { db: tx, key: locked.key, now: started, config: scope.config, origin: scope.origin, storage: scope.deps.storage ?? null, till: scope.deps.till ?? null },
           parsed.data as Record<string, unknown>,
         );
         // One text block; and for the tools in FILE_TOOLS only, one file block after it. Any other tool

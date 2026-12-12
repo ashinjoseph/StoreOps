@@ -20,6 +20,7 @@ import { daysBetween, isRealDay, torontoDay } from "./days";
 import type {
   DailyRow,
   DailySalesAnswer,
+  Delivery,
   MethodTakings,
   Money,
   Person,
@@ -253,6 +254,39 @@ function defaultSuppliers(): Supplier[] {
   ];
 }
 
+/** The fake's delivery customers: invented, marked "(fictional)", with 555-01xx numbers and example streets. */
+export const FAKE_CUSTOMERS = {
+  rowan: { name: "Rowan Example (fictional)", phone: "+1 416 555 0142", address_line: "12 Example Street", unit: null, city: "Toronto", postal_code: "M1B 0A1", note: "Side door, please" },
+  ilse: { name: "Ilse Sample (fictional)", phone: "416-555-0187", address_line: "480 Placeholder Avenue", unit: "1203", city: "Toronto", postal_code: "M1E 0B2", note: null },
+  theo: { name: "Theo Testcase (fictional)", phone: "(647) 555-0119", address_line: "7 Demo Crescent", unit: null, city: "Toronto", postal_code: "M1C 0C3", note: null },
+} as const;
+/** The fake's delivery ids, so a test can name one. */
+export const FAKE_DELIVERY_IDS = {
+  rowanToday: "33333333-cccc-4ccc-8ccc-000000000001",
+  ilseToday: "33333333-cccc-4ccc-8ccc-000000000002",
+  theoDelivered: "33333333-cccc-4ccc-8ccc-000000000003",
+  rowanTomorrow: "33333333-cccc-4ccc-8ccc-000000000004",
+} as const;
+
+function defaultDeliveries(): Delivery[] {
+  const today = "2026-11-27";
+  const base = { delivered_at: null, failed_reason: null } as const;
+  return [
+    { ...base, delivery_id: FAKE_DELIVERY_IDS.rowanToday, order_number: "W-1041", business_day: today, placed_at: "2026-11-27T14:10:00.000Z", window: { from: "2026-11-27T23:00:00.000Z", to: "2026-11-28T01:00:00.000Z" }, state: "waiting",
+      items: [{ name: "Mango Ice 10ml", quantity: 2, barcode: "0628504000017" }, { name: "Cool Mint 10ml", quantity: 1, barcode: null }], order_total: 44.07, to_collect: { amount: 44.07, method: "cash" }, id_required: true,
+      customer: { ...FAKE_CUSTOMERS.rowan }, location: { lat: 43.8061, lng: -79.2142 } },
+    { ...base, delivery_id: FAKE_DELIVERY_IDS.ilseToday, order_number: "W-1042", business_day: today, placed_at: "2026-11-27T15:30:00.000Z", window: null, state: "waiting",
+      items: [{ name: "Berry Blast 10ml", quantity: 3, barcode: null }], order_total: 52.91, to_collect: { amount: 0, method: "none" }, id_required: true,
+      customer: { ...FAKE_CUSTOMERS.ilse }, location: { lat: 43.7765, lng: -79.2318 } },
+    { ...base, delivery_id: FAKE_DELIVERY_IDS.theoDelivered, order_number: "W-1039", business_day: today, placed_at: "2026-11-27T13:00:00.000Z", window: null, state: "delivered",
+      items: [{ name: "Cool Mint 10ml", quantity: 1, barcode: null }], order_total: 18.07, to_collect: { amount: 0, method: "none" }, id_required: true,
+      customer: { ...FAKE_CUSTOMERS.theo }, location: null, delivered_at: "2026-11-27T14:45:00.000Z" },
+    { ...base, delivery_id: FAKE_DELIVERY_IDS.rowanTomorrow, order_number: "W-1043", business_day: "2026-11-28", placed_at: "2026-11-27T16:00:00.000Z", window: null, state: "waiting",
+      items: [{ name: "Mango Ice 10ml", quantity: 1, barcode: null }], order_total: 22.03, to_collect: { amount: 22.03, method: "card" }, id_required: true,
+      customer: { ...FAKE_CUSTOMERS.rowan }, location: { lat: 43.8061, lng: -79.2142 } },
+  ];
+}
+
 function defaultOrders(): PurchaseOrder[] {
   return [
     {
@@ -404,6 +438,8 @@ export interface FakeData {
   products: Product[];
   suppliers: Supplier[];
   orders: PurchaseOrder[];
+  /** DRAFT endpoint GET /deliveries (till-api-deliveries.draft.yaml): website delivery orders, invented. */
+  deliveries: Delivery[];
 }
 
 export interface FakeTill {
@@ -444,6 +480,7 @@ const defaultData = (): FakeData => ({
   products: defaultProducts(),
   suppliers: defaultSuppliers(),
   orders: defaultOrders(),
+  deliveries: defaultDeliveries(),
 });
 
 export function createFakeTill(options: FakeTillOptions = {}): FakeTill {
@@ -470,7 +507,7 @@ export function createFakeTill(options: FakeTillOptions = {}): FakeTill {
   function route(path: string, q: URLSearchParams): Response {
     const today = torontoDay(clock.now());
     if (path === "/stores") return json(200, copy({ stores: state.data.stores.filter((s) => state.data.visibleStoreIds.includes(s.store_id)) }));
-    if (!["/staff", "/shifts", "/sales/daily", "/products", "/suppliers", "/orders"].includes(path)) return error(404, "not_found", "no such endpoint");
+    if (!["/staff", "/shifts", "/sales/daily", "/products", "/suppliers", "/orders", "/deliveries"].includes(path)) return error(404, "not_found", "no such endpoint");
     const store = storeOf(q);
     if (typeof store !== "string") return store;
     switch (path) {
@@ -497,6 +534,14 @@ export function createFakeTill(options: FakeTillOptions = {}): FakeTill {
         return json(200, copy({ store_id: store, products: state.data.products }));
       case "/suppliers":
         return json(200, copy({ store_id: store, suppliers: state.data.suppliers }));
+      case "/deliveries": {
+        const from = q.get("from");
+        const to = q.get("to");
+        if (!isRealDay(from) || !isRealDay(to)) return error(400, "bad_request", "from and to are required dates (YYYY-MM-DD)");
+        if (from > to) return error(400, "bad_request", "from is after to");
+        if (daysBetween(from, to) > 13) return error(400, "bad_request", "at most 14 days");
+        return json(200, copy({ store_id: store, from, to, deliveries: state.data.deliveries.filter((d) => d.business_day >= from && d.business_day <= to) }));
+      }
       default: {
         const status = q.get("status");
         if (status !== null && status !== "open") return error(400, "bad_request", "status can only be open");

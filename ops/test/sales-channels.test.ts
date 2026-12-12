@@ -748,7 +748,7 @@ describe("the files that call the till: this card's module is one, and it is the
       if (src.includes("tillClientFor")) found.push(relative(OPS, file));
     }
     // Card P5-03 adds the vape close from the till (one listShifts read).
-    expect(found.sort()).toEqual(["src/modules/sales-channels.ts", "src/modules/till-close.ts", "src/modules/till-link.ts"]);
+    expect(found.sort()).toEqual(["src/deliveries/deliveries.ts", "src/modules/sales-channels.ts", "src/modules/till-close.ts", "src/modules/till-link.ts"]);
     // and the handler is a caller too: it imports from the till folder (the day check), so the allowlist test names it
     expect(readFileSync(join(OPS, "src/rpc/handlers/sales-channels.ts"), "utf8")).toMatch(/from "\.\.\/\.\.\/till\/days"/);
   });

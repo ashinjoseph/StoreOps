@@ -72,6 +72,7 @@ import {
 import { rpcGetReconciliation, rpcReconcileDay } from "./handlers/reconcile";
 import { rpcReconcilePastDay } from "./handlers/reconcile-past";
 import { rpcGetSalesByChannel } from "./handlers/sales-channels";
+import { rpcCheckDeliveryId, rpcDecideDeliveryRun, rpcGetDeliveries, rpcGetMyDeliveryRuns, rpcMarkDelivered, rpcMarkDeliveryFailed, rpcRefreshDeliveries, rpcSetDeliveryEta } from "./handlers/deliveries";
 import { rpcGetSalesDashboard } from "./handlers/sales-dashboard";
 import { rpcGetSettings, rpcMakeReportLink, rpcUpdateSetting } from "./handlers/settings";
 import { rpcAllowSignIn, rpcCreateStaff, rpcGetStaffAdmin, rpcPreviewRateChange, rpcSetStaffPin, rpcUpdateStaff } from "./handlers/staff-admin";
@@ -203,6 +204,14 @@ export const handlers: RpcHandlers = {
   rpcObserveEarlierReceipts,
   rpcGetTillLink,
   rpcGetSalesByChannel,
+  rpcGetDeliveries,
+  rpcRefreshDeliveries,
+  rpcGetMyDeliveryRuns,
+  rpcDecideDeliveryRun,
+  rpcSetDeliveryEta,
+  rpcCheckDeliveryId,
+  rpcMarkDelivered,
+  rpcMarkDeliveryFailed,
   rpcSetTillStore,
   rpcLinkTillStaff,
   rpcUnlinkTillStaff,

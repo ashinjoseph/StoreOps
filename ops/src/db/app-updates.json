@@ -339,6 +339,244 @@
         }
       }
     },
+    "deliveries": {
+      "grant": "columns",
+      "migration": "0029",
+      "why": "The website's delivery orders as last read, and what the driver recorded.",
+      "columns": {
+        "website_state": {
+          "by": [
+            "src/deliveries/deliveries.ts#refresh"
+          ],
+          "why": "rpcRefreshDeliveries and deliveries_to_plan: the website's delivery as last read"
+        },
+        "items": {
+          "by": [
+            "src/deliveries/deliveries.ts#refresh"
+          ],
+          "why": "rpcRefreshDeliveries and deliveries_to_plan: the website's delivery as last read"
+        },
+        "order_total": {
+          "by": [
+            "src/deliveries/deliveries.ts#refresh"
+          ],
+          "why": "rpcRefreshDeliveries and deliveries_to_plan: the website's delivery as last read"
+        },
+        "collect_amount": {
+          "by": [
+            "src/deliveries/deliveries.ts#refresh"
+          ],
+          "why": "rpcRefreshDeliveries and deliveries_to_plan: the website's delivery as last read"
+        },
+        "collect_method": {
+          "by": [
+            "src/deliveries/deliveries.ts#refresh"
+          ],
+          "why": "rpcRefreshDeliveries and deliveries_to_plan: the website's delivery as last read"
+        },
+        "id_required": {
+          "by": [
+            "src/deliveries/deliveries.ts#refresh"
+          ],
+          "why": "rpcRefreshDeliveries and deliveries_to_plan: the website's delivery as last read"
+        },
+        "postal_code": {
+          "by": [
+            "src/deliveries/deliveries.ts#refresh"
+          ],
+          "why": "rpcRefreshDeliveries and deliveries_to_plan: the website's delivery as last read"
+        },
+        "lat": {
+          "by": [
+            "src/deliveries/deliveries.ts#refresh"
+          ],
+          "why": "rpcRefreshDeliveries and deliveries_to_plan: the website's delivery as last read"
+        },
+        "lng": {
+          "by": [
+            "src/deliveries/deliveries.ts#refresh"
+          ],
+          "why": "rpcRefreshDeliveries and deliveries_to_plan: the website's delivery as last read"
+        },
+        "window_from": {
+          "by": [
+            "src/deliveries/deliveries.ts#refresh"
+          ],
+          "why": "rpcRefreshDeliveries and deliveries_to_plan: the website's delivery as last read"
+        },
+        "window_to": {
+          "by": [
+            "src/deliveries/deliveries.ts#refresh"
+          ],
+          "why": "rpcRefreshDeliveries and deliveries_to_plan: the website's delivery as last read"
+        },
+        "business_day": {
+          "by": [
+            "src/deliveries/deliveries.ts#refresh"
+          ],
+          "why": "rpcRefreshDeliveries and deliveries_to_plan: the website's delivery as last read"
+        },
+        "last_seen_at": {
+          "by": [
+            "src/deliveries/deliveries.ts#refresh"
+          ],
+          "why": "rpcRefreshDeliveries and deliveries_to_plan: the website's delivery as last read"
+        },
+        "eta_at": {
+          "by": [
+            "src/deliveries/deliveries.ts#setEta"
+          ],
+          "why": "rpcSetDeliveryEta"
+        },
+        "eta_set_by": {
+          "by": [
+            "src/deliveries/deliveries.ts#setEta"
+          ],
+          "why": "rpcSetDeliveryEta"
+        },
+        "eta_set_at": {
+          "by": [
+            "src/deliveries/deliveries.ts#setEta"
+          ],
+          "why": "rpcSetDeliveryEta"
+        },
+        "eta_message": {
+          "by": [
+            "src/deliveries/deliveries.ts#setEta"
+          ],
+          "why": "rpcSetDeliveryEta"
+        },
+        "id_checked_by": {
+          "by": [
+            "src/deliveries/deliveries.ts#checkId"
+          ],
+          "why": "rpcCheckDeliveryId"
+        },
+        "id_checked_at": {
+          "by": [
+            "src/deliveries/deliveries.ts#checkId"
+          ],
+          "why": "rpcCheckDeliveryId"
+        },
+        "outcome": {
+          "by": [
+            "src/deliveries/deliveries.ts#markDelivered",
+            "src/deliveries/deliveries.ts#markFailed"
+          ],
+          "why": "rpcMarkDelivered, rpcMarkDeliveryFailed"
+        },
+        "outcome_by": {
+          "by": [
+            "src/deliveries/deliveries.ts#markDelivered",
+            "src/deliveries/deliveries.ts#markFailed"
+          ],
+          "why": "rpcMarkDelivered, rpcMarkDeliveryFailed"
+        },
+        "outcome_at": {
+          "by": [
+            "src/deliveries/deliveries.ts#markDelivered",
+            "src/deliveries/deliveries.ts#markFailed"
+          ],
+          "why": "rpcMarkDelivered, rpcMarkDeliveryFailed"
+        },
+        "failed_reason": {
+          "by": [
+            "src/deliveries/deliveries.ts#markFailed"
+          ],
+          "why": "rpcMarkDeliveryFailed"
+        }
+      }
+    },
+    "delivery_customers": {
+      "grant": "columns",
+      "migration": "0029",
+      "why": "A delivery's customer details, wiped 7 days after it is done.",
+      "columns": {
+        "name": {
+          "by": [
+            "src/deliveries/deliveries.ts#refresh",
+            "src/deliveries/deliveries.ts#wipeOld"
+          ],
+          "why": "refreshed from the website until wiped; blanked by the 7-day wipe"
+        },
+        "phone": {
+          "by": [
+            "src/deliveries/deliveries.ts#refresh",
+            "src/deliveries/deliveries.ts#wipeOld"
+          ],
+          "why": "refreshed from the website until wiped; blanked by the 7-day wipe"
+        },
+        "address_line": {
+          "by": [
+            "src/deliveries/deliveries.ts#refresh",
+            "src/deliveries/deliveries.ts#wipeOld"
+          ],
+          "why": "refreshed from the website until wiped; blanked by the 7-day wipe"
+        },
+        "unit": {
+          "by": [
+            "src/deliveries/deliveries.ts#refresh",
+            "src/deliveries/deliveries.ts#wipeOld"
+          ],
+          "why": "refreshed from the website until wiped; blanked by the 7-day wipe"
+        },
+        "city": {
+          "by": [
+            "src/deliveries/deliveries.ts#refresh",
+            "src/deliveries/deliveries.ts#wipeOld"
+          ],
+          "why": "refreshed from the website until wiped; blanked by the 7-day wipe"
+        },
+        "note": {
+          "by": [
+            "src/deliveries/deliveries.ts#refresh",
+            "src/deliveries/deliveries.ts#wipeOld"
+          ],
+          "why": "refreshed from the website until wiped; blanked by the 7-day wipe"
+        },
+        "wiped_at": {
+          "by": [
+            "src/deliveries/deliveries.ts#wipeOld"
+          ],
+          "why": "the 7-day wipe"
+        }
+      }
+    },
+    "delivery_runs": {
+      "grant": "columns",
+      "migration": "0029",
+      "why": "A proposed run is decided once, or replaced by a newer proposal.",
+      "columns": {
+        "status": {
+          "by": [
+            "src/deliveries/deliveries.ts#propose",
+            "src/deliveries/deliveries.ts#decide"
+          ],
+          "why": "rpcDecideDeliveryRun; delivery_plan_propose replaces an older proposal"
+        },
+        "decided_by": {
+          "by": [
+            "src/deliveries/deliveries.ts#propose",
+            "src/deliveries/deliveries.ts#decide"
+          ],
+          "why": "rpcDecideDeliveryRun; delivery_plan_propose replaces an older proposal"
+        },
+        "decided_at": {
+          "by": [
+            "src/deliveries/deliveries.ts#propose",
+            "src/deliveries/deliveries.ts#decide"
+          ],
+          "why": "rpcDecideDeliveryRun; delivery_plan_propose replaces an older proposal"
+        },
+        "decided_reason": {
+          "by": [
+            "src/deliveries/deliveries.ts#propose",
+            "src/deliveries/deliveries.ts#decide"
+          ],
+          "why": "rpcDecideDeliveryRun; delivery_plan_propose replaces an older proposal"
+        }
+      }
+    },
     "device_tokens": {
       "grant": "columns",
       "migration": "0021",
@@ -351,6 +589,12 @@
           "why": "a sign-in from a known phone"
         }
       }
+    },
+    "environment": {
+      "grant": "columns",
+      "migration": "0026",
+      "why": "Which environment the database is: staging, production or local (card K2, ADR-0045). Written only as ops_owner (the workflows' tools/environment.ts migrate, the local migrate command, the owner's environment:set); ops_app may only read it (the scheduled jobs' guard and /health): no INSERT, UPDATE, DELETE or TRUNCATE.",
+      "columns": {}
     },
     "item_costs": {
       "grant": "columns",
@@ -374,6 +618,34 @@
             "src/receipts/costs.ts#unobserveReceipt"
           ],
           "why": "same"
+        }
+      }
+    },
+    "item_products": {
+      "grant": "columns",
+      "migration": "0027",
+      "why": "An item read as a product: replaced or unlinked, never changed.",
+      "columns": {
+        "unlinked_by": {
+          "by": [
+            "src/products/products.ts#link",
+            "src/products/products.ts#unlinkItem"
+          ],
+          "why": "a new link replaces it (rpcLinkItem, an approved proposal); rpcUnlinkItem"
+        },
+        "unlinked_at": {
+          "by": [
+            "src/products/products.ts#link",
+            "src/products/products.ts#unlinkItem"
+          ],
+          "why": "a new link replaces it (rpcLinkItem, an approved proposal); rpcUnlinkItem"
+        },
+        "unlink_reason": {
+          "by": [
+            "src/products/products.ts#link",
+            "src/products/products.ts#unlinkItem"
+          ],
+          "why": "a new link replaces it (rpcLinkItem, an approved proposal); rpcUnlinkItem"
         }
       }
     },
@@ -529,6 +801,138 @@
             "src/receipts/costs.ts#reconcile"
           ],
           "why": "same"
+        }
+      }
+    },
+    "price_lookups": {
+      "grant": "columns",
+      "migration": "0027",
+      "why": "A price check: what was then decided.",
+      "columns": {
+        "outcome": {
+          "by": [
+            "src/products/products.ts#setOutcome"
+          ],
+          "why": "rpcSetPriceCheckOutcome"
+        },
+        "outcome_at": {
+          "by": [
+            "src/products/products.ts#setOutcome"
+          ],
+          "why": "rpcSetPriceCheckOutcome"
+        }
+      }
+    },
+    "product_aliases": {
+      "grant": "columns",
+      "migration": "0027",
+      "why": "Another name of a product: removed, never deleted.",
+      "columns": {
+        "removed_by": {
+          "by": [
+            "src/products/products.ts#removeAlias"
+          ],
+          "why": "rpcRemoveProductAlias"
+        },
+        "removed_at": {
+          "by": [
+            "src/products/products.ts#removeAlias"
+          ],
+          "why": "rpcRemoveProductAlias"
+        }
+      }
+    },
+    "product_link_proposals": {
+      "grant": "columns",
+      "migration": "0027",
+      "why": "An assistant's proposed link: decided by a person, or replaced.",
+      "columns": {
+        "status": {
+          "by": [
+            "src/products/products.ts#link",
+            "src/products/products.ts#proposeLink",
+            "src/products/products.ts#decideProposal"
+          ],
+          "why": "rpcDecideProductLink; replaced by a person's link or a newer proposal"
+        },
+        "decided_by": {
+          "by": [
+            "src/products/products.ts#link",
+            "src/products/products.ts#proposeLink",
+            "src/products/products.ts#decideProposal"
+          ],
+          "why": "rpcDecideProductLink; replaced by a person's link or a newer proposal"
+        },
+        "decided_at": {
+          "by": [
+            "src/products/products.ts#link",
+            "src/products/products.ts#proposeLink",
+            "src/products/products.ts#decideProposal"
+          ],
+          "why": "rpcDecideProductLink; replaced by a person's link or a newer proposal"
+        },
+        "decided_reason": {
+          "by": [
+            "src/products/products.ts#link",
+            "src/products/products.ts#proposeLink",
+            "src/products/products.ts#decideProposal"
+          ],
+          "why": "rpcDecideProductLink; replaced by a person's link or a newer proposal"
+        }
+      }
+    },
+    "products": {
+      "grant": "columns",
+      "migration": "0027",
+      "why": "A product of the Shopping Helper: renamed, its unit, barcode or notes changed, or made inactive; never deleted.",
+      "columns": {
+        "name": {
+          "by": [
+            "src/products/products.ts#updateProduct"
+          ],
+          "why": "rpcUpdateProduct"
+        },
+        "name_key": {
+          "by": [
+            "src/products/products.ts#updateProduct"
+          ],
+          "why": "rpcUpdateProduct"
+        },
+        "unit": {
+          "by": [
+            "src/products/products.ts#updateProduct"
+          ],
+          "why": "rpcUpdateProduct"
+        },
+        "barcode": {
+          "by": [
+            "src/products/products.ts#updateProduct"
+          ],
+          "why": "rpcUpdateProduct"
+        },
+        "notes": {
+          "by": [
+            "src/products/products.ts#updateProduct"
+          ],
+          "why": "rpcUpdateProduct"
+        },
+        "active": {
+          "by": [
+            "src/products/products.ts#updateProduct"
+          ],
+          "why": "rpcUpdateProduct"
+        },
+        "updated_by": {
+          "by": [
+            "src/products/products.ts#updateProduct"
+          ],
+          "why": "rpcUpdateProduct"
+        },
+        "updated_at": {
+          "by": [
+            "src/products/products.ts#updateProduct"
+          ],
+          "why": "rpcUpdateProduct"
         }
       }
     },
@@ -1020,12 +1424,6 @@
       "why": "The database's own record of changes to a person's role, rate, active, tills and PIN (card R9). Written only by the trigger on ops.staff (a SECURITY DEFINER function owned by ops_owner); ops_app may only read it: no INSERT, UPDATE, DELETE or TRUNCATE.",
       "columns": {}
     },
-    "environment": {
-      "grant": "columns",
-      "migration": "0026",
-      "why": "Which environment the database is: staging, production or local (card K2, ADR-0045). Written only as ops_owner (the workflows' tools/environment.ts migrate, the local migrate command, the owner's environment:set); ops_app may only read it (the scheduled jobs' guard and /health): no INSERT, UPDATE, DELETE or TRUNCATE.",
-      "columns": {}
-    },
     "staff_stores": {
       "grant": "columns",
       "migration": "0022",
@@ -1280,166 +1678,6 @@
       "migration": "0022",
       "why": "One reconciliation of a shift window: written once.",
       "columns": {}
-    },
-    "products": {
-      "grant": "columns",
-      "migration": "0027",
-      "why": "A product of the Shopping Helper: renamed, its unit, barcode or notes changed, or made inactive; never deleted.",
-      "columns": {
-        "name": {
-          "by": [
-            "src/products/products.ts#updateProduct"
-          ],
-          "why": "rpcUpdateProduct"
-        },
-        "name_key": {
-          "by": [
-            "src/products/products.ts#updateProduct"
-          ],
-          "why": "rpcUpdateProduct"
-        },
-        "unit": {
-          "by": [
-            "src/products/products.ts#updateProduct"
-          ],
-          "why": "rpcUpdateProduct"
-        },
-        "barcode": {
-          "by": [
-            "src/products/products.ts#updateProduct"
-          ],
-          "why": "rpcUpdateProduct"
-        },
-        "notes": {
-          "by": [
-            "src/products/products.ts#updateProduct"
-          ],
-          "why": "rpcUpdateProduct"
-        },
-        "active": {
-          "by": [
-            "src/products/products.ts#updateProduct"
-          ],
-          "why": "rpcUpdateProduct"
-        },
-        "updated_by": {
-          "by": [
-            "src/products/products.ts#updateProduct"
-          ],
-          "why": "rpcUpdateProduct"
-        },
-        "updated_at": {
-          "by": [
-            "src/products/products.ts#updateProduct"
-          ],
-          "why": "rpcUpdateProduct"
-        }
-      }
-    },
-    "product_aliases": {
-      "grant": "columns",
-      "migration": "0027",
-      "why": "Another name of a product: removed, never deleted.",
-      "columns": {
-        "removed_by": {
-          "by": [
-            "src/products/products.ts#removeAlias"
-          ],
-          "why": "rpcRemoveProductAlias"
-        },
-        "removed_at": {
-          "by": [
-            "src/products/products.ts#removeAlias"
-          ],
-          "why": "rpcRemoveProductAlias"
-        }
-      }
-    },
-    "item_products": {
-      "grant": "columns",
-      "migration": "0027",
-      "why": "An item read as a product: replaced or unlinked, never changed.",
-      "columns": {
-        "unlinked_by": {
-          "by": [
-            "src/products/products.ts#link",
-            "src/products/products.ts#unlinkItem"
-          ],
-          "why": "a new link replaces it (rpcLinkItem, an approved proposal); rpcUnlinkItem"
-        },
-        "unlinked_at": {
-          "by": [
-            "src/products/products.ts#link",
-            "src/products/products.ts#unlinkItem"
-          ],
-          "why": "a new link replaces it (rpcLinkItem, an approved proposal); rpcUnlinkItem"
-        },
-        "unlink_reason": {
-          "by": [
-            "src/products/products.ts#link",
-            "src/products/products.ts#unlinkItem"
-          ],
-          "why": "a new link replaces it (rpcLinkItem, an approved proposal); rpcUnlinkItem"
-        }
-      }
-    },
-    "product_link_proposals": {
-      "grant": "columns",
-      "migration": "0027",
-      "why": "An assistant's proposed link: decided by a person, or replaced.",
-      "columns": {
-        "status": {
-          "by": [
-            "src/products/products.ts#link",
-            "src/products/products.ts#proposeLink",
-            "src/products/products.ts#decideProposal"
-          ],
-          "why": "rpcDecideProductLink; replaced by a person's link or a newer proposal"
-        },
-        "decided_by": {
-          "by": [
-            "src/products/products.ts#link",
-            "src/products/products.ts#proposeLink",
-            "src/products/products.ts#decideProposal"
-          ],
-          "why": "rpcDecideProductLink; replaced by a person's link or a newer proposal"
-        },
-        "decided_at": {
-          "by": [
-            "src/products/products.ts#link",
-            "src/products/products.ts#proposeLink",
-            "src/products/products.ts#decideProposal"
-          ],
-          "why": "rpcDecideProductLink; replaced by a person's link or a newer proposal"
-        },
-        "decided_reason": {
-          "by": [
-            "src/products/products.ts#link",
-            "src/products/products.ts#proposeLink",
-            "src/products/products.ts#decideProposal"
-          ],
-          "why": "rpcDecideProductLink; replaced by a person's link or a newer proposal"
-        }
-      }
-    },
-    "price_lookups": {
-      "grant": "columns",
-      "migration": "0027",
-      "why": "A price check: what was then decided.",
-      "columns": {
-        "outcome": {
-          "by": [
-            "src/products/products.ts#setOutcome"
-          ],
-          "why": "rpcSetPriceCheckOutcome"
-        },
-        "outcome_at": {
-          "by": [
-            "src/products/products.ts#setOutcome"
-          ],
-          "why": "rpcSetPriceCheckOutcome"
-        }
-      }
     }
   },
   "builders": [

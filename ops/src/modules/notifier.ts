@@ -59,7 +59,7 @@ export interface SendRow {
   detail?: string;
 }
 /** Not sent before any request (`reason`), or the outcome of one request per recipient. */
-export type SendResult = { sent: false; reason: "disabled" | "not_configured" | "no_template" } | { sent: boolean; sentCount: number; total: number; results: SendRow[] };
+export type SendResult = { sent: false; reason: "disabled" | "not_configured" | "no_template" | "bad_number" } | { sent: boolean; sentCount: number; total: number; results: SendRow[] };
 
 export interface Check {
   name: string;
@@ -177,7 +177,7 @@ export function isMetaUrl(url: string): boolean {
   }
 }
 
-async function dispatch(deps: NotifierDeps, buildPayload: (to: string) => unknown): Promise<SendResult> {
+async function dispatch(deps: NotifierDeps, buildPayload: (to: string) => unknown, only?: string): Promise<SendResult> {
   if (!isEnabled(deps)) return { sent: false, reason: "disabled" };
   const url = deps.config.value("whatsapp_api_url", "");
   const secret = token(deps);
@@ -186,7 +186,7 @@ async function dispatch(deps: NotifierDeps, buildPayload: (to: string) => unknow
   // posted it to whatever whatsapp_api_url held, so anyone able to change that one setting could
   // have had the token delivered to a server of their own. Any other address counts as not set up.
   if (!isMetaUrl(url)) return { sent: false, reason: "not_configured" };
-  const to = recipients(deps);
+  const to = only === undefined ? recipients(deps) : [only];
   if (to.length === 0) return { sent: false, reason: "not_configured" };
 
   let sentCount = 0;
@@ -252,6 +252,34 @@ export async function sendTemplate(deps: NotifierDeps, templateName: string, par
     type: "template",
     template: { name: templateName, language: { code: lang }, components: parameters.length ? [{ type: "body", parameters }] : [] },
   }));
+}
+
+/**
+ * Card P5-07: an approved template to ONE number that is not the store's own (a delivery customer's ETA). The
+ * same Meta-only address, token and switch as every other send; `phone` is digits with its country code
+ * (customerPhone() below). The template's parameter count is its own (ADR-0007): `params` is built for it.
+ */
+export async function sendTemplateTo(deps: NotifierDeps, phone: string, templateName: string, params: readonly unknown[]): Promise<SendResult> {
+  if (!templateName) return { sent: false, reason: "no_template" };
+  if (!/^[1-9][0-9]{9,14}$/.test(phone)) return { sent: false, reason: "bad_number" };
+  const lang = deps.config.value("whatsapp_template_lang", "en") || "en";
+  const parameters = (params || []).map((p) => {
+    const t = flattenForTemplate(p);
+    return { type: "text", text: t === "" ? "—" : t };
+  });
+  return dispatch(
+    deps,
+    (to) => ({ messaging_product: "whatsapp", to, type: "template", template: { name: templateName, language: { code: lang }, components: parameters.length ? [{ type: "body", parameters }] : [] } }),
+    phone,
+  );
+}
+
+/** A phone number as typed on a website order, as the digits WhatsApp wants: a 10-digit North American number gets its 1. Null when it is not a number. */
+export function customerPhone(raw: unknown): string | null {
+  const digits = String(raw ?? "").replace(/[^0-9]/g, "");
+  if (digits.length === 10) return "1" + digits;
+  if (digits.length === 11 && digits.startsWith("1")) return digits;
+  return /^[1-9][0-9]{9,14}$/.test(digits) ? digits : null;
 }
 
 /**

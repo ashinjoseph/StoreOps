@@ -58,13 +58,13 @@ H.uiScripts().forEach(([label, js]) => {
   const all = uses(js);
   // Card UI-A2 added two directly filled cards (a store's month, and what is not counted yet), card UI-B2 one (the quick add),
   // each with card-pad: 26 → 29, 14 → 17. The Shopping Helper's Check a price screen (Dec 11) two: a product, and a
-  // supplier line to link: 29 → 31, 17 → 19.
-  t.ok(label + ': the page has its cards', all.length === 31);
+  // supplier line to link: 29 → 31, 17 → 19. Deliveries (card P5-07) three: a run, a driver's stop, a delivery: 31 → 34, 19 → 22.
+  t.ok(label + ': the page has its cards', all.length === 34);
   const direct = all.filter(u => !u.wrapped);
   const bare = direct.filter(u => !/\bcard-pad\b/.test(u.extra));
   t.eq(label + ': every directly filled card carries card-pad', bare.map(u => u.fn).sort(), UNCHANGED_SCREENS);
   t.eq(label + ': a card wrapped in head/body never has card-pad (no doubled margin)', all.filter(u => u.wrapped && /card-pad/.test(u.extra)).length, 0);
-  t.eq(label + ': nineteen cards carry the class', direct.length - bare.length, 19);
+  t.eq(label + ': twenty-two cards carry the class', direct.length - bare.length, 22);
   t.ok(label + ': the Suppliers card carries it', all.some(u => u.fn === 'renderSuppliersTab' && /\bcard-pad\b/.test(u.extra)));
   t.ok(label + ': the Product Master card is wrapped (its rows are padded) and has no card-pad', all.filter(u => u.fn === 'renderProductsTab').every(u => u.wrapped && !/card-pad/.test(u.extra)));
   t.ok(label + ': no "<?" anywhere in the page script', js.indexOf('<?') === -1);

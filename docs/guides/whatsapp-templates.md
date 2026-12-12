@@ -371,3 +371,27 @@ parameter-count mismatch — `Notifier.dispatch_` uses `muteHttpExceptions` and
 returns `{sent:false, reason:'http_400'}`, so nothing throws and the
 reconciliation itself still runs and still writes its row. You lose the
 message for that day, not the data.
+
+# `delivery_eta` — 3 parameters
+
+Card P5-07 ([deliveries](../components/deliveries.md)). Sent to the
+**customer's** number, not the store's, when the driver sets an ETA. Category:
+Utility. Config: `whatsapp_template_delivery_eta` = the approved template's
+name (blank: no message; the driver is told).
+
+## Body
+
+```
+Hi {{1}}, your Scarbro Mart order {{2}} is on its way. Our driver expects to arrive at about {{3}}.
+```
+
+| Parameter | Value | Example |
+|---|---|---|
+| `{{1}}` | the customer's first name as on the order | Rowan |
+| `{{2}}` | the website's order number | W-1041 |
+| `{{3}}` | the ETA, Toronto time | 6:40 p.m. |
+
+The count is the template's: three, always (ADR-0007). A send that fails is
+recorded on the delivery ("Customer NOT messaged (http_400)…") and shown to
+the driver; the ETA is kept either way.
+

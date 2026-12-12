@@ -181,6 +181,8 @@ describe("every other tool: what it answers, the screen that shows it, who sees 
     ["check_price", "rpcCheckPrice", ["admin", "manager"]],
     ["unlinked_items", "rpcGetBuyProductItems", ["admin", "manager"]],
     ["product_link_propose", "rpcLinkItem", ["admin", "manager"]],
+    ["deliveries_to_plan", "rpcGetDeliveries", ["admin", "manager"]],
+    ["delivery_plan_propose", "rpcGetDeliveries", ["admin", "manager"]],
   ];
   it("each tool names its screen; the list covers every tool", () => {
     expect(TOOLS.map((t) => [t.name, t.screen])).toEqual(TABLE.map(([n, s]) => [n, s]));

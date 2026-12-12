@@ -48,7 +48,7 @@ import { tillBaseUrl } from "../till/address";
 import { keyExpiryWarning, type KeyExpiry } from "./till-link";
 import * as reportLink from "./report-link";
 
-export const GROUPS = ["Tills and cash", "Sign-in", "WhatsApp", "Clover", "Till", "Commissions", "Public report", "Other", "Assistants"] as const;
+export const GROUPS = ["Tills and cash", "Sign-in", "WhatsApp", "Clover", "Till", "Commissions", "Public report", "Other", "Deliveries", "Assistants"] as const;
 export type Group = (typeof GROUPS)[number];
 
 /** The order the screen shows: group by group, the keys of each in this order. */
@@ -61,6 +61,7 @@ const LAYOUT: ReadonlyArray<readonly [Group, readonly string[]]> = [
   ["Commissions", ["commission_run_paused"]],
   ["Public report", ["public_report_url"]],
   ["Other", ["cstore_business_name", "vape_business_name", "receipt_max_mb", "receipt_archive_after_days", "hst_rate_percent", "price_rise_flag_percent", "buy_verdict_percent", "buy_stale_days", "buy_old_days"]],
+  ["Deliveries", ["whatsapp_template_delivery_eta", "delivery_start_address"]],
   ["Assistants", ["assistants_enabled", "assistant_calls_per_minute", "assistant_proposals_per_day", "assistant_show_max_mb"]],
 ];
 
@@ -138,6 +139,8 @@ const DESCRIPTIONS: Readonly<Record<string, string>> = {
   hst_rate_percent: "The HST rate (percent) a receipt's tax is checked against: 0 to 30, up to three decimals. Ontario is 13.",
   price_rise_flag_percent: "A cost more than this many percent above the supplier's previous one is flagged on the Costs screen (0.1 to 500). It applies to receipts confirmed after the change.",
   buy_verdict_percent: "Check a price: GOOD BUY when the shelf price per unit is this many percent or more below the last price paid, SKIP when it is more than this above it (0.1 to 100).",
+  whatsapp_template_delivery_eta: "Deliveries: the approved WhatsApp template that tells a customer the driver's ETA, with three parameters: first name, order number, time. Blank: no message is sent.",
+  delivery_start_address: "Deliveries: where the driver starts from, given to an assistant planning the route. Blank: not said.",
   buy_stale_days: "Check a price: the last price paid is said to be getting stale after this many days (1 to 3650).",
   buy_old_days: "Check a price: after this many days the last price paid is stale and the verdict is low confidence (1 to 3650).",
 };

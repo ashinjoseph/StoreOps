@@ -47,6 +47,8 @@ const READ = new Set([
   "rpcGetTillLink",
   // card P5-03: the till's own figures for an open vape till, nothing written
   "rpcGetTillClose",
+  // card P5-07: deliveries, read
+  "rpcGetDeliveries", "rpcGetMyDeliveryRuns",
 ]);
 
 /**
@@ -75,6 +77,9 @@ const COVERED: Record<string, string> = {
   rpcRunBackupNow: "test/backup-run.test.ts",
   // Card P5-03: the vape close from the till, through the router as ops_app (writes its own snapshot table, 0028, and the close's usual rows).
   rpcCloseFromTill: "test/till-close.test.ts",
+  // Card P5-07: deliveries and the driver's run, their own tables (0029), through the router as ops_app.
+  rpcRefreshDeliveries: "test/deliveries.test.ts", rpcDecideDeliveryRun: "test/deliveries.test.ts", rpcSetDeliveryEta: "test/deliveries.test.ts",
+  rpcCheckDeliveryId: "test/deliveries.test.ts", rpcMarkDelivered: "test/deliveries.test.ts", rpcMarkDeliveryFailed: "test/deliveries.test.ts",
   // Card R6: cancels and proposes bonuses (bonuses.status and notes, inserts): no grant changed for it.
   rpcRecalculateCommissionWeek: "test/commission-recalc.test.ts",
   rpcEnterReceiptDraft: "test/receipt-drafts.test.ts", rpcSaveReceiptCorrection: "test/receipt-review.test.ts", rpcConfirmReceipt: "test/receipt-review.test.ts",

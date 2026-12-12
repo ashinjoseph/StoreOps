@@ -31,6 +31,7 @@ Server code is `src/*.gs` (one module object per file, one global scope); the UI
 - [Cash handling](docs/components/cash-handling.md): Track every dollar a cashier walks out with until it reaches the cash manager, shift by shift, with a record of who said it moved
 - [Commissions](docs/components/commissions.md): Rules say who earns what. Each Monday the engine works out the week and proposes bonuses; a person approves them before anything is paid.
 - [Costs and price rises](docs/components/costs.md): What each item costs from each supplier, kept from the receipts on the books, and a flag when a cost rises, so a manager can decide whether to raise a selling price
+- [Deliveries and the driver's run](docs/components/deliveries.md): The website's delivery orders, a plan for the driver that an assistant proposes and a person approves, and the driver's screen at each door
 - [Notifications](docs/components/notifications.md): The owner and manager get a WhatsApp message when a till opens, when the day is reconciled, and when the shopping list is sent
 - [Payroll](docs/components/payroll.md): Pay people for the days they worked, oldest first, and let each person check the arithmetic for themselves
 - [Product master](docs/components/product-master.md): One catalogue of everything the store sells, with cost, price and margin worked out from the inputs each kind of product actually has
@@ -101,6 +102,7 @@ Server code is `src/*.gs` (one module object per file, one global scope); the UI
 - [0049. A product groups supplier items, with the units in each pack; the verdict is per unit, against the last price paid](docs/adr/0049-a-product-groups-supplier-items.md)
 - [0050. A PDF original's pages are drawn by the page, with pdf.js from the app's own files](docs/adr/0050-pdf-pages-are-drawn-by-the-page.md)
 - [0051. The vape close reads the till's own close; the cash is counted once, on the till](docs/adr/0051-the-vape-close-reads-the-tills-own-close.md)
+- [0052. Deliveries are copied in, planned by an assistant, approved by a person](docs/adr/0052-deliveries-are-copied-planned-by-an-assistant-and-approved.md)
 
 ## Guides
 
@@ -125,7 +127,7 @@ Server code is `src/*.gs` (one module object per file, one global scope); the UI
 - [Plan — cstore moves to ePOS: one card total, no Clover](docs/plans/2026-09-cstore-epos-cards.md): Historical plan, kept as written before the change shipped in #12 (Sep 2026)
 - [After the Sheet: what an admin could do by hand, and the till link's build order](docs/plans/2026-11-after-the-sheet.md): Two plans in one page, both asked for by the owner on Nov 27
 - [Assistants through MCP: receipts, emailed invoices and delivery planning](docs/plans/2026-11-assistants-through-mcp.md): Status: agreed in outline (2026-11-27): the owner answered the questions at the end the same day. Nothing here is built. Asked for by the owner on Nov 27: for the first…
-- [Delivery runs: first draft of the spec](docs/plans/2026-11-delivery-runs-spec.md): Status: draft (2026-11-27); the owner answered three of the questions the same day, and three more on Dec 12, when route planning was added (both at the end). Nothing here is…
+- [Delivery runs: first draft of the spec](docs/plans/2026-11-delivery-runs-spec.md): Status: built on the working branch (Dec 12), against the fake website; not live. The owner's flow of Dec 12 (below) changes two things this draft said: the customer's details…
 - [Plan — StoreOps becomes the Operations app, off Sheets](docs/plans/2026-11-operations-app-migration.md): Status: draft for owner review. Nothing here is built. The decisions in section 3 carry a proposed default each; change any of them and the task cards that depend on it are…
 - [Operations app migration — task cards](docs/plans/2026-11-operations-app-tasks.md): Status: draft for owner review. Read the plan first: section 5 explains the roles, the tiers, the worker rules and the parity oracle these cards rely on.
 - [Operations database: local in Docker first, then Supabase](docs/plans/2026-11-ops-local-database.md): Status: proposed (2026-11-22), for the owner to review. How the new Operations database runs on a developer's machine, in CI, and then on its Supabase project. Cards P2-01,…

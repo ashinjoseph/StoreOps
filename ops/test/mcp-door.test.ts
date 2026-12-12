@@ -103,7 +103,7 @@ describe("handshake and tools/list through the SDK client", () => {
     const client = await sdkClient(w, key);
     expect(client.getServerVersion()?.name).toBe("storeops-operations");
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toEqual(["whoami", "businesses", "my_proposals", "receipts_to_read", "receipt_original", "receipts_from_email", "receipts_on_file", "suppliers", "search_products", "get_benchmark", "get_price_history", "check_price", "unlinked_items"]);
+    expect(tools.map((t) => t.name)).toEqual(["whoami", "businesses", "my_proposals", "receipts_to_read", "receipt_original", "receipts_from_email", "receipts_on_file", "suppliers", "search_products", "get_benchmark", "get_price_history", "check_price", "unlinked_items", "deliveries_to_plan"]);
     for (const t of tools) {
       expect(t.description?.endsWith(DATA_SENTENCE), t.name).toBe(true);
       expect(t.inputSchema.type, t.name).toBe("object");
@@ -113,16 +113,16 @@ describe("handshake and tools/list through the SDK client", () => {
   });
 
   it("the allowlist in tools.ts is exactly these names (card P5-12b added the four receipt tools, P5-05a receipt_propose)", () => {
-    expect(TOOLS.map((t) => t.name)).toEqual(["whoami", "businesses", "my_proposals", "receipts_to_read", "receipt_original", "receipt_upload_start", "receipts_from_email", "receipts_on_file", "suppliers", "receipt_email_done", "receipt_propose", "search_products", "get_benchmark", "get_price_history", "check_price", "unlinked_items", "product_link_propose"]);
-    expect(TOOLS.map((t) => t.right)).toEqual(["read", "read", "read", "read", "read", "propose", "read", "read", "read", "propose", "propose", "read", "read", "read", "read", "read", "propose"]);
+    expect(TOOLS.map((t) => t.name)).toEqual(["whoami", "businesses", "my_proposals", "receipts_to_read", "receipt_original", "receipt_upload_start", "receipts_from_email", "receipts_on_file", "suppliers", "receipt_email_done", "receipt_propose", "search_products", "get_benchmark", "get_price_history", "check_price", "unlinked_items", "product_link_propose", "deliveries_to_plan", "delivery_plan_propose"]);
+    expect(TOOLS.map((t) => t.right)).toEqual(["read", "read", "read", "read", "read", "propose", "read", "read", "read", "propose", "propose", "read", "read", "read", "read", "read", "propose", "read", "propose"]);
   });
 
   it("a key sees the tools its right allows: a read key does not see a propose tool, a propose key does", async () => {
     w.extraTools = [testPropose];
     const read = await sdkClient(w, (await makeKey(w, { right: "read" })).key);
-    expect((await read.listTools()).tools.map((t) => t.name)).toEqual(["whoami", "businesses", "my_proposals", "receipts_to_read", "receipt_original", "receipts_from_email", "receipts_on_file", "suppliers", "search_products", "get_benchmark", "get_price_history", "check_price", "unlinked_items"]);
+    expect((await read.listTools()).tools.map((t) => t.name)).toEqual(["whoami", "businesses", "my_proposals", "receipts_to_read", "receipt_original", "receipts_from_email", "receipts_on_file", "suppliers", "search_products", "get_benchmark", "get_price_history", "check_price", "unlinked_items", "deliveries_to_plan"]);
     const propose = await sdkClient(w, (await makeKey(w, { right: "propose" })).key);
-    expect((await propose.listTools()).tools.map((t) => t.name)).toEqual(["whoami", "businesses", "my_proposals", "receipts_to_read", "receipt_original", "receipt_upload_start", "receipts_from_email", "receipts_on_file", "suppliers", "receipt_email_done", "receipt_propose", "search_products", "get_benchmark", "get_price_history", "check_price", "unlinked_items", "product_link_propose", "test_propose"]);
+    expect((await propose.listTools()).tools.map((t) => t.name)).toEqual(["whoami", "businesses", "my_proposals", "receipts_to_read", "receipt_original", "receipt_upload_start", "receipts_from_email", "receipts_on_file", "suppliers", "receipt_email_done", "receipt_propose", "search_products", "get_benchmark", "get_price_history", "check_price", "unlinked_items", "product_link_propose", "deliveries_to_plan", "delivery_plan_propose", "test_propose"]);
     await read.close();
     await propose.close();
   });
@@ -579,7 +579,7 @@ describe("nothing else moves", () => {
     ];
     const client = await sdkClient(w, (await makeKey(w)).key);
     await client.callTool({ name: "test_ctx", arguments: {} });
-    expect(seen).toEqual(["config", "db", "key", "now", "origin", "storage"]);
+    expect(seen).toEqual(["config", "db", "key", "now", "origin", "storage", "till"]);
     expect(Object.keys((await withTransaction(w.db, (tx) => keys.authenticate(tx, "Bearer x", w.clock.now))) as object)).not.toContain("request");
   });
 

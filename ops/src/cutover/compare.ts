@@ -88,6 +88,11 @@ export const LATER_OPS_TABLES: readonly string[] = [
   "price_lookups",
   // card P5-03, the vape close from the till (0028_till_close_snapshots.sql)
   "till_close_snapshots",
+  // card P5-07, deliveries and the driver's run (0029_deliveries.sql)
+  "deliveries",
+  "delivery_customers",
+  "delivery_runs",
+  "delivery_run_stops",
 ];
 
 /** The column each table's rows are grouped by, per month (America/Toronto). null: the table has no date. */
