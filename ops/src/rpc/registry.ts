@@ -75,7 +75,7 @@ import { rpcGetSalesByChannel } from "./handlers/sales-channels";
 import { rpcCheckDeliveryId, rpcDecideDeliveryRun, rpcGetDeliveries, rpcGetMyDeliveryRuns, rpcMarkDelivered, rpcMarkDeliveryFailed, rpcRefreshDeliveries, rpcSetDeliveryEta } from "./handlers/deliveries";
 import { rpcGetSalesDashboard } from "./handlers/sales-dashboard";
 import { rpcGetSettings, rpcMakeReportLink, rpcUpdateSetting } from "./handlers/settings";
-import { rpcGetAccess, rpcGetMyAccess, rpcSaveAccessLabel, rpcSetAccess, rpcSetAccessLabel } from "./handlers/access";
+import { rpcGetAccess, rpcGetCorrectionNotices, rpcGetMyAccess, rpcMarkCorrectionsSeen, rpcSaveAccessLabel, rpcSetAccess, rpcSetAccessLabel } from "./handlers/access";
 import { rpcAllowSignIn, rpcCreateStaff, rpcGetStaffAdmin, rpcPreviewRateChange, rpcSetStaffPin, rpcUpdateStaff } from "./handlers/staff-admin";
 import { rpcCloseFromTill, rpcCloseShift, rpcCloseTillFor, rpcGetOpenTillsToClose, rpcGetTillClose, rpcNotifyShiftOpen, rpcOpenShift } from "./handlers/shifts";
 import { rpcCorrectTillSession, rpcGetTillCorrection } from "./handlers/till-corrections";
@@ -140,6 +140,8 @@ export const handlers: RpcHandlers = {
   // per-person access (card B3)
   rpcGetAccess,
   rpcGetMyAccess,
+  rpcGetCorrectionNotices,
+  rpcMarkCorrectionsSeen,
   rpcSetAccess,
   rpcSetAccessLabel,
   rpcSaveAccessLabel,

@@ -2050,8 +2050,9 @@ exemptions; `PAY_RULE` now also covers the commission calls); root suites
   template approved again.
 - ~~On the Sales screen a manager sees **Correct this till** on an admin's
   till as well~~ (fixed Dec 12: not offered).
-- A manager's own corrections are marked in the audit log; no admin is
-  told at the time.
+- ~~A manager's own corrections are marked in the audit log; no admin is
+  told at the time.~~ (fixed Dec 12: the corrections notice tells whoever
+  holds the Audit log tick, until they press Seen.)
 - ~~Times of day on Recent shifts and the till cards are the phone's zone~~
   (fixed Dec 12: Toronto's, in every zone).
 - A blank can still read $0.00 in the places R3 listed (Sales card figures,

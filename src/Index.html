@@ -1535,6 +1535,8 @@
     </div>
   </header>
 
+  <!-- The corrections notice (Operations app, whoever holds the Audit log tick): filled by refreshCorrectionNotices_. -->
+  <div id="corrNotice" style="display:none"></div>
   <!-- Each tab is a view -->
   <main>
     <div class="view" id="view-shift"></div>
@@ -2544,6 +2546,7 @@
     // time the user navigates, they're cache hits (instant). Delayed so the
     // landing tab's own fetch isn't competing for the first round-trip.
     setTimeout(prefetchTabs, 1200);
+    if (isOpsApp_()) { const cn = $('corrNotice'); if (cn) { cn.style.display = 'none'; cn.innerHTML = ''; } state.corrNotices = null; state.corrNoticeOpen = false; setTimeout(refreshCorrectionNotices_, 900); }
   }
 
   // Background cache warm-up. Mirrors each loader's RPC + args so the keys
@@ -2802,11 +2805,82 @@
     const loader = tabLoaders_()[state.currentTab];
     if (loader) loader(true);   // pass force=true
   }
-  $('refreshBtn').onclick = () => { haptic(); reloadCurrentTab(); };
+  $('refreshBtn').onclick = () => { haptic(); reloadCurrentTab(); if (isOpsApp_()) refreshCorrectionNotices_(); };
 
   // ============================================================
   //  ░░  TAB: MY SHIFT  ░░
   // ============================================================
+  // The corrections notice (the owner, Dec 12: tell the admin when a manager corrects a till). Operations app only,
+  // for whoever holds the Audit log tick: the tills and days someone else corrected since they last pressed Seen,
+  // as one strip under the header. It never blocks a screen; a failed read leaves the strip hidden.
+  async function refreshCorrectionNotices_() {
+    const box = $('corrNotice');
+    if (!box) return;
+    if (!isOpsApp_() || !state.me) { box.style.display = 'none'; return; }
+    if (!state.me.abilities) await loadMyAccess_();
+    if (!state.me || !Array.isArray(state.me.abilities) || state.me.abilities.indexOf('audit') < 0) { box.style.display = 'none'; box.innerHTML = ''; return; }
+    const token = state.token;
+    try {
+      const r = await call('rpcGetCorrectionNotices', token);
+      if (!state.me || state.token !== token) return; // signed out (or someone else signed in) meanwhile
+      state.corrNotices = r;
+      renderCorrectionNotices_(r);
+    } catch (e) { box.style.display = 'none'; }
+  }
+  function corrNoticeDay_(d) {
+    if (!d) return 'a day not recorded';
+    const x = new Date(d + 'T12:00:00Z');
+    return isNaN(x) ? d : x.toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' });
+  }
+  function corrNoticeLine_(n) {
+    const whose = esc(n.forName) + '\'s ' + (n.kind === 'till' ? esc(String(n.company || '').toLowerCase()) + ' till' : 'day') + ' of ' + esc(corrNoticeDay_(n.date));
+    let figures = '';
+    if (n.kind === 'till' && (n.totalBefore !== null || n.totalAfter !== null)) {
+      figures = 'sales ' + (n.totalBefore === null ? 'not recorded' : money(n.totalBefore)) + ' → ' + (n.totalAfter === null ? 'not recorded' : money(n.totalAfter));
+    } else if (n.kind === 'day' && (n.hoursBefore !== null || n.hoursAfter !== null)) {
+      figures = 'hours ' + (n.hoursBefore === null ? 'not recorded' : esc(String(n.hoursBefore))) + ' → ' + (n.hoursAfter === null ? 'not recorded' : esc(String(n.hoursAfter)));
+    }
+    return '<div style="padding:6px 0;border-top:1px solid #fde68a">' +
+      '<div><b>' + esc(n.byName) + '</b> corrected ' + whose + '</div>' +
+      '<div style="font-size:12px;color:#78350f">' + esc(sinceText_(n.at)) + (figures ? ' · ' + figures : '') + '</div>' +
+      (n.reason ? '<div style="font-size:12px;color:#78350f">“' + esc(n.reason) + '”</div>' : '') +
+      '</div>';
+  }
+  function renderCorrectionNotices_(r) {
+    const box = $('corrNotice');
+    if (!box) return;
+    const items = (r && r.items) || [];
+    if (!items.length) { box.style.display = 'none'; box.innerHTML = ''; return; }
+    const n = items.length + (r.more ? '+' : '');
+    const head = '⚠️ ' + n + ' correction' + (items.length === 1 && !r.more ? '' : 's') + ' by someone else' + (r.firstLook ? ' in the last 14 days' : ' since you last looked');
+    const open = !!state.corrNoticeOpen;
+    box.style.display = '';
+    box.innerHTML = '<div style="background:#fef3c7;color:#92400e;margin:8px 12px 0;border-radius:8px;padding:8px 10px;font-size:13px">' +
+      '<button type="button" id="corrNoticeHead" aria-expanded="' + open + '" style="all:unset;cursor:pointer;display:flex;justify-content:space-between;width:100%;font-weight:600">' +
+      '<span>' + esc(head) + '</span><span>' + (open ? '▾' : '›') + '</span></button>' +
+      (open ? '<div style="margin-top:6px">' + items.map(corrNoticeLine_).join('') +
+        (r.more ? '<div style="padding:6px 0;border-top:1px solid #fde68a;font-size:12px">And more: the Audit log in Setup has them all.</div>' : '') +
+        '<button type="button" id="corrNoticeSeen" class="card-btn card-btn-open" style="margin-top:6px;width:auto;padding:6px 14px">Seen</button></div>' : '') +
+      '</div>';
+    $('corrNoticeHead').onclick = () => { state.corrNoticeOpen = !state.corrNoticeOpen; renderCorrectionNotices_(state.corrNotices); };
+    const seen = $('corrNoticeSeen');
+    if (seen) seen.onclick = markCorrectionsSeen_;
+  }
+  async function markCorrectionsSeen_() {
+    const btn = $('corrNoticeSeen');
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+    try {
+      await call('rpcMarkCorrectionsSeen', state.token);
+      state.corrNoticeOpen = false;
+      state.corrNotices = null;
+      renderCorrectionNotices_(null);
+      toast('✓ Marked as seen', 'success');
+    } catch (e) {
+      if (btn) { btn.disabled = false; btn.textContent = 'Seen'; }
+      toast(String((e && e.message) || e).replace(/^Error:\s*/, ''), 'error');
+    }
+  }
+
   async function loadShiftTab(force) {
     const view = $('view-shift');
     if (force || !cacheFresh('rpcGetMyShiftState', [state.token], TTL_LIVE)) {
@@ -8416,7 +8490,7 @@
   // ============================================================
   const AUDIT_PAGE = 50;
   const AUDIT_WORDS = {
-    'till.open': 'opened a till', 'till.close': 'closed a till', 'till.correct': 'corrected a till', 'till.edit': 'edited a till',
+    'till.open': 'opened a till', 'till.close': 'closed a till', 'till.correct': 'corrected a till', 'notices.seen': 'marked the corrections notice as seen', 'till.edit': 'edited a till',
     'till.enter_missed': 'entered a shift that was never put in',
     'sales.create': 'saved a till\'s sales', 'sales.update': 'changed a till\'s sales',
     'config.update': 'changed a setting',

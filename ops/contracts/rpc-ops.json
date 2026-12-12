@@ -94,6 +94,8 @@
     { "name": "rpcGetMyAccess", "params": ["token"], "roles": null, "needs_session": true },
     { "name": "rpcSetAccess", "params": ["token", "input"], "roles": ["admin"], "needs_session": true },
     { "name": "rpcSetAccessLabel", "params": ["token", "input"], "roles": ["admin"], "needs_session": true },
-    { "name": "rpcSaveAccessLabel", "params": ["token", "input"], "roles": ["admin"], "needs_session": true }
+    { "name": "rpcSaveAccessLabel", "params": ["token", "input"], "roles": ["admin"], "needs_session": true },
+    { "name": "rpcGetCorrectionNotices", "params": ["token"], "roles": ["admin"], "needs_session": true },
+    { "name": "rpcMarkCorrectionsSeen", "params": ["token"], "roles": ["admin"], "needs_session": true }
   ]
 }

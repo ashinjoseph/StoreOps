@@ -64,7 +64,10 @@ H.uiScripts().forEach(([label, js]) => {
       t.eq(label + ': with it taken out, leaveApp is the old one byte for byte', sha(leave.replace(LEAVE_LINE, '')), OLD.leaveApp);
       const enter = slice(js, '  function enterApp() {', '  // Background cache warm-up');
       t.ok(label + ': enterApp holds the one Operations-only line', enter.split(LEAVE_LINE).length === 2);
-      t.eq(label + ': with it taken out, enterApp is the old one byte for byte', sha(enter.replace(LEAVE_LINE, '')), OLD.enterApp);
+      // Dec 12: the corrections notice adds one Operations-only line (clear the strip, ask again).
+      const NOTICE_LINE = "    if (isOpsApp_()) { const cn = $('corrNotice'); if (cn) { cn.style.display = 'none'; cn.innerHTML = ''; } state.corrNotices = null; state.corrNoticeOpen = false; setTimeout(refreshCorrectionNotices_, 900); }\n";
+      t.ok(label + ': enterApp holds the corrections notice line once', enter.split(NOTICE_LINE).length === 2);
+      t.eq(label + ': with both taken out, enterApp is the old one byte for byte', sha(enter.replace(LEAVE_LINE, '').replace(NOTICE_LINE, '')), OLD.enterApp);
       const toast = slice(js, '  let toastHideTimer = null;', '  // ============================================================\n  //  Modal helpers') || '';
       const added = toast.slice(toast.indexOf('  // Operations app only (card R8): the toast goes'));
       t.ok(label + ': the toast code holds one Operations-only block, after the old code', added.length > 100 && toast.indexOf('  // Operations app only (card R8): the toast goes') > 0);
@@ -137,6 +140,7 @@ H.uiScripts().forEach(([label, js]) => {
       w.setupRoleVisibility = () => {};
       w.switchTab = () => {};
       w.prefetchTabs = () => {};
+      w.refreshCorrectionNotices_ = () => {};
       w.loadShiftTab = () => {};
       w.openSheet = spec => { shown = true; dom = DOM.fromHTML(String(spec.bodyHTML) + String(spec.actionsHTML || '')); };
       w.closeSheet = () => { shown = false; w.closed = (w.closed || 0) + 1; };

@@ -63,6 +63,26 @@ change; see [staff admin](staff-admin.md) and
 - If the record cannot be read, one sentence says so and the log is shown as
   usual. Inside Apps Script nothing of this exists and the screen is as it was.
 
+### The corrections notice
+
+The owner (Dec 12): an admin should hear when a manager corrects a till.
+In the Operations app, whoever holds the **Audit log** tick sees a strip under
+the header when someone else has corrected a till or a day since they last
+looked: *⚠️ 2 corrections by someone else since you last looked*. Tapped
+open, each line says who corrected whose till (and which store) or day, of
+which date, when, the day's sales or hours before and after, and the reason
+as written (with the *Own till:* / *Own day:* mark). A blank figure reads
+*not recorded*, never $0.00. **Seen** clears it.
+
+- Read with `rpcGetCorrectionNotices` (`ops/src/modules/correction-notices.ts`):
+  the `till.correct` and `attendance.correct` rows written by anyone but the
+  viewer, newer than the viewer's last `notices.seen` row (the first look:
+  the last 14 days), newest first, 50 at most (*and more* then points here).
+- **Seen** (`rpcMarkCorrectionsSeen`) writes one `notices.seen` audit row by
+  the viewer. Nothing else is stored; every admin has their own "last looked".
+- Asked once after sign-in and again on ↻. Without the tick there is no call
+  and no strip; inside Apps Script, nothing.
+
 ## How it works
 
 ```mermaid
@@ -161,6 +181,7 @@ says what the row can contain that is personal or secret.
 | **Bonuses and commissions** | `bonus.created`, `bonus.proposed`, `bonus.approved`, `bonus.cancelled`, `bonus.paid`, `bonus.reverted`, `commission.run`, `commissions.run_skipped`, `commission.trigger_error`, `commission_rule.create`, `commission_rule.update` | **amounts**, week dates, the bonus reason (100 characters), a cancel reason, a rule's name and percentages; the **reason** a person gave for a forced re-run (`commission.run`) or for deactivating a rule (`commission_rule.update`) in `after.reason` (card S4). `commission.trigger_error` holds the error message of a failed run |
 | **Schedule** | `attendance.schedule`, `attendance.schedule_update`, `attendance.cancel`, `attendance.edit_times`, `attendance.adjust_hours`, `attendance.correct`, `attendance.open`, `attendance.promote`, `attendance.complete` | times, hours, the day's **rate**, a cancel note, the correction **reason** |
 | **Notices** | `notify.<event>` (`shift.opened`, `shift.closed`, `payment.recorded`, `commission.computed`, …) and `notify.shift_open_failed` | a one-line summary with a name and amounts. `notify.shift_open_failed` holds **the full recipient number** and Meta's error text (masked on the way out) |
+| **Corrections notice** | `notices.seen` | the viewer pressed Seen on the corrections notice; `details` only |
 | **Backups** | `backup.nightly`, `backup.failed` | the folder, tables, rows, bytes and seconds of a good copy; what failed (a table, a key, a code) for a failed one: **never a row's content** ([backups](backups.md)) |
 | **Assistants** | `assistant_key.create`, `assistant_key.revoke` | the person, the key's label, its right, whether it may see personal details, its expiry, and a revoke reason. **No key**: the key itself is shown once and only its hash is stored, in `assistant_keys`, not here |
 
@@ -257,3 +278,7 @@ two indexes worth adding (this card adds none) are `(action, seq desc)` and
   people's role, pay, PIN or on/off switch made outside the app, and lists the
   database's own record of every such change (`rpcGetStaffChangeLog`,
   migration 0023).
+- **Dec 12, 2026:** the corrections notice: whoever holds the Audit log tick
+  sees the tills and days someone else corrected since they last pressed
+  Seen (`rpcGetCorrectionNotices`, `rpcMarkCorrectionsSeen`, the
+  `notices.seen` action).

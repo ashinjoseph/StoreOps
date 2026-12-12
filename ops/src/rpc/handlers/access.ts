@@ -2,6 +2,7 @@
 // call is the contract's (rpc-ops.json; the ability `access` in rpc-access.json). Identity and ticks come from the
 // session only; a staffId in the input is the person being changed, never the one changing.
 import * as access from "../../modules/access";
+import * as notices from "../../modules/correction-notices";
 import type { RpcContext, RpcHandler } from "../types";
 
 const actorOf = (ctx: RpcContext): access.Actor => {
@@ -42,3 +43,13 @@ export const rpcGetMyAccess: RpcHandler = async (ctx) => {
   );
   return { abilities: [...(s.abilities ?? [])], label: row?.access_label ?? null, labelName: row?.name ?? null };
 };
+
+// The corrections notice (the owner, Dec 12): whoever holds the Audit log tick sees the tills and days someone
+// else corrected since they last pressed Seen. Who may call is the contract's (rpc-ops.json; `audit` in rpc-access.json).
+const viewerOf = (ctx: RpcContext) => {
+  const s = ctx.session;
+  if (!s) throw new Error("NOT_LOGGED_IN");
+  return { staffId: s.staffId };
+};
+export const rpcGetCorrectionNotices: RpcHandler = async (ctx) => notices.list(ctx.db, viewerOf(ctx), ctx.now);
+export const rpcMarkCorrectionsSeen: RpcHandler = async (ctx) => notices.markSeen(ctx.db, viewerOf(ctx), ctx.now);
