@@ -131,7 +131,10 @@ H.uiScripts().forEach(([label, js]) => {
   {
     const O = { ops: true, role: 'admin' }, F = { ops: true, role: 'admin', frozen: true };
     // For people with a rate (or a real 0) the answers are unchanged, and so is the screen.
-    t.ok('Operations app: for answers with no blank rate, My Pay and Payroll are as before', Object.keys(MYPAY).every(k => myPay(O, MYPAY[k]) === myPay(F, MYPAY[k])) && Object.keys(OVERVIEW).every(k => payroll(O, OVERVIEW[k]) === payroll(F, OVERVIEW[k])));
+    // Dec 12 (Setup): the payment records moved from More into My Pay, so My Pay ends with one link to them; apart from it, as before.
+    const RECORDS = '<button class="more-back" style="margin-top:12px" onclick="switchTab(\'history\')">Payment records ›</button>';
+    t.ok('Operations app: My Pay ends with the one link to the payment records', Object.keys(MYPAY).every(k => myPay(O, MYPAY[k]).split(RECORDS).length === 2 && myPay(O, MYPAY[k]).endsWith(RECORDS)));
+    t.ok('Operations app: for answers with no blank rate, My Pay and Payroll are as before', Object.keys(MYPAY).every(k => myPay(O, MYPAY[k]).replace(RECORDS, '') === myPay(F, MYPAY[k])) && Object.keys(OVERVIEW).every(k => payroll(O, OVERVIEW[k]) === payroll(F, OVERVIEW[k])));
     // Card K7: the cell sheet's time boxes are a time picker in the Operations app (ui-schedule-save.js pins them); put back, the sheet is as before.
     const k7Undone = h => h.replace(/ type=\\"time\\"/g, ' type=\\"text\\"').replace(/<label for=\\"sched(Start|End)\\">/g, '<label>').replace(/<div class=\\"sched-err\\" id=\\"schedErr\\" role=\\"alert\\"><\/div>/g, '');
     // An admin (and a manager on an employee's cell) is now offered more controls there (card R4): ui-schedule-corrections holds those.

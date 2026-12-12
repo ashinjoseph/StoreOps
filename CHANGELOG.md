@@ -3183,3 +3183,9 @@ person with a label drop-down (the four of today and any you add, such as Shift 
 Save asks why; a label change offers its ticks without applying them silently; labels are added and changed there. A tick
 you do not hold, or a person who holds what you lack, cannot be changed. In the Operations app the More menu now follows
 each person's own ticks: a manager given Pay sees Payroll.
+
+**Setup: fewer rows in More (Dec 12, not yet live).** In the Operations app More keeps the everyday screens; Settings,
+Staff, Access, Assistants, Businesses, Commission Rules and the Audit log are one Setup row away. Report link is its own
+row (it opens Settings at the report link), the payment records open from the foot of My Pay, Commissions links to its
+rules, and Businesses shows only to whoever may edit them. An admin's More goes from 18 rows to 12. Back from a Setup
+screen returns to Setup. Inside the old app nothing changes.

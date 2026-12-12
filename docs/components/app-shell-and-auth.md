@@ -29,15 +29,26 @@
 - **Stay signed in** for a day of use. The session renews itself while you use
   the app, and a phone that discards the tab doesn't log you out.
 - **Four tabs for everyone:** My Shift, Schedule, My Pay, More. The **More**
-  drawer lists the screens your role can use (`MORE_ITEMS` in `Index.html`).
-  In the Operations app (Shopping List, Suppliers and Product Master are not
-  moved): an employee sees Cash Handling, History and Receipts; a manager adds
-  Sales, Reconcile, Staff, Businesses and Costs (no Commissions or Commission
-  Rules); a payroll admin sees Sales, Reconcile, Payroll, Commissions,
-  Commission Rules, Businesses and Costs besides the employee's three; an admin
-  sees everything, and alone Settings, Assistants and the Audit log. Inside
-  Apps Script an employee sees Shopping List, Suppliers, Product Master, Cash
-  Handling and History, and a manager also Sales, Reconcile and Commissions.
+  drawer lists the screens you can use (`MORE_ITEMS` in `Index.html`). In the
+  Operations app (Dec 12) it follows your ticks ([access](access.md)) and keeps
+  only the everyday screens; the ones opened once in a while are one row,
+  **Setup** ([ADR-0054](../adr/0054-setup-is-a-screen-of-its-own.md)):
+  - **More, admin:** Cash Handling, Sales, Reconcile, Payroll, Commissions,
+    Receipts, Costs, Check a price, Deliveries, My deliveries, Report link
+    (opens Settings at the report link), Setup.
+  - **Setup, admin:** Commission Rules, Settings, Staff, Assistants, Audit log,
+    Businesses, Access. A manager's Setup holds Staff; a payroll admin's,
+    Commission Rules. The Setup row shows only if something is in it (an
+    employee has none: Cash Handling, Receipts, My deliveries).
+  - **History** (payment records) opens from the foot of **My Pay**;
+    **Commission Rules** also from the top of Commissions; **Businesses**
+    follows the "edit the businesses" tick.
+  - **Back** from a Setup screen returns to Setup, from History to My Pay.
+  - Shopping List, Suppliers and Product Master are not moved (the build
+    leaves them out).
+  Inside Apps Script the drawer is as it was: an employee sees Shopping List,
+  Suppliers, Product Master, Cash Handling and History, and a manager also
+  Sales, Reconcile and Commissions.
 - **Refresh** (↻) reloads the current screen; **⏻** signs out and clears the
   device. In the Operations app the sign-in page shows **at once** and the
   server is told afterwards (card R8).
@@ -237,6 +248,10 @@ table.
 
 ## History
 
+- **Dec 12, 2026: Setup** (the owner: "put certain things into a setup tab ... we don't need those tabs
+  everyday"). In the Operations app More keeps the everyday screens and one Setup row holds the rest; Report
+  link is its own row; History opens from My Pay; Commissions links to its rules; Deliveries stay (the owner).
+  ADR-0054; `tests/suites/ui-setup.js`.
 - **Dec 11, 2026 (card K8, a design reviewer, Dec 10):** in the Operations app a sheet
   never takes the person out of the app. On the Receipts screen, Keep the draft and Set
   aside went Back out of the app every time: a sheet closed and another opened in the

@@ -1555,6 +1555,7 @@
     <div class="view" id="view-deliveries"></div>
     <div class="view" id="view-myrun"></div>
     <div class="view" id="view-access"></div>
+    <div class="view" id="view-setup"></div>
     <div class="view" id="view-shopping"></div>
     <div class="view" id="view-suppliers"></div>
     <div class="view" id="view-products"></div>
@@ -2625,7 +2626,7 @@
 
   // Tabs accessed only via the "More" drawer (no direct bottom-bar button).
   // Every role gets the More drawer; History/Shopping/Suppliers live there for all.
-  const DRAWER_TABS = ['shopping', 'suppliers', 'products', 'history', 'payroll', 'sales', 'commissions', 'rules', 'cash', 'recon', 'settings', 'staff', 'assistants', 'audit', 'receipts', 'businesses', 'costs', 'buy', 'deliveries', 'myrun', 'access'];
+  const DRAWER_TABS = ['shopping', 'suppliers', 'products', 'history', 'payroll', 'sales', 'commissions', 'rules', 'cash', 'recon', 'settings', 'staff', 'assistants', 'audit', 'receipts', 'businesses', 'costs', 'buy', 'deliveries', 'myrun', 'access', 'setup'];
 
   // Items shown in the "More" drawer, with role visibility.
   const ALL_ROLES = ['admin', 'manager', 'payroll_admin', 'employee'];
@@ -2634,23 +2635,24 @@
     { tab: 'suppliers',   icon: '🚚', label: 'Suppliers',        meta: 'Where to buy what (reference)',    roles: ALL_ROLES },
     { tab: 'products',    icon: '📦', label: 'Product Master',   meta: 'Cost, sell, margin per product',   roles: ALL_ROLES },
     { tab: 'cash',        icon: '💵', label: 'Cash Handling',    meta: 'Shift takings you\'re holding',    roles: ALL_ROLES },
-    { tab: 'history',     icon: '📋', label: 'History',          meta: 'Payment records',                 roles: ALL_ROLES },
+    { tab: 'history', inMyPay: true,     icon: '📋', label: 'History',          meta: 'Payment records',                 roles: ALL_ROLES },
     { tab: 'sales',       icon: '📊', label: 'Sales',            meta: 'Trends, patterns & daily takings', roles: ['admin', 'manager', 'payroll_admin'], ability: 'sales.view' },
     { tab: 'recon',       icon: '⚖️', label: 'Reconcile',        meta: 'Cash & card vs Clover, daily',    roles: ['admin', 'manager', 'payroll_admin'], ability: 'reconcile' },
     { tab: 'payroll',     icon: '💰', label: 'Payroll',          meta: 'Pay owed shifts & bonuses',       roles: ['admin', 'payroll_admin'], ability: 'pay' },
     { tab: 'commissions', icon: '🎯', label: 'Commissions',      meta: 'Run engine, approve runs',        roles: ['admin', 'manager', 'payroll_admin'], opsRoles: ['admin', 'payroll_admin'], ability: 'commissions' },
-    { tab: 'rules',       icon: '⚙️', label: 'Commission Rules', meta: 'Create & manage commission rules', roles: ['admin', 'payroll_admin'], ability: 'commissions' },
-    { tab: 'settings',    icon: '🛠️', label: 'Settings',         meta: 'Floats, limits, messages, Clover', roles: ['admin'], ability: 'settings', opsOnly: true },
-    { tab: 'staff',       icon: '👥', label: 'Staff',            meta: 'Add people, PINs, roles, pay rates', roles: ['admin', 'manager'], ability: 'staff.manage', opsOnly: true },
-    { tab: 'assistants',  icon: '🤖', label: 'Assistants',       meta: 'Keys for AI assistants (MCP)',     roles: ['admin'], ability: 'assistants', opsOnly: true },
-    { tab: 'audit',       icon: '🔎', label: 'Audit log',        meta: 'Who did what, newest first',       roles: ['admin'], ability: 'audit', opsOnly: true },
+    { tab: 'rules', setup: true,       icon: '⚙️', label: 'Commission Rules', meta: 'Create & manage commission rules', roles: ['admin', 'payroll_admin'], ability: 'commissions' },
+    { tab: 'settings', setup: true,    icon: '🛠️', label: 'Settings',         meta: 'Floats, limits, messages, Clover', roles: ['admin'], ability: 'settings', opsOnly: true },
+    { tab: 'staff', setup: true,       icon: '👥', label: 'Staff',            meta: 'Add people, PINs, roles, pay rates', roles: ['admin', 'manager'], ability: 'staff.manage', opsOnly: true },
+    { tab: 'assistants', setup: true,  icon: '🤖', label: 'Assistants',       meta: 'Keys for AI assistants (MCP)',     roles: ['admin'], ability: 'assistants', opsOnly: true },
+    { tab: 'audit', setup: true,       icon: '🔎', label: 'Audit log',        meta: 'Who did what, newest first',       roles: ['admin'], ability: 'audit', opsOnly: true },
     { tab: 'receipts',    icon: '🧾', label: 'Receipts',         meta: 'Add a photo or PDF of a receipt',  roles: ALL_ROLES, opsOnly: true },
-    { tab: 'businesses',  icon: '🏢', label: 'Businesses',       meta: 'Legal names, HST numbers, signs',  roles: ['admin', 'manager', 'payroll_admin'], ability: 'receipts.view', opsOnly: true },
+    { tab: 'businesses', setup: true,  icon: '🏢', label: 'Businesses',       meta: 'Legal names, HST numbers, signs',  roles: ['admin', 'manager', 'payroll_admin'], ability: 'businesses', opsOnly: true },
     { tab: 'costs',       icon: '💲', label: 'Costs',            meta: 'What items cost, and price rises', roles: ['admin', 'manager', 'payroll_admin'], ability: 'receipts.view', opsOnly: true },
     { tab: 'buy',         icon: '🏷️', label: 'Check a price',    meta: 'Good buy or skip, against what we paid', roles: ['admin', 'manager'], ability: 'prices', opsOnly: true },
     { tab: 'deliveries',  icon: '🗺️', label: 'Deliveries',       meta: 'Website orders and the plan to approve', roles: ['admin', 'manager'], ability: 'deliveries', opsOnly: true },
     { tab: 'myrun',       icon: '🚗', label: 'My deliveries',    meta: 'Your run: stops, ETA, ID check',  roles: ALL_ROLES, opsOnly: true },
-    { tab: 'access',      icon: '🔐', label: 'Access',           meta: 'Who may do what: labels and ticks', roles: ['admin'], ability: 'access', opsOnly: true },
+    { tab: 'reportlink', go: 'settings', anchor: 'report', icon: '🔗', label: 'Report link', meta: 'The 7-day report and sales page links', roles: ['admin'], ability: 'settings', opsOnly: true },
+    { tab: 'access', setup: true,      icon: '🔐', label: 'Access',           meta: 'Who may do what: labels and ticks', roles: ['admin'], ability: 'access', opsOnly: true },
   ];
 
   // A screen that only the Operations app has is listed with `opsOnly: true` (ADR-0023).
@@ -2708,6 +2710,30 @@
     });
   }
 
+  // Setup (Dec 12; the owner: "put certain things into a setup tab ... we don't need those tabs everyday"). In the
+  // Operations app, More lists the everyday screens and Setup the rest (`setup: true`); History lives in My Pay
+  // (`inMyPay: true`). Inside Apps Script, More is exactly as it was and there is no Setup.
+  function moreSections_(items, role, opsApp, abilities) {
+    const all = moreItemsFor_(items, role, opsApp, abilities);
+    if (!opsApp) return { more: all, setup: [] };
+    return { more: all.filter(it => !it.setup && !it.inMyPay), setup: all.filter(it => it.setup) };
+  }
+  // One row of More or Setup. `go`: the screen it opens when not its own tab; `anchor`: where on that screen.
+  function moreRowHTML_(it) {
+    return '<div class="more-item" data-go="' + esc(it.go || it.tab) + '"' + (it.anchor ? ' data-anchor="' + esc(it.anchor) + '"' : '') + '>' +
+      '<div class="more-item-icon">' + it.icon + '</div>' +
+      '<div class="more-item-body">' +
+        '<div class="more-item-title">' + esc(it.label) + '</div>' +
+        '<div class="more-item-meta">' + esc(it.meta) + '</div>' +
+      '</div>' +
+      '<div class="more-item-chevron">›</div>' +
+    '</div>';
+  }
+  // Whether this person would see the screen `tab` (a link to it from another screen asks this).
+  function moreItemShown_(tab) {
+    return !!state.me && moreItemsFor_(MORE_ITEMS, state.me.role, isOpsApp_(), state.me.abilities).some(it => it.tab === tab);
+  }
+
   // The signed-in person's own ticks and label (Operations app only; kept on state.me). A failure leaves them unknown:
   // the menu then goes by role, and the server still decides every call.
   async function loadMyAccess_() {
@@ -2741,7 +2767,7 @@
     return {
       shift: loadShiftTab, schedule: loadScheduleTab, mypay: loadMyPayTab,
       payroll: loadPayrollTab, sales: loadSalesTab, history: loadHistoryTab,
-      commissions: loadCommissionsTab, rules: loadRulesTab, access: loadAccessTab, settings: loadSettingsTab, staff: loadStaffAdminTab, assistants: loadAssistantsTab, audit: loadAuditLogTab, receipts: loadReceiptsTab, businesses: loadBusinessesTab, costs: loadCostsTab, buy: loadBuyTab, deliveries: loadDeliveriesTab, myrun: loadMyRunTab, more: loadMoreTab,
+      commissions: loadCommissionsTab, rules: loadRulesTab, access: loadAccessTab, setup: loadSetupTab, settings: loadSettingsTab, staff: loadStaffAdminTab, assistants: loadAssistantsTab, audit: loadAuditLogTab, receipts: loadReceiptsTab, businesses: loadBusinessesTab, costs: loadCostsTab, buy: loadBuyTab, deliveries: loadDeliveriesTab, myrun: loadMyRunTab, more: loadMoreTab,
       shopping: loadShoppingTab, suppliers: loadSuppliersTab,
       products: loadProductsTab, cash: loadCashTab, recon: loadReconTab,
     };
@@ -2759,7 +2785,7 @@
     const titles = {
       shift: 'My Shift', schedule: 'Schedule', mypay: 'My Pay',
       payroll: 'Payroll', sales: 'Sales', history: 'History',
-      commissions: 'Commissions', rules: 'Commission Rules', access: 'Access', settings: 'Settings', staff: 'Staff', assistants: 'Assistants', audit: 'Audit log', receipts: 'Receipts', businesses: 'Businesses', costs: 'Costs', buy: 'Check a price', deliveries: 'Deliveries', myrun: 'My deliveries', more: 'More',
+      commissions: 'Commissions', rules: 'Commission Rules', access: 'Access', setup: 'Setup', settings: 'Settings', staff: 'Staff', assistants: 'Assistants', audit: 'Audit log', receipts: 'Receipts', businesses: 'Businesses', costs: 'Costs', buy: 'Check a price', deliveries: 'Deliveries', myrun: 'My deliveries', more: 'More',
       shopping: 'Shopping List', suppliers: 'Suppliers',
       products: 'Product Master', cash: 'Cash Handling', recon: 'Reconcile',
     };
@@ -5141,6 +5167,8 @@
       'When a payment is recorded, it is applied to your <strong>oldest unpaid shifts first</strong>.' +
     '</div>';
 
+    // Operations app (Dec 12): the payment records live here, not in More.
+    if (typeof isOpsApp_ === 'function' && isOpsApp_()) html += '<button class="more-back" style="margin-top:12px" onclick="switchTab(\'history\')">Payment records ›</button>';
     view.innerHTML = html;
   }
 
@@ -5161,32 +5189,44 @@
   function renderMoreTab() {
     const view = $('view-more');
     const role = state.me.role;
-    const items = moreItemsFor_(MORE_ITEMS, role, isOpsApp_(), state.me.abilities);
+    const sections = moreSections_(MORE_ITEMS, role, isOpsApp_(), state.me.abilities);
+    const items = sections.more.slice();
+    if (sections.setup.length) {
+      items.push({ tab: 'setup', icon: '🛠️', label: 'Setup', meta: sections.setup.map(it => it.label).slice(0, 3).join(', ') + (sections.setup.length > 3 ? '…' : '') });
+    }
     if (items.length === 0) {
       view.innerHTML = '<div class="empty"><div class="empty-icon">📭</div>Nothing here yet.</div>';
       return;
     }
-    let html = '<div class="more-menu">';
-    items.forEach(it => {
-      html += '<div class="more-item" data-go="' + esc(it.tab) + '">' +
-        '<div class="more-item-icon">' + it.icon + '</div>' +
-        '<div class="more-item-body">' +
-          '<div class="more-item-title">' + esc(it.label) + '</div>' +
-          '<div class="more-item-meta">' + esc(it.meta) + '</div>' +
-        '</div>' +
-        '<div class="more-item-chevron">›</div>' +
-      '</div>';
-    });
-    html += '</div>';
-    view.innerHTML = html;
+    view.innerHTML = '<div class="more-menu">' + items.map(moreRowHTML_).join('') + '</div>';
+    wireMoreRows_(view);
+  }
+  function wireMoreRows_(view) {
     view.querySelectorAll('[data-go]').forEach(el => {
-      el.onclick = () => { haptic(); switchTab(el.dataset.go); };
+      el.onclick = () => { haptic(); if (el.dataset.anchor) state.settingsAnchor = el.dataset.anchor; switchTab(el.dataset.go); };
     });
   }
+  // The Setup screen: the screens opened once in a while (Operations app only).
+  async function loadSetupTab() {
+    renderSetupTab();
+    if (isOpsApp_() && !state.me.abilities && await loadMyAccess_()) renderSetupTab();
+  }
+  function renderSetupTab() {
+    const view = $('view-setup');
+    const setup = moreSections_(MORE_ITEMS, state.me.role, isOpsApp_(), state.me.abilities).setup;
+    view.innerHTML = moreBack() + (setup.length ? '<div class="more-menu">' + setup.map(moreRowHTML_).join('') + '</div>' : '<div class="empty">Nothing to set up here.</div>');
+    wireMoreRows_(view);
+  }
+
 
   // Render a small "← More" back link at the top of any drawer view.
   // Returns the HTML string; views call this and prepend it to their content.
   function moreBack() {
+    // Operations app: back to Setup from a Setup screen, to My Pay from History (Dec 12); otherwise to More.
+    const ops = typeof isOpsApp_ === 'function' && isOpsApp_() && typeof MORE_ITEMS !== 'undefined' && typeof state !== 'undefined' && state;
+    const it = ops ? MORE_ITEMS.find(x => x.tab === state.currentTab) : null;
+    if (it && it.setup) return '<button class="more-back" onclick="switchTab(\'setup\')">← Setup</button>';
+    if (it && it.inMyPay) return '<button class="more-back" onclick="switchTab(\'mypay\')">← My Pay</button>';
     return '<button class="more-back" onclick="switchTab(\'more\')">← More</button>';
   }
 
@@ -6697,6 +6737,10 @@
     return html;
   }
 
+  // Operations app (Dec 12): Commission Rules lives in Setup; one tap from Commissions too, for whoever sees it.
+  function commissionRulesLinkHTML_() {
+    return typeof moreItemShown_ === 'function' && moreItemShown_('rules') ? '<button class="more-back" style="float:right" onclick="switchTab(\'rules\')">Commission rules ›</button>' : '';
+  }
   function renderCommissionsTab(runs, proposed, paused, marks) {
     const view = $('view-commissions');
     runs = runs || [];
@@ -6706,6 +6750,7 @@
     if (isOpsApp_() && canRun) (marks || []).forEach(m => { if (m && m.firstRunId) recalcOf[m.firstRunId] = m; });
 
     let html = moreBack();
+    if (isOpsApp_()) html += commissionRulesLinkHTML_();
     if (paused === true && isOpsApp_()) {
       html += '<div id="commissionPausedLine" style="background:#fef3c7;border:1px solid #f59e0b;border-radius:8px;padding:8px 10px;font-size:12px;font-weight:600;margin-bottom:10px">' +
         'The Monday run is paused (Settings).</div>';
@@ -7439,7 +7484,7 @@
       html += '<div style="' + headingStyle + '">' + esc(g.name) + '</div>';
       if (g.name === 'Till') html += tillWarnHTML_(data && data.tillKeyExpiry);
       if (g.name === 'Sign-in') html += lockoutWarnHTML_(g.items);
-      if (g.name === 'Public report') html += reportLinkHTML_(data && data.reportLink);
+      if (g.name === 'Public report') html += '<span id="settingsReport"></span>' + reportLinkHTML_(data && data.reportLink);
       html += settingsWarnHTML_(data && data.warnings, g.name);
       g.items.forEach(s => {
         const valueHTML = s.isDefault
@@ -7469,6 +7514,8 @@
     });
 
     view.innerHTML = html;
+    // From the Report link row in More (Dec 12): open at the report link.
+    if (state.settingsAnchor === 'report') { state.settingsAnchor = null; const at = $('settingsReport'); if (at && at.scrollIntoView) at.scrollIntoView({ block: 'start' }); }
 
     view.querySelectorAll('[data-backup-now]').forEach(btn => {
       btn.onclick = () => { haptic(); runBackupNow_(btn); };

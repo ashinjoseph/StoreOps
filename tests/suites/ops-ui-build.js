@@ -125,7 +125,7 @@ const warmOf = js => js.split('\n').map(warmOfLine).filter(Boolean);
     t.eq('hidden inside Apps Script, even from an admin', tabs('admin', false), ['cash']);
     t.eq('shown to the roles it lists in the Operations app', tabs('admin', true), ['cash', 'settings']);
     t.eq('still by role in the Operations app', tabs('employee', true), ['cash']);
-    t.ok('the drawer uses it, with the person\'s own ticks', /moreItemsFor_\(MORE_ITEMS, role, isOpsApp_\(\), state\.me\.abilities\)/.test(js));
+    t.ok('the drawer uses it, with the person\'s own ticks (through the More and Setup sections)', /moreSections_\(MORE_ITEMS, role, isOpsApp_\(\), state\.me\.abilities\)/.test(js) && /const all = moreItemsFor_\(items, role, opsApp, abilities\);/.test(js));
     // Card C1: in the Operations app an item that names its tick follows the person's ticks, not their role.
     const ticked = [{ tab: 'cash', roles: ['admin', 'employee'] }, { tab: 'payroll', roles: ['admin'], ability: 'pay' }, { tab: 'access', roles: ['admin'], opsOnly: true, ability: 'access' }];
     t.eq('Operations app: a manager given Pay sees Payroll; Access stays hidden', pick(ticked, 'manager', true, ['pay']).map(i => i.tab), ['payroll']);

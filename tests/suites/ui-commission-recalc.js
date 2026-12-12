@@ -28,7 +28,7 @@ const t = H.suite('Recalculate a past week: Operations app, admin and payroll ad
 const FROZEN = fs.readFileSync(path.join(__dirname, '_lib', 'commissions-before-r6.txt'), 'utf8');
 const FROZEN_NAMES = ['loadCommissionsTab', 'commissionRunPaused_', 'renderCommissionsTab', 'triggerCommissionRun'];
 const NEEDED = ['esc', 'money', 'fmtDate', 'dayDate_', 'isOpsApp_', 'moreBack', 'commissionWeekMarks_', 'commissionRunRecalcHTML_', 'commissionRunPaused_',
-  'renderCommissionsTab', 'loadCommissionsTab', 'triggerCommissionRun', 'commissionRecalcWhat_', 'commissionRecalcHTML_', 'openCommissionRecalc_'];
+  'renderCommissionsTab', 'loadCommissionsTab', 'triggerCommissionRun', 'commissionRecalcWhat_', 'commissionRecalcHTML_', 'openCommissionRecalc_', 'commissionRulesLinkHTML_'];
 const ASYNC = ['commissionWeekMarks_', 'commissionRunPaused_', 'loadCommissionsTab', 'triggerCommissionRun', 'openCommissionRecalc_'];
 const ROLES = ['admin', 'manager', 'payroll_admin', 'employee'];
 const HOSTILE = '<img src=x onerror="alert(1)">';

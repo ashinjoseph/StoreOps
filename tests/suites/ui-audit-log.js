@@ -236,7 +236,7 @@ H.uiScripts().forEach(([label, js]) => {
       state: { token: 'tok', me: { role: opts.role || 'admin' } },
       isOpsApp_: () => opts.ops !== false,
       $: id => (id === 'view-commissions' ? { set innerHTML(h) { html = h; }, get innerHTML() { return html; }, querySelectorAll: () => [] } : null),
-      moreBack: () => '', esc: s => String(s), money: n => '$' + n, fmtDate: d => String(d), call: () => Promise.resolve({}), toast: () => {}, haptic: () => {},
+      moreBack: () => '', commissionRulesLinkHTML_: () => '', esc: s => String(s), money: n => '$' + n, fmtDate: d => String(d), call: () => Promise.resolve({}), toast: () => {}, haptic: () => {},
       confirm: () => true, triggerCommissionRun: () => {}, loadCommissionsTab: () => {}, TTL_SEMI: 1,
       cachedCall: async (m, args) => { sent.push([m, args]); if (opts.fail) throw new Error('nope'); return { paused: opts.paused }; },
       Object, String,
