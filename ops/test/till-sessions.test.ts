@@ -329,17 +329,20 @@ describe("close", () => {
     await expect(rpc(rpcCloseShift, ME, [], CLOSE_AT)).rejects.toThrow("Cannot read properties of undefined (reading 'sessionId')");
   });
 
-  it("only the cashier who opened, or an admin or manager, closes; the actor is the session, never the payload", async () => {
+  it("only the cashier who opened closes here (a manager or admin closes someone else's through Close for); the actor is the session, never the payload", async () => {
     await open({ staffId: "S_003", company: "vape", openingCount: 60, actorId: "S_003" });
     await expect(rpc(rpcCloseShift, session("S_005", "employee"), [{ sessionId: "VAP-20260912-S_003", physicalCount: 60 }], CLOSE_AT)).rejects.toThrow(
       "FORBIDDEN: only the cashier who opened, or an admin/manager, can close this shift",
     );
     await expect(close({ sessionId: "VAP-20260912-S_003", actorId: "S_005", physicalCount: 60 })).rejects.toThrow("Only S_003 or an admin/manager can close this session");
-    await rpc(rpcCloseShift, MANAGER, [{ sessionId: "VAP-20260912-S_003", physicalCount: 60, actorId: "S_001", staffId: "S_001" }], CLOSE_AT);
+    // Dec 12: a manager is refused here too, and told the way (Close for, with a reason: close-for.test.ts).
+    await expect(rpc(rpcCloseShift, MANAGER, [{ sessionId: "VAP-20260912-S_003", physicalCount: 60 }], CLOSE_AT)).rejects.toThrow(/^This is .*'s till: close it with "Close for .*", which asks for a reason\.$/);
+    expect((await audits()).filter((x) => x.action === "till.close")).toHaveLength(0);
+    await rpc(rpcCloseShift, session("S_003", "employee"), [{ sessionId: "VAP-20260912-S_003", physicalCount: 60, actorId: "S_001", staffId: "S_001" }], CLOSE_AT);
     const a = await audits();
-    expect(a.find((x) => x.action === "till.close").actor_id).toBe("S_002");
-    expect(a.find((x) => x.action === "sales.create").actor_id).toBe("S_002");
-    expect((await attRow("A_20260912_S_003")).modified_by).toBe("S_002");
+    expect(a.find((x) => x.action === "till.close").actor_id).toBe("S_003");
+    expect(a.find((x) => x.action === "sales.create").actor_id).toBe("S_003");
+    expect((await attRow("A_20260912_S_003")).modified_by).toBe("S_003");
   });
 
   it("the reply is flat JSON with no Date, and survives a round trip unchanged", async () => {

@@ -373,10 +373,15 @@ database. In the Operations app the card now says whose it is and since when
   (`closedForStaffId`) and carries the reason. The cashier is not asked
   anything.
 - Inside Apps Script the card is exactly as it was.
-- `rpcCloseShift` itself is unchanged and still lets a manager or admin close
-  anyone's till without a reason (the comparison harness pins that rule); the
-  screen never uses it for someone else's till
+- `rpcCloseShift` now closes **only your own till** (Dec 12). Called on
+  someone else's, it refuses for everyone, a manager and an admin included:
+  *This is <name>'s till: close it with "Close for <name>", which asks for a
+  reason.* The old app let a manager or admin close it there with no reason;
+  the two comparison cases that pinned that were retired on purpose
   ([ADR-0036](../adr/0036-closing-someone-elses-till-is-its-own-call-with-a-reason.md)).
+- **Correct this till** is not offered to a manager on an admin's till (the
+  server refuses it anyway); the Sales screen reads the roles it needs from the
+  Staff list a manager already sees.
 
 ## The vape close from the till (Operations app)
 
@@ -539,6 +544,11 @@ button enabled. Apps Script keeps its old `call`.
 
 ## History
 
+- **Dec 12, 2026: role gaps closed; times in Toronto time** (not live).
+  `rpcCloseShift` refuses someone else's till for everyone (Close for is the
+  way, with a reason); a manager is no longer offered *Correct this till* on an
+  admin's till; times of day on Recent shifts and the till cards are Toronto's,
+  whatever zone the phone is in.
 - **Dec 12, 2026: e-transfer on the close from the till.** A shift that took an
   e-transfer is no longer typed by hand: its e-transfer goes in a column of its
   own, counted in the day's total, the Sales screen and the sales file, never in

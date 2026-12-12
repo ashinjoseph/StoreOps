@@ -34,7 +34,7 @@ const NOW_LATE = Date.parse('2026-12-05T10:30:00Z'); // 05:30 Dec 5 in Toronto; 
 /** What one copy of the page computes, in this process: a plain table of strings. */
 function compute(js) {
   const names = ['esc', 'money', 'fmtDate', 'fmtTime', 'fmtDuration', 'dayDate_', 'dayParts', 'todayMidnight', 'todayISO', 'isoDate', 'mondayOf', 'addDays',
-    'isOpsApp_', 'torontoWall_', 'torontoToday_', 'seedSalesFilters_', 'sinceText_', 'renderShiftCard', 'renderShiftTab', 'costDate_'];
+    'isOpsApp_', 'torontoWall_', 'torontoToday_', 'seedSalesFilters_', 'sinceText_', 'renderShiftCard', 'renderShiftTab', 'costDate_', 'fmtWin_'];
   const lifted = names.map(n => H.fnSource(js, n)).join('\n\n') + '\nconst COST_MONTHS_ = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];';
 
   function world(opts) {
@@ -94,6 +94,8 @@ function compute(js) {
       { sessionId: 'VAP-20261204-S_004', company: 'vape', date: '2026-12-04', startTime: '2026-12-04T14:00:00.000Z', endTime: '2026-12-04T22:00:00.000Z', variance: -42.5, varianceStatus: 'investigate' }],
   };
   const render = (w, data) => { run(w, 'renderShiftTab')(data); return w.el('view-shift').innerHTML; };
+  // Times of day: the store's (Toronto), whatever zone the phone is in.
+  out.times = { ops: [run(ops, 'fmtTime')('2026-12-05T14:00:00.000Z'), run(ops, 'fmtTime')('2026-07-05T22:05:00.000Z'), run(ops, 'fmtWin_')('2026-12-05T14:00:00.000Z', '2026-12-05T22:00:00.000Z')] };
   out.shift.ops = render(world({ ops: true }), DATA);
   out.shift.apps = render(world({ ops: false }), DATA);
   out.shift.frozen = render(world({ ops: false, frozen: true }), DATA);
@@ -161,6 +163,11 @@ t.ok('the date table is right in each zone (the same strings the first assertion
   const [y, m, d] = s.split('-').map(Number);
   return tables[z][l].fmtOps[s] === MON[m - 1] + ' ' + d + ', ' + y;
 }))));
+t.ok('Operations app: times of day are Toronto\'s in every zone (9:00 AM, 6:05 PM in summer, the window 09:00–17:00), and Recent shifts says 9:00 AM – 5:00 PM',
+  ZONES.concat([null]).every(z => Object.keys(z ? tables[z] : here).every(l => {
+    const r = (z ? tables[z] : here)[l];
+    return JSON.stringify(r.times.ops) === JSON.stringify(['9:00 AM', '6:05 PM', '09:00–17:00']) && /9:00 AM – 5:00 PM/.test(r.shift.ops);
+  })));
 t.ok('in Apps Script the old reading really does move a day in at least one zone (so the table above can fail): Pago Pago or Toronto',
   ['Pacific/Pago_Pago', 'America/Toronto'].some(z => Object.keys(tables[z]).some(l => tables[z][l].fmtApps['2026-12-05'] === 'Dec 4, 2026')));
 

@@ -1,0 +1,144 @@
+# Access ticked per person; the role becomes a label
+
+Status: investigated (Dec 12), nothing built. The owner asked for "a roles
+screen for admin, where admin can select or unselect roles or module access for
+any user; we will only keep roles like manager or admin for the sake of
+display". This page is the investigation and the plan to build it.
+
+## Today
+
+A person's **role** (`ops.staff.role`: admin, manager, payroll_admin,
+employee) decides everything:
+
+- **The router** compares the session's role with each call's list before any
+  handler runs (`ops/src/rpc/router.ts`). `ops/contracts/rpc.json` (the old
+  app's calls, generated) and `ops/contracts/rpc-ops.json` (89 calls of the
+  Operations app's own) hold those lists.
+- **About 136 checks inside handlers and modules** repeat or refine it: pay
+  seen by admin or payroll admin only (`ops/src/auth/roles.ts`); commissions
+  hidden from a manager; some receipt actions admin-only (confirming a
+  duplicate, learning a business sign, cost catch-up, editing businesses);
+  exports and receipt originals, which are outside `/rpc`.
+- **Checks about whom you act on**, which no screen tick can express: a manager
+  may fix an employee's or another manager's day or till, never an admin's or a
+  payroll admin's; a manager may add an employee only; nobody changes their own
+  role; the last admin can't be removed; a delivery is acted on by its driver, a
+  manager or an admin.
+- **The page**: `MORE_ITEMS` in `src/Index.html` (20 screens, each with a
+  `roles` list) and about 57 more role tests (buttons, background loading).
+- **Assistant keys** follow their person: each tool names the call behind its
+  screen and reads that call's roles (`ops/src/mcp/tools.ts`).
+- One grant to a single person already exists: the `cash_manager_staff_id`
+  setting gives that person everyone's cash.
+
+## The design
+
+**Abilities, ticked per person.** Each starts held by today's roles, so nothing
+changes for anyone on the day it goes live:
+
+| Ability | Held on day one by |
+|---|---|
+| Sales (view, export) | admin, manager, payroll admin |
+| Reconcile (view, re-run) | admin, manager, payroll admin |
+| Tills: correct, or close for someone else | admin, manager |
+| Schedule and hours (change, correct, missed shift) | admin, manager |
+| Hours: edit clock times | admin |
+| Pay: see everyone's, pay, undo, bonuses | admin, payroll admin |
+| Create a bonus | admin |
+| Commissions (runs, rules, recalculate) | admin, payroll admin |
+| Receipts and purchases: view | admin, manager, payroll admin |
+| Receipts and purchases: change | admin, manager |
+| Businesses: edit, signs, cost catch-up, confirm a duplicate | admin |
+| Check a price | admin, manager |
+| Deliveries: plan and run any | admin, manager |
+| Cash: see everyone's | admin, and the cash manager |
+| Staff: list, add an employee, allow sign-in | admin, manager |
+| Staff: rates, PINs, roles | admin |
+| Settings (till link, report link, backups) | admin |
+| Assistant keys | admin |
+| Audit log | admin |
+| Access (the new screen) | admin |
+
+Everyone keeps, with no tick: their own shift, the schedule, My Pay, their own
+cash, sending a receipt, My deliveries.
+
+**Storage.** A new table, `ops.staff_access` (person, ability, granted by and
+when, revoked by and when, reason). The app may add a row and mark one revoked,
+never delete one, so the table is its own history; every change is also an
+audit row. The migration fills it from today's roles and is safe to run twice.
+
+**Server.** One map from every call to an ability (beside the contracts, never
+editing the generated `rpc.json`), with a test that proves the day-one map
+equals today's role lists. The router checks the session's abilities, read in
+the same query that reads the session (no extra database trip). The inside
+checks become one `can(session, ability)`.
+
+**Whom you act on:** you may act on a person only if they hold no ability you
+lack. On day one this gives today's answers (a manager can't act on an admin or
+a payroll admin; can on another manager or an employee).
+
+**Page.** The person's abilities come with sign-in; `MORE_ITEMS` gets an
+ability per screen, in the Operations app only; one `can_()` helper replaces
+the role tests. The **Access** screen: one card per person, grouped ticks, a
+reason for each change.
+
+**Assistant keys** follow the ticks through the same map: a tick taken away
+applies on the key's next call.
+
+**Safety rails.** Nobody grants an ability they don't hold; only a holder of
+Access changes ticks; there is always at least one active person holding
+Access, Settings and Staff (rates); nobody removes their own Access.
+
+## Rules it keeps
+
+Abilities come from the session only and are checked on the server: hiding a
+button is not enforcement (AGENTS.md rule 5). The comparison with the old app
+keeps passing while the defaults hold. The old copy of the page (Apps Script)
+is unchanged.
+
+## Cards, in order
+
+| Card | What | Done when | Size |
+|---|---|---|---|
+| A1 | The ability list and the day-one map | Every call and every assistant tool is mapped; a test fails on an unmapped one; the defaults equal today's roles | S |
+| A2 | Migration: `ops.staff_access`, filled from roles | Runs twice safely; the app can't delete a row; what it fills equals the defaults | M |
+| A3 | The session carries the abilities | No extra query per call | S |
+| B1 | The router checks abilities | A manager ticked for Pay may pay; an admin with Settings unticked is refused; the comparison unchanged | M |
+| B2 | The inside checks, one area per card (pay; receipts and costs; staff; tills and days, with "whom"; deliveries and exports) | A guard test fails on any role check left outside `auth/` | 5 × S–M |
+| B3 | Read and change access, with the rails and audit rows | Each rail refused in words | M |
+| C1 | The Access screen | Screenshot; ticks and reasons; the More menu follows | M–L |
+| D1 | Assistant keys follow the ticks | A removed tick applies on the next call | S |
+| E1 | Docs: an ADR ("access is ticked per person; the role is a label"), a component page, AGENTS.md rule 5 | Docs guard green | S |
+
+A1 to B1 change nothing anyone sees while the defaults hold.
+
+## Questions for the owner
+
+Each has a default the build uses if unanswered.
+
+1. May a manager be given Pay or Commissions? *Default: yes; only someone who
+   holds it can give it.*
+2. Limits per store (cstore or vape)? *Default: not in the first version; which
+   till a person may open stays as it is (`companies_authorized`).*
+3. Do assistant keys follow the ticks? *Default: yes, automatically.*
+4. Whom you act on: "holds nothing you lack", or keep reading the role label?
+   *Default: the abilities rule.*
+5. Changing someone's role label: offer "apply the manager ticks", never reset
+   ticks silently? *Default: offer it.*
+6. Does the cash manager setting become the tick "Cash: see everyone's"?
+   *Default: yes.*
+7. Labels of your own ("Shift lead", "Driver")? *Default: later.*
+
+## Risks
+
+- **A missed check fails open.** About 136 server checks name a role; one left
+  behind (for example `role === "admin"`) would let an admin whose tick was
+  removed through. The guard test in B2 is what stops it.
+- A table that already exists, `ops.staff_stores`, holds a per-store role that
+  nothing reads.
+- `rpcGetCommissionRuns` lists a manager in its contract but refuses one in the
+  code: the map follows what the code allows.
+- Exports and receipt originals check access outside `/rpc` and need the same
+  change.
+- The database's record of role changes (`staff_change_log`) would miss tick
+  changes unless a trigger is added for the new table.

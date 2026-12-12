@@ -184,12 +184,14 @@ describe("closing someone else's till: who may", () => {
     expect(a[0].after.closedForStaffId).toBeUndefined();
   });
 
-  it("rpcCloseShift by a manager is still allowed with no reason (the old app's rule, pinned by the comparison harness)", async () => {
-    const r = await routerAt(CLOSE_AT)("rpcCloseShift", "tok-manager", { ...FIGURES });
-    expect(r.ok).toBe(true);
-    const a = await audits();
-    expect(a[0].actor_id).toBe("S_002");
-    expect(a[0].details).toBeNull();
+  it("rpcCloseShift on someone else's till is refused for a manager and an admin too: that close goes through Close for, with a reason", async () => {
+    for (const token of ["tok-manager", "tok-admin"]) {
+      const r = await routerAt(CLOSE_AT)("rpcCloseShift", token, { ...FIGURES });
+      expect(r.ok, token).toBe(false);
+      expect(r.message).toBe("rpcCloseShift: This is Dara Vance's till: close it with \"Close for Dara Vance\", which asks for a reason.");
+    }
+    expect((await sessRow()).status).toBe("open");
+    expect(await audits()).toHaveLength(0);
   });
 });
 

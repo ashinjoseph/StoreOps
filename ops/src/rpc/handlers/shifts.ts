@@ -73,6 +73,13 @@ export const rpcCloseShift: RpcHandler = async (ctx, input) => {
   if (target.staffId !== session.staffId && session.role !== "admin" && session.role !== "manager") {
     throw new Error("FORBIDDEN: only the cashier who opened, or an admin/manager, can close this shift");
   }
+  // Someone else's till closes through rpcCloseTillFor, which asks for a reason and audits it as a close for them.
+  // The old app let an admin or a manager close it here with no reason; the page never did (it calls Close for).
+  if (target.staffId !== session.staffId) {
+    const owner = await staff.getById(ctx.db, target.staffId);
+    const name = owner ? owner.name : target.staffId;
+    throw new Error(`This is ${name}'s till: close it with "Close for ${name}", which asks for a reason.`);
+  }
   return closeAnswer(await tillSessions.close(ctx.db, closeInputOf(input as Record<string, unknown>, session.staffId), { config: await ctx.config(), now: ctx.now }), input as Record<string, unknown>);
 };
 

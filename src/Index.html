@@ -1859,7 +1859,9 @@
   function fmtTime(d) {
     if (!d) return '—';
     const dt = d instanceof Date ? d : new Date(d);
-    return dt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    // Operations app: the store's time (Toronto), whatever zone the phone is in. Apps Script: as it always was.
+    const zone = typeof isOpsApp_ === 'function' && isOpsApp_() ? { timeZone: 'America/Toronto' } : {};
+    return dt.toLocaleTimeString('en-US', Object.assign({ hour: 'numeric', minute: '2-digit' }, zone));
   }
   function fmtDuration(ms) {
     if (!ms || ms < 0) return '—';
@@ -4443,6 +4445,8 @@
   // once its till has closed, so the row counts as closed.
   function tillRowControl_(r) {
     if (!r || !r.sessionId || !tillRowOffers_(state.me && state.me.role, isOpsApp_(), 'closed').correct) return '';
+    // A manager may not correct an admin's till (the server refuses it): not offered (roles from scheduleRoles_).
+    if (state.me && state.me.role === 'manager' && state.salesRoles && state.salesRoles[r.staffId] === 'admin') return '';
     return '<button type="button" class="history-toggle" data-correct-till="' + esc(r.sessionId) + '">Correct this till</button>';
   }
 
@@ -11858,6 +11862,7 @@
     }
     try {
       const data = await cachedCall('rpcGetSalesDashboard', args, TTL_SEMI, { force });
+      if (isOpsApp_() && state.me && state.me.role === 'manager' && !state.salesRoles) state.salesRoles = await scheduleRoles_();
       renderSalesResults(data);
     } catch (e) {
       handleRpcError(e, $('salesResults'));
@@ -12290,7 +12295,8 @@
   function fmtWin_(startIso, endIso) {
     function t(iso) {
       if (!iso) return '—';
-      return new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
+      const zone = typeof isOpsApp_ === 'function' && isOpsApp_() ? { timeZone: 'America/Toronto' } : {};
+      return new Date(iso).toLocaleTimeString('en-US', Object.assign({ hour: '2-digit', minute: '2-digit', hour12: false }, zone));
     }
     return t(startIso) + '–' + t(endIso);
   }

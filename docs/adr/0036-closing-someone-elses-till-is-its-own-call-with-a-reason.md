@@ -55,3 +55,12 @@ harness may not be changed for one card.
   later screen forgetting it.
 - **Close it in the cashier's name (act as them):** the audit row would name the
   wrong person.
+
+## Changed (Dec 12, 2026)
+
+`rpcCloseShift` no longer closes someone else's till for a manager or an admin:
+it refuses, naming whose till it is and pointing to **Close for**. The rule this
+record left in place for the comparison harness was a way round the reason; the
+page never used it, so nothing a person does changes. The two comparison cases
+that pinned the old rule are retired, and `ops/test/close-for.test.ts` pins the
+new one.

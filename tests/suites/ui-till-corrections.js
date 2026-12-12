@@ -87,6 +87,20 @@ H.uiScripts().forEach(([label, js]) => {
     t.eq('only an admin or a manager in the Operations app, only on a closed or validated till', got, [['admin', true, 'closed'], ['admin', true, 'validated'], ['manager', true, 'closed'], ['manager', true, 'validated']]);
   }
 
+  // ── A manager is not offered "Correct this till" on an admin's till (the server refuses it anyway) ──
+  {
+    const w = world({ role: 'manager', ops: true });
+    vm.runInContext("state.salesRoles = { S_001: 'admin', S_002: 'manager', S_003: 'employee' };", w);
+    const control = fn(w, 'tillRowControl_');
+    t.eq('a manager: no "Correct this till" on an admin\'s till', control({ sessionId: 'CST-20260912-S_001', staffId: 'S_001' }), '');
+    t.ok('a manager: still offered on an employee\'s till and their own', /data-correct-till="CST-20260912-S_003"/.test(control({ sessionId: 'CST-20260912-S_003', staffId: 'S_003' })) && /data-correct-till/.test(control({ sessionId: 'VAP-20260912-S_002', staffId: 'S_002' })));
+    const a = world({ role: 'admin', ops: true });
+    vm.runInContext("state.salesRoles = { S_001: 'admin' };", a);
+    t.ok('an admin: offered on an admin\'s till too', /data-correct-till/.test(fn(a, 'tillRowControl_')({ sessionId: 'CST-20260912-S_001', staffId: 'S_001' })));
+    t.ok('the Sales screen loads the roles for a manager in the Operations app, before drawing the rows',
+      /isOpsApp_\(\) && state\.me && state\.me\.role === 'manager'[\s\S]*state\.salesRoles = await scheduleRoles_\(\)[\s\S]*renderSalesResults\(data\)/.test(H.fnSource(js, 'loadSalesTab')));
+  }
+
   // ── The Sales screen: unchanged outside the Operations app ──
   {
     const sales = {

@@ -2043,19 +2043,23 @@ exemptions; `PAY_RULE` now also covers the commission calls); root suites
 - A 4-digit PIN can still be guessed by someone very patient (about eleven
   months for the first of five with the day-long lockout; 6 digits would
   end it).
-- `rpcCloseShift`, called directly, still closes another person's till with
-  no reason (the page uses `rpcCloseTillFor`).
+- ~~`rpcCloseShift`, called directly, still closes another person's till with
+  no reason~~ (fixed Dec 12: it refuses; Close for is the way).
 - The approved WhatsApp close templates have a fixed **View sales
   dashboard** button that points at the old app; changing it needs the
   template approved again.
-- On the Sales screen a manager sees **Correct this till** on an admin's
-  till as well; the server refuses it when opened.
+- ~~On the Sales screen a manager sees **Correct this till** on an admin's
+  till as well~~ (fixed Dec 12: not offered).
 - A manager's own corrections are marked in the audit log; no admin is
   told at the time.
-- Times of day on Recent shifts and the till cards are the phone's zone;
-  only days were fixed.
+- ~~Times of day on Recent shifts and the till cards are the phone's zone~~
+  (fixed Dec 12: Toronto's, in every zone).
 - A blank can still read $0.00 in the places R3 listed (Sales card figures,
-  misc, My Pay's unpaid rows, Payroll rows).
+  misc, My Pay's unpaid rows, Payroll rows). Checked Dec 12: none of them
+  receives a blank any more (cash not entered reads *not entered*; misc is
+  shown only when there is some; a day with no rate is listed apart, *no rate
+  set*; unpaid rows carry real numbers). `money(null)` stays $0.00 on purpose
+  (sums rely on it).
 - `tests/suites/sales-insights.js` fails when the process time zone is far
   east (Pacific/Kiritimati); it did before these cards, and CI runs in UTC.
 

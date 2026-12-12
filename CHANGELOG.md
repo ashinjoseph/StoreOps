@@ -3148,3 +3148,8 @@ on each stop until an ETA is set; a typed ETA is taken as Toronto time whatever 
 (1 stop)"; a driver approving their own run is told it is theirs. The website refresh now counts every order the
 website gave, read or not. On the vape close, the subtitle only says "close and count on the till first" when the till
 can close that shift.
+
+**Two role gaps closed; times in Toronto time (Dec 12, not yet live).** Closing someone else's till always goes through
+*Close for <name>*, with a reason: the older close call no longer lets a manager or admin do it without one. A manager
+is no longer offered *Correct this till* on an admin's till (it was refused when opened). Times of day on Recent
+shifts and the till cards are shown in Toronto time whatever zone the phone is in.

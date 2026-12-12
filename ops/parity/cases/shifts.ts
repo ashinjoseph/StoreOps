@@ -270,13 +270,9 @@ export const shiftCases: ParityCase[] = [
     close(VAPE4, { cashSales: 150, creditCardSales: 60, debitCardSales: 40, physicalCount: 250 }, { as: "S_005", advance: { minutes: 45 } }),
   ]),
   parityCase("rpcCloseShift", { as: "payroll_admin", args: [{ sessionId: "CST-20261120-S_003", cashSales: 1, cardTotalSales: 1, physicalCount: 251 }], title: "rpcCloseShift: a payroll admin may not close someone else's till" }),
-  paritySequence("rpcCloseShift: a manager closes someone else's till (the day completes, the actor is the manager)", { writes: CLOSE_W }, [
-    open("vape", 100, {}, { as: "S_004", at: D21 }),
-    close(VAPE4, { cashSales: 150, creditCardSales: 60, debitCardSales: 40, physicalCount: 250 }, { as: "manager", advance: { minutes: 45 } }),
-  ]),
-  paritySequence("rpcCloseShift: an admin closes the fixture's open cstore session", { as: "admin", writes: CLOSE_W }, [
-    close("CST-20261120-S_003", { cashSales: 600, cardTotalSales: 900, physicalCount: 845.5, lottoCounted: 500, closingNote: "closed by the owner" }, { at: EVE20 }),
-  ]),
+  // Retired on purpose (Dec 12): the old app let a manager or an admin close someone else's till here with no
+  // reason. The new app refuses it and sends that close through rpcCloseTillFor, which asks for one; the page
+  // never closed anyone else's till through this call. The new rule is pinned in test/close-for.test.ts.
   paritySequence("rpcCloseShift: an actorId in the input is ignored", { as: "S_004", writes: CLOSE_W }, [
     open("vape", 100, {}, { at: D21 }),
     close(VAPE4, { cashSales: 150, creditCardSales: 60, debitCardSales: 40, physicalCount: 250, actorId: "S_001", staffId: "S_001" }),

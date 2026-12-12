@@ -20,7 +20,8 @@ const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 // The functions as they were at a84dc85, by hash, and the exact Operations-only text this card added to each.
 const OLD = {
   loadHistoryTab: ['08a301628e36510cf4c75b3df6ff78cd370de7a0174382569c62ecfa855cbbdc', ['      if (isOpsApp_()) historyExportBar_();\n']],
-  loadSalesTab: ['7c97891ffc3a1ea0ffd52e055cfa02c4e0a743d51673d75c8e234a5027490f3b', ['      if (isOpsApp_()) salesExportRow_();\n']],
+  // Dec 12: a manager's Sales screen also reads the roles (not offered "Correct this till" on an admin's till), Operations app only.
+  loadSalesTab: ['7c97891ffc3a1ea0ffd52e055cfa02c4e0a743d51673d75c8e234a5027490f3b', ['      if (isOpsApp_()) salesExportRow_();\n', "      if (isOpsApp_() && state.me && state.me.role === 'manager' && !state.salesRoles) state.salesRoles = await scheduleRoles_();\n"]],
   // Card UI-L (L-R, Dec 11) changed the two books functions on purpose (date pickers, This month / Last month, "not recorded"
   // in place of $0.00): re-pinned to that text. The Receipts screen is opsOnly, never drawn inside Apps Script.
   receiptBooksHTML_: ['d6600383c0ad657b70b0469dacc210f6b8bce49934d36f83c44907d36d9f48f6', ["' + exportButtonHTML_('books', 'Download (CSV)') + '"]],
