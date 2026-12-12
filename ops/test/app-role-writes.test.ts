@@ -49,6 +49,8 @@ const READ = new Set([
   "rpcGetTillClose",
   // card P5-07: deliveries, read
   "rpcGetDeliveries", "rpcGetMyDeliveryRuns",
+  // per-person access (card B3), read
+  "rpcGetAccess",
 ]);
 
 /**
@@ -57,6 +59,8 @@ const READ = new Set([
  * the router or the handler on an ops_app connection.
  */
 const COVERED: Record<string, string> = {
+  // per-person access (card B3): its own tables (0031, 0032), called through the router as ops_app
+  rpcSetAccess: "test/access.test.ts", rpcSetAccessLabel: "test/access.test.ts", rpcSaveAccessLabel: "test/access.test.ts",
   rpcCreateAssistantKey: "test/mcp-keys.test.ts", rpcRevokeAssistantKey: "test/mcp-keys.test.ts",
   rpcSetReceiptAside: "test/receipt-inbox.test.ts", rpcSetReceiptBusiness: "test/receipt-inbox.test.ts",
   // Card UI-B1: the long path of a receipt (a reading, a correction, a confirm) in one call, through the router as ops_app.

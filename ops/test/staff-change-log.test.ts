@@ -440,7 +440,7 @@ describe("every INSERT or UPDATE of ops.staff in the code tells the database who
     }
     expect(problems).toEqual([]);
     // The places app-updates.json names for ops.staff, plus the one insert (an add). A new one is found here.
-    expect([...new Set(sites)].sort()).toEqual(["src/auth/pin.ts#setPin", "src/modules/staff-admin.ts#create", "src/modules/staff-admin.ts#update"]);
+    expect([...new Set(sites)].sort()).toEqual(["src/auth/pin.ts#setPin", "src/modules/access.ts#giveNewPerson", "src/modules/access.ts#labelFollowsRole", "src/modules/access.ts#setLabel", "src/modules/staff-admin.ts#create", "src/modules/staff-admin.ts#update"]);
   });
 
   it("setPin given an actor outside a transaction is refused (the setting would end with its statement)", async () => {

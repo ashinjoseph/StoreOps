@@ -1,6 +1,6 @@
 # Access ticked per person; the role becomes a label
 
-Status: investigated (Dec 12); cards A1 to A3 built (the ability list, the map, the tables filled from today's roles, and the session carrying its ticks; nothing decides by them yet). The owner asked for "a roles
+Status: investigated (Dec 12); cards A1 to A3 and B3 built (the abilities, the map, the tables, the session carrying its ticks, and the calls that read and change ticks and labels; the router still decides by role until B1).
 screen for admin, where admin can select or unselect roles or module access for
 any user; we will only keep roles like manager or admin for the sake of
 display". This page is the investigation and the plan to build it.
@@ -105,7 +105,7 @@ is unchanged.
 | A3 (built Dec 12: `ops/src/auth/sessions.ts`, `can()` in `abilities.ts`, `ops/test/session-abilities.test.ts`) | The session carries the abilities; a person never ticked holds their role's day-one ticks | No extra query per call | S |
 | B1 | The router checks abilities | A manager ticked for Pay may pay; an admin with Settings unticked is refused; the comparison unchanged | M |
 | B2 | The inside checks, one area per card (pay; receipts and costs; staff; tills and days, with "whom"; deliveries and exports) | A guard test fails on any role check left outside `auth/` | 5 × S–M |
-| B3 | Read and change access, with the rails and audit rows | Each rail refused in words | M |
+| B3 (built Dec 12: `ops/src/modules/access.ts`, `rpcGetAccess`, `rpcSetAccess`, `rpcSetAccessLabel`, `rpcSaveAccessLabel`, migration 0032, `ops/test/access.test.ts`) | Read and change access, with the rails and audit rows; a new person gets their label's ticks; a role change moves the label, never the ticks | Each rail refused in words | M |
 | C1 | The Access screen | Screenshot; ticks and reasons; the More menu follows | M–L |
 | D1 | Assistant keys follow the ticks | A removed tick applies on the next call | S |
 | E1 | Docs: an ADR ("access is ticked per person; the role is a label"), a component page, AGENTS.md rule 5 | Docs guard green | S |
@@ -164,10 +164,14 @@ editor (add, rename, set preset ticks; a label in use can't be deleted).
 
 ## Notes from building
 
-- **A2:** a person added after migration 0031 has a label of nothing and no
-  ticks until card B3 gives a new person their label's ticks (and a role change
-  offers its label's). Nothing reads ticks before B1, so this changes nothing
-  today; B1 must not switch over before B3's "new person" rule is in.
+- **A2/B3:** a person added through the Staff screen gets their role as label
+  and that label's ticks (B3). A person never ticked (no tick row: an employee
+  added, who gets none, or a row put straight into the database) holds their
+  role's day-one ticks, so a role change on the Staff screen changes what they
+  may do exactly as it does today; once anyone has given or taken away one of
+  their ticks, the role no longer counts for them.
+- **B3:** a person's ticks go with their row if it is ever deleted (only the
+  owner's tools and tests can delete a person; 0032).
 - The four built-in labels are seed rows: the restore treats them as it treats
   the store row (`MIGRATION_SEEDS`), and the cutover check lists the two tables
   as the new app's own.

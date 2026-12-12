@@ -47,7 +47,7 @@ describe("migration 0031: labels and ticks, filled from today's role", () => {
       await asLogin(empty.ownerUrl, async (c) => {
         for (const [id, name, role] of PEOPLE) await c.query("insert into ops.staff (staff_id, name, active, role) values ($1, $2, true, $3)", [id, name, role]);
       });
-      expect((await migrate(empty.ownerUrl)).applied).toEqual([FILE.slice(0, -4)]);
+      expect((await migrate(empty.ownerUrl)).applied[0]).toBe(FILE.slice(0, -4));
 
       // The four built-in labels, each with its role's day-one ticks.
       const labels = await rows(empty.ownerUrl, "select label_id, name, built_in, abilities from ops.access_labels order by label_id");
@@ -79,7 +79,7 @@ describe("migration 0031: labels and ticks, filled from today's role", () => {
     }
   }, 60_000);
 
-  it("the app may add a tick or a label, never change or delete one (the card that changes ticks grants exactly what it needs); a tick is a known ability, once per person while it stands", async () => {
+  it("the app may add a tick or a label and, since card B3 (0032), mark a tick taken away, rename a label or change its ticks, and change a person's label; nothing else, and never delete; a tick is a known ability, once per person while it stands", async () => {
     const empty = await createEmptyDb();
     try {
       await migrate(empty.ownerUrl);
@@ -87,13 +87,17 @@ describe("migration 0031: labels and ticks, filled from today's role", () => {
       await asLogin(empty.appUrl, async (c) => {
         await c.query("insert into ops.staff_access (staff_id, ability, granted_by, granted_at, grant_reason) values ('S_002', 'pay', 'S_001', now(), 'Covers payroll in January')");
         await c.query("insert into ops.access_labels (label_id, name, abilities, created_by, created_at) values ('shift_lead', 'Shift lead', '{tills.others}', 'S_001', now())");
+        await c.query("update ops.staff_access set revoked_at = now(), revoked_by = 'S_001', revoke_reason = 'Back to normal' where staff_id = 'S_002'");
+        await c.query("update ops.access_labels set name = 'Lead', abilities = '{}' where label_id = 'shift_lead'");
+        await c.query("update ops.staff set access_label = 'shift_lead' where staff_id = 'S_002'");
         for (const sql of [
-          "update ops.staff_access set revoked_at = now(), revoked_by = 'S_001' where staff_id = 'S_002'",
+          "update ops.staff_access set ability = 'settings'",
+          "update ops.staff_access set granted_by = 'S_002'",
           "delete from ops.staff_access",
-          "update ops.access_labels set name = 'Lead'",
+          "update ops.access_labels set built_in = true",
           "delete from ops.access_labels where label_id = 'shift_lead'",
-          "update ops.staff set access_label = 'shift_lead' where staff_id = 'S_002'",
         ]) await expect(c.query(sql), sql).rejects.toThrow(/permission denied/);
+        await c.query("insert into ops.staff_access (staff_id, ability, granted_by, granted_at) values ('S_002', 'pay', 'S_001', now())");
         await expect(c.query("insert into ops.staff_access (staff_id, ability, granted_by, granted_at) values ('S_002', 'pay', 'S_001', now())")).rejects.toThrow(/duplicate key|unique/);
         await expect(c.query("insert into ops.staff_access (staff_id, ability, granted_by, granted_at) values ('S_002', 'Pay Everyone', 'S_001', now())")).rejects.toThrow(/check constraint/);
       });

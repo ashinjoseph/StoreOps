@@ -1,0 +1,33 @@
+// Per-person access (card B3; docs/plans/2026-12-access-per-person.md): the Access screen's four calls. Who may
+// call is the contract's (rpc-ops.json; the ability `access` in rpc-access.json). Identity and ticks come from the
+// session only; a staffId in the input is the person being changed, never the one changing.
+import * as access from "../../modules/access";
+import type { RpcContext, RpcHandler } from "../types";
+
+const actorOf = (ctx: RpcContext): access.Actor => {
+  const s = ctx.session;
+  if (!s) throw new Error("NOT_LOGGED_IN");
+  return { staffId: s.staffId, role: s.role, ...(s.abilities ? { abilities: s.abilities } : {}) };
+};
+const fields = (input: unknown): Record<string, unknown> => (typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {});
+
+/** Everyone with their label and ticks, the labels, the abilities by group, and what the viewer may change. */
+export const rpcGetAccess: RpcHandler = async (ctx) => access.view(ctx.db, actorOf(ctx));
+
+/** `{ staffId, abilities, reason }`: set a person's ticks to exactly these. */
+export const rpcSetAccess: RpcHandler = async (ctx, input) => {
+  const o = fields(input);
+  return access.setTicks(ctx.db, actorOf(ctx), { staffId: o["staffId"], abilities: o["abilities"], reason: o["reason"] }, ctx.now);
+};
+
+/** `{ staffId, labelId, applyTicks, reason }`: give a person a label, and with applyTicks its preset ticks. */
+export const rpcSetAccessLabel: RpcHandler = async (ctx, input) => {
+  const o = fields(input);
+  return access.setLabel(ctx.db, actorOf(ctx), { staffId: o["staffId"], labelId: o["labelId"], applyTicks: o["applyTicks"], reason: o["reason"] }, ctx.now);
+};
+
+/** `{ labelId?, name, abilities, reason }`: add a label, or change one's name (not a built-in's) and preset ticks. */
+export const rpcSaveAccessLabel: RpcHandler = async (ctx, input) => {
+  const o = fields(input);
+  return access.saveLabel(ctx.db, actorOf(ctx), { labelId: o["labelId"], name: o["name"], abilities: o["abilities"], reason: o["reason"] }, ctx.now);
+};

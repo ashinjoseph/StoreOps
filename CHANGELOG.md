@@ -3163,3 +3163,10 @@ exactly what each role allows today. Nothing reads it yet: the router switches o
 each with its role's ticks), each person's ticks (who gave each, when and why; taken away by marking, never deleted)
 and each person's label, all filled from today's role. The app may add a tick or a label but not change or delete one
 yet. Nothing reads them until the router switches over.
+
+**Per-person access: reading and changing ticks (Dec 12, not yet on screen).** Four calls of the Operations app read
+everyone's label and ticks, set a person's ticks, give a person a label (with its ticks only when asked), and add or
+change a label. The rails: you give or take away only what you hold; you change a person only if they hold nothing you
+lack; you never take away your own Access; somebody active always holds Access, Settings and Staff; a reason every
+time; one audit row per change; a tick taken away is marked, never deleted. A person added on the Staff screen gets
+their role's label and ticks; a role change moves the label and leaves the ticks. Migration 0032.

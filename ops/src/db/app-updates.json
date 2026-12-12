@@ -9,6 +9,25 @@
     "An INSERT or UPDATE of ops.staff: call actAs (src/db/actor.ts) first in the same transaction, so the database's staff change log names who did it (card R9; test/staff-change-log.test.ts checks)."
   ],
   "tables": {
+    "access_labels": {
+      "grant": "columns",
+      "migration": "0032",
+      "why": "Per-person access (cards A2, B3): a label and its preset ticks. Never deleted.",
+      "columns": {
+        "name": {
+          "by": [
+            "src/modules/access.ts#saveLabel"
+          ],
+          "why": "rpcSaveAccessLabel: a label renamed (not a built-in's)"
+        },
+        "abilities": {
+          "by": [
+            "src/modules/access.ts#saveLabel"
+          ],
+          "why": "rpcSaveAccessLabel: a label's preset ticks"
+        }
+      }
+    },
     "assistant_keys": {
       "grant": "columns",
       "migration": "0009",
@@ -1421,6 +1440,39 @@
             "src/auth/pin.ts#setPin"
           ],
           "why": "rpcSetStaffPin; tools/set-pin.ts (as ops_app); the comparison harness's sign-in setup"
+        },
+        "access_label": {
+          "by": [
+            "src/modules/access.ts#setLabel",
+            "src/modules/access.ts#giveNewPerson",
+            "src/modules/access.ts#labelFollowsRole"
+          ],
+          "why": "per-person access (card B3, 0032): a person's label, set on the Access screen, given to a new person, following a role change"
+        }
+      }
+    },
+    "staff_access": {
+      "grant": "columns",
+      "migration": "0032",
+      "why": "Per-person access (cards A2, B3): one tick given to one person. Never deleted: a tick is taken away by marking it.",
+      "columns": {
+        "revoked_by": {
+          "by": [
+            "src/modules/access.ts#setTicks"
+          ],
+          "why": "rpcSetAccess, rpcSetAccessLabel: a tick taken away"
+        },
+        "revoked_at": {
+          "by": [
+            "src/modules/access.ts#setTicks"
+          ],
+          "why": "rpcSetAccess, rpcSetAccessLabel: a tick taken away"
+        },
+        "revoke_reason": {
+          "by": [
+            "src/modules/access.ts#setTicks"
+          ],
+          "why": "rpcSetAccess, rpcSetAccessLabel: the reason it was taken away"
         }
       }
     },

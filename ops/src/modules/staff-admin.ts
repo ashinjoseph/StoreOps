@@ -27,6 +27,7 @@
 // audit row, a message, an answer or a log. Time is the caller's `now`; SQL takes values as parameters.
 // No staff row is ever deleted (the app role cannot); deactivating sets `active = false`.
 import { dropDevices } from "../auth/devices";
+import { giveNewPerson, labelFollowsRole } from "./access";
 import { NAME_MAX_REFUSALS, NAME_WINDOW_MINUTES, PASS_MINUTES } from "../auth/limits";
 import { hashPin, setPin } from "../auth/pin";
 import { ROLES, type Role } from "../auth/types";
@@ -391,6 +392,8 @@ export async function create(db: Tx, input: unknown, viewer: Viewer, deps: Creat
     [staffId, name, rate, role, companies, email, startDate, deps.now, notes, hash],
   );
   await audit.write(db, { actorId: viewer.staffId, action: "staff.create", targetType: "staff", targetId: staffId, after: stored(row) }, { now: deps.now });
+  // Per-person access (card B3): their label is their role, with that label's ticks, from the person adding them.
+  await giveNewPerson(db, staffId, role, viewer.staffId, deps.now);
   return viewOf(db, deps.config, viewer, staffId, deps.now);
 }
 
@@ -535,6 +538,9 @@ export async function update(db: Tx, input: unknown, viewer: Viewer, deps: Updat
     [before.staffId, name, role, companies, rate, startDate, email, notes, active],
   );
   const after = stored(afterRow);
+  // Per-person access (card B3): a label that was the old role follows the new one; the ticks are not changed
+  // here (the owner's answer 5: offered on the Access screen, never done silently).
+  if (role !== before.role) await labelFollowsRole(db, before.staffId, before.role, role, actorId);
   const changed = !sameJson(before, after);
   if (changed) {
     await audit.write(db, { actorId, action: "staff.update", targetType: "staff", targetId: before.staffId, before, after, details: reason ?? "" }, { now });

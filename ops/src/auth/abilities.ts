@@ -70,7 +70,6 @@ export const DAY_ONE: Readonly<Record<Role, readonly string[]>> = Object.freeze(
  */
 export const INSIDE_ONLY: Readonly<Record<string, string>> = Object.freeze({
   "cash.everyone": "rpc/handlers/cash-handling.ts: everyone's cash goes to an admin or the person named in cash_manager_staff_id (that setting becomes this tick)",
-  access: "the Access screen's own calls (card B3)",
 });
 
 /**
