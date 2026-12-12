@@ -1,5 +1,6 @@
 // Sessions: the port of Auth.login_'s session creation, peek_, validate_ and logout_.
 // Against a real database; the old rules are stated with the src/Auth.gs line they come from.
+import { DAY_ONE } from "../src/auth/abilities";
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connect, type Db } from "../src/db/client";
@@ -98,8 +99,9 @@ describe("validateSession", () => {
       role: "admin",
       companiesAuthorized: ["cstore", "vape"], // split on commas, trimmed, empties dropped
       expiresAt,
+      abilities: [...DAY_ONE.admin].sort(), // card A3: never ticked, so the role's day-one ticks
     });
-    expect(Object.keys(s).sort()).toEqual(["companiesAuthorized", "expiresAt", "name", "role", "staffId"]);
+    expect(Object.keys(s).sort()).toEqual(["abilities", "companiesAuthorized", "expiresAt", "name", "role", "staffId"]);
     const noCompanies = await createSession(db, "S2", CONFIG, T0);
     expect((await validateSession(db, noCompanies.token, CONFIG, T0)).companiesAuthorized).toEqual([]);
   });

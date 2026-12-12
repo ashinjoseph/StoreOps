@@ -19,6 +19,12 @@ export interface Session {
   companiesAuthorized: string[];
   /** When the session ends, in ms since the epoch (rolling: see P2-06). */
   expiresAt: number;
+  /**
+   * The person's standing ticks (per-person access, card A3), sorted; read with the session in the same statement.
+   * A person never ticked holds their role's day-one ticks. Absent on a session built by hand (tests, internal
+   * callers): `can` then reads the role's day-one ticks. Decide with `can(session, ability)`, never by reading this.
+   */
+  abilities?: readonly string[];
 }
 
 /** Thrown, with exactly these messages, where the old app threw them: the page checks the text. */

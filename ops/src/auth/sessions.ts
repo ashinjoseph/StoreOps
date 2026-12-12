@@ -7,6 +7,7 @@
 // person taken at sign-in, so a deactivation or a role change took effect only at
 // the next login. Here the Session is built from the staff row on EVERY call, so
 // a deactivated person's session stops working at once and a new role applies at once.
+import { abilitiesFrom } from "./abilities";
 import type { Db } from "../db/client";
 import { newToken } from "../lib/ids";
 import { Config } from "../lib/config";
@@ -44,7 +45,15 @@ interface SessionRow {
   active: boolean;
   role: string;
   companies_authorized: string | null;
+  /** The person's standing ticks (card A3); null when none stand. */
+  abilities: string[] | null;
+  /** How many tick rows the person has, standing or taken away: 0 means never ticked. */
+  tick_rows: number;
 }
+
+/** The two columns every session read adds (card A3), in the same statement: no extra trip. */
+const TICKS_SQL = `(select array_agg(a.ability order by a.ability) filter (where a.revoked_at is null) from ops.staff_access a where a.staff_id = st.staff_id) as abilities,
+            (select count(*)::int from ops.staff_access a where a.staff_id = st.staff_id) as tick_rows`;
 
 const isRole = (r: string): r is Role => (ROLES as readonly string[]).includes(r);
 
@@ -64,7 +73,8 @@ export async function validateSession(db: Db, token: string, config: Config, now
   if (typeof token !== "string" || token === "") throw new Error(NOT_LOGGED_IN);
   const hash = await hashToken(token);
   const row = await db.maybeOne<SessionRow>(
-    `select s.expires_at, st.staff_id, st.name, st.active, st.role, st.companies_authorized
+    `select s.expires_at, st.staff_id, st.name, st.active, st.role, st.companies_authorized,
+            ${TICKS_SQL}
        from ops.sessions s
        join ops.staff st on st.staff_id = s.staff_id
       where s.token_hash = $1`,
@@ -84,7 +94,8 @@ export async function validateSessionOnce(db: Db, token: string, now: Date): Pro
   const hash = await hashToken(token);
   const row = await db.maybeOne<SessionRow & { session_hours: string | null }>(
     `select s.expires_at, st.staff_id, st.name, st.active, st.role, st.companies_authorized,
-            (select c.value from ops.config c where c.key = 'session_hours') as session_hours
+            (select c.value from ops.config c where c.key = 'session_hours') as session_hours,
+            ${TICKS_SQL}
        from ops.sessions s
        join ops.staff st on st.staff_id = s.staff_id
       where s.token_hash = $1`,
@@ -122,6 +133,7 @@ async function judge(db: Db, hash: Uint8Array, row: SessionRow | null, config: C
     role: row.role,
     companiesAuthorized: companiesOf(row.companies_authorized),
     expiresAt,
+    abilities: abilitiesFrom(row.role, row.abilities, row.tick_rows),
   };
 }
 

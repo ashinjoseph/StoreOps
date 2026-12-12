@@ -6,7 +6,7 @@
 // the map gives exactly the answers the role lists give today, so the router can switch over (card B1) with no
 // change for anyone. Everything a person does for themselves (their own shift, the schedule, My Pay, their own
 // cash, sending a receipt, My deliveries) needs no ability, as it needs no role today.
-import type { Role } from "./types";
+import type { Role, Session } from "./types";
 
 export interface Ability {
   /** Stable id, stored per person: never renamed or reused (like a column). */
@@ -81,3 +81,18 @@ export const NARROWED_IN_CODE: Readonly<Record<string, { roles: readonly Role[];
   rpcGetCommissionRuns: { roles: AP, reason: "card R5: the handler refuses a manager (commissions hidden from a manager), though the old contract lists one" },
   rpcGetCommissionRules: { roles: AP, reason: "card R5: the handler refuses a manager (commissions hidden from a manager), though the old contract lists one" },
 });
+
+/**
+ * Whether the person may do what `ability` covers: their standing ticks, or (a session built without them) their
+ * role's day-one ticks. The one question every check asks (cards B1, B2).
+ */
+export function can(session: Pick<Session, "role" | "abilities">, ability: string): boolean {
+  const held = session.abilities ?? DAY_ONE[session.role] ?? [];
+  return held.includes(ability);
+}
+
+/** A person's ticks from their tick rows: the standing ones, or their role's day-one ticks when they have no tick row at all. */
+export function abilitiesFrom(role: Role, standing: readonly string[] | null, tickRows: number): readonly string[] {
+  if (tickRows > 0) return [...(standing ?? [])].sort();
+  return [...(DAY_ONE[role] ?? [])].sort();
+}
