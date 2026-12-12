@@ -1,7 +1,8 @@
 # Delivery runs: first draft of the spec
 
 Status: draft (2026-11-27); the owner answered three of the questions the
-same day (at the end). Nothing here is built.
+same day, and three more on Dec 12, when route planning was added (both at the
+end). Nothing here is built.
 Card P5-07 in the [task cards](2026-11-operations-app-tasks.md). The owner's
 request (Nov 27): **see the deliveries, mark them delivered, and see the
 delivery plan.**
@@ -113,6 +114,60 @@ The fake till (card P5-02a) can be given deliveries in the shape requested
 above, and the plan and the driver's screen built and tested against it.
 They go live only when the real calls exist.
 
+## Route planning (added Dec 12)
+
+The owner's request of Dec 12: plan the deliveries **and the route** for the
+driver. With the owner's numbers (1 to 5 deliveries a day, one trip, vape
+website orders only) the route is a small problem, and it can be solved
+exactly and for nothing.
+
+**What the route needs from the till: a place for each stop.** The till
+quotes a delivery fee by distance, so it already knows where each address
+is. Request 1 gains two fields on each delivery: its latitude and longitude
+(rounded to about 10 m), next to the postal code. They stay out of anything
+that only counts. Without them Operations would have to send customers'
+addresses to an outside service to find them on a map. It won't do that:
+the fallback is the postal code's centre, good enough to order five stops in
+one part of the city.
+
+**Ordering the stops: every order tried.** From the shop, through every stop,
+and back. Five stops have 120 orders; the app tries them all and keeps the
+shortest by straight-line distance, in the page, in a few milliseconds. No
+outside service is asked, so it costs nothing and sends no address anywhere.
+A manager can drag a stop to another place in the order, and a stop with a
+promised window is never put after its window closes. Straight-line distance
+is not road distance; across a few kilometres of city streets it puts the
+stops in the same order almost every time, and the manager sees the map
+before the driver leaves.
+
+**Driving it: the phone's own maps.** The driver's screen has **Open the
+route** (Google Maps with every stop in order, from a plain link: no key, no
+charge) and, on each stop, **Open in Maps** for that one address (Apple Maps
+or Google Maps, the phone's choice). The link is made when the driver taps
+it, from the address fetched for that tap, and is not stored.
+
+**Not in this version:** live tracking of the driver, arrival times sent to
+customers, more than one driver at once, and road distances from a routing
+service. Each would need an outside service, and with one trip a day none
+earns its cost. They are listed so the design does not shut them out: a run
+already has one driver and an order of stops.
+
+### The build, in cards
+
+| Card | What | Needs |
+|---|---|---|
+| P5-07a | The fake till gains deliveries in the requested shape (with latitude, longitude and window) and the customer's details call | nothing from the till side |
+| P5-07b | **Deliveries** screen (manager, admin): today's deliveries by state, the window, what to collect, the postal code; earlier days by date | P5-07a |
+| P5-07c | **Plan**: a run for the day, its driver, its stops; **Suggest the order** (every order tried, windows kept), drag to change; the audit log | P5-07b |
+| P5-07d | **The driver's run** on a phone: stops in order, the address fetched on tap and not kept, Open the route, Open in Maps, the ID check, the door amount | P5-07c |
+| P5-07e | **Delivered / Could not deliver** from the driver's screen, written to the till; refused without the ID check | the till's request 3 |
+| P5-07f | Back at the shop: cash collected, handed over and the driver's gap, beside the cashier's variance | the till's handover fields; P5-03 |
+
+P5-07a to P5-07d can be built and tested against the fake till now, and go
+live when the till's `GET /deliveries` exists. Until P5-07e, deliveries are
+marked delivered in the till's back office as today, and the driver's screen
+shows what the till says.
+
 ## Questions for the owner
 
 1. **Who drives?** Staff who already sign in to the app, or outside
@@ -145,4 +200,15 @@ They go live only when the real calls exist.
   Request 2 to the till side stays as written (details on a call of their
   own), and the assistant's key is given that right.
 
-Questions 3 to 7 are still open.
+## The owner's answers of Dec 12
+
+- **Proof of age (3):** checked on every delivery. **Delivered** is refused
+  until the driver ticks that ID was checked.
+- **Runs (4):** 1 to 5 deliveries on a normal day, in one trip. One driver;
+  no store mix.
+- **Which store (7):** the vape website only. The cstore does not deliver.
+
+Questions 5 (paying at the door: cash only, or a card machine too) and 6 (a
+failed delivery: tried again, or cancelled with the fee kept) are still
+open, and so is whether customers pick a time window (part of 4). None of
+them blocks P5-07a to P5-07d.
