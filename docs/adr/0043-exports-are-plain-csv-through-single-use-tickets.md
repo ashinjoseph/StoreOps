@@ -128,3 +128,24 @@ browser fetches it once, with a single-use ticket made by a signed-in call.**
 `purchases`, made from the *Purchases* card, through the same tickets, limits
 and audit ([ADR-0047](0047-purchases-are-read-as-one-per-store-summary.md#changed-dec-11-the-cards-download)).
 
+
+## Changed (Dec 12): the page fetches the file
+
+The hidden form put the file in the app's place. On the owner's iPhone, in the
+app added to the home screen, that left a preview of the CSV with no way back
+into the app. The page now POSTs the same ticket and token in the body with
+`fetch` and keeps the answer:
+
+- **On a phone** (a touch screen that can share files) a sheet says the file
+  is ready, and its button opens the phone's own share sheet (Save to Files,
+  Numbers, Excel). Sharing needs a fresh tap, so it is a button, not automatic.
+- **Elsewhere** the browser saves it through a `download` link to the
+  fetched bytes.
+- **A refusal** (used or expired ticket, ended session, the role) is the
+  server's words in the sheet, not a page of text in the app's place.
+
+The alternative rejected above is taken in part: the file is still made only by
+the server, with one ticket, one download recorded, the same limits and the
+same headers. The token still travels only in a POST body to the app's own
+origin. The page never builds a file; it hands the server's bytes to the phone
+or the browser.

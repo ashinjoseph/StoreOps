@@ -3103,3 +3103,8 @@ sits under the frame instead of beside it.
 blank on an iPhone. The Operations app now draws each page (up to ten) with pdf.js, served from the app's own files
 and loaded the first time a PDF is shown; if that fails the browser's frame comes back. In the review on a phone,
 the original scrolls away with the page instead of staying pinned over the fields. ADR-0050.
+
+**Downloads stay inside the app (Dec 12).** On an iPhone home-screen app a download replaced the app with the CSV
+and no way back. The page now fetches the file itself: on a phone a sheet says it is ready and **Save or share the
+file** opens the phone's share sheet (Save to Files, Numbers, Excel); on a computer it is saved as before. A refusal
+(an expired ticket, an ended session) is shown in the sheet. Same single-use tickets, limits and audit. ADR-0043.

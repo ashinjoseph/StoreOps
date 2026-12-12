@@ -13738,9 +13738,8 @@
       if (file === 'sales' && $('exTill').value) input.business = $('exTill').value;
       try {
         const r = await call('rpcStartExport', state.token, input);
-        closeSheet();
-        submitExport_(r);
-        toast('⬇ ' + r.fileName + ' · ' + r.rows + (r.rows === 1 ? ' row' : ' rows'), 'success');
+        const made = await fetchExport_(r);
+        deliverExport_(made, r);
       } catch (e) {
         if (e.message && e.message.indexOf('NOT_LOGGED_IN') !== -1) { handleRpcError(e); return; }
         $('exErr').textContent = e.message;
@@ -13748,23 +13747,63 @@
       }
     };
   }
-  // The download itself: a form, so the answer (an attachment) is the browser's to save; the ticket and the
-  // token travel in the POST body only.
-  function submitExport_(r) {
-    const form = document.createElement('form');
-    form.method = 'POST';
-    form.action = r.action;
-    form.style.display = 'none';
-    [['ticket', r.ticket], ['token', state.token]].forEach(([name, value]) => {
-      const i = document.createElement('input');
-      i.type = 'hidden';
-      i.name = name;
-      i.value = value;
-      form.appendChild(i);
-    });
-    document.body.appendChild(form);
-    form.submit();
-    document.body.removeChild(form);
+  // The download itself (Dec 12, the owner: on an iPhone home-screen app the old form put the file in place of
+  // the app, with no way back). The page POSTs the ticket and the token in the body, as the form did, and keeps
+  // the file; a refusal comes back as the server's own words in the sheet.
+  async function fetchExport_(r) {
+    const body = new URLSearchParams();
+    body.set('ticket', r.ticket);
+    body.set('token', state.token);
+    let res;
+    try {
+      res = await fetch(r.action, { method: 'POST', body, credentials: 'same-origin' });
+    } catch (e) {
+      throw new Error('The file could not be fetched: could not reach the server. Try again.');
+    }
+    if (!res.ok) {
+      let words = '';
+      try { words = String(await res.text()).trim(); } catch (e) { /* no words */ }
+      throw new Error(words && words.length <= 300 ? words : 'The file could not be made. Try again.');
+    }
+    const blob = await res.blob();
+    return new File([blob], r.fileName, { type: 'text/csv' });
+  }
+  // On a phone: a sheet whose button opens the phone's own share sheet (Save to Files, Numbers, Excel), a fresh
+  // tap as the phone requires; the app stays where it is. Elsewhere: saved as a download.
+  function deliverExport_(file, r) {
+    const rows = r.rows + (r.rows === 1 ? ' row' : ' rows');
+    const phone = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+    if (phone && navigator.canShare && navigator.canShare({ files: [file] })) {
+      openSheet({
+        title: 'Your file is ready',
+        subtitle: r.fileName,
+        bodyHTML: '<div class="payroll-rate">' + esc(rows) + '. Save it to Files, or open it in Numbers or Excel.</div>' +
+          '<div id="exShareErr" style="color:#b91c1c;font-size:13px;margin-top:8px"></div>',
+        actionsHTML: '<button class="sheet-cancel" onclick="closeSheet()">Close</button><button class="btn-primary" id="exShare">Save or share the file</button>',
+      });
+      $('exShare').onclick = async () => {
+        haptic();
+        try {
+          await navigator.share({ files: [file], title: r.fileName });
+          closeSheet();
+        } catch (e) {
+          if (e && e.name === 'AbortError') return;
+          $('exShareErr').textContent = 'This phone could not share the file. Try again, or make it on a computer.';
+        }
+      };
+      return;
+    }
+    closeSheet();
+    const url = URL.createObjectURL(file);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = r.fileName;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    toast('⬇ ' + r.fileName + ' · ' + rows, 'success');
   }
   // History: the pay button under "← More", for a pay viewer only.
   function historyExportBar_() {

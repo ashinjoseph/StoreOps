@@ -29,7 +29,7 @@ const OLD = {
     "    if (ex) ex.onclick = () => { haptic(); const f = receiptState_.booksFilter || {}; openExportSheet_('books', { business: b, businessName: r.businessName, from: f.from, to: f.to, kind: f.kind }); };\n",
   ]],
 };
-const NEW = ['exportOffered_', 'exportButtonHTML_', 'exportDefaultRange_', 'openExportSheet_', 'submitExport_', 'historyExportBar_', 'salesExportRow_'];
+const NEW = ['exportOffered_', 'exportButtonHTML_', 'exportDefaultRange_', 'openExportSheet_', 'fetchExport_', 'deliverExport_', 'historyExportBar_', 'salesExportRow_'];
 const ROLES = ['admin', 'manager', 'payroll_admin', 'employee'];
 const OFFERED = { books: ['admin', 'manager', 'payroll_admin'], pay: ['admin', 'payroll_admin'], sales: ['admin', 'manager', 'payroll_admin'] };
 const TOKEN = 'tok_' + 'x'.repeat(40);
@@ -49,18 +49,19 @@ H.uiScripts().forEach(([label, js]) => {
   t.ok(label + ': the two screens that are shared with Apps Script call the new code only behind isOpsApp_()',
     /if \(isOpsApp_\(\)\) historyExportBar_\(\);/.test(H.fnSource(js, 'loadHistoryTab')) && /if \(isOpsApp_\(\)\) salesExportRow_\(\);/.test(H.fnSource(js, 'loadSalesTab')));
   t.ok(label + ': the Receipts screen, where the books button is, is the Operations app\'s only (opsOnly)', /\{ tab: 'receipts'[^\n]*opsOnly: true/.test(js));
-  t.ok(label + ': no URL carries the token or the ticket: the form posts them in its body', !/\?ticket|[?&]token=|ticket=/.test(NEW.map(n => H.fnSource(js, n)).join('\n')));
-  t.ok(label + ': no new storage, and no Blob or data: URL is built (the server makes the file)', !/localStorage|sessionStorage|new Blob|createObjectURL|data:text/.test(NEW.map(n => H.fnSource(js, n)).join('\n')));
+  t.ok(label + ': no URL carries the token or the ticket: the page posts them in the body', !/\?ticket|[?&]token=|ticket=/.test(NEW.map(n => H.fnSource(js, n)).join('\n')));
+  // Dec 12: the page now fetches the file and hands the server's own bytes to the phone or the browser; it still builds no file itself.
+  t.ok(label + ': no new storage, and no file built in the page (no new Blob, no data: URL): the server makes the file', !/localStorage|sessionStorage|new Blob|data:text/.test(NEW.map(n => H.fnSource(js, n)).join('\n')));
 
   // ── A world for the lifted code ──
   const consts = ['EXPORT_ROLES_', 'EXPORT_TITLES_', 'RECEIPT_KINDS'].map(n => new RegExp('  const ' + n + ' [^\\n]*').exec(js)[0]).join('\n') + '\n' +
     /  const EXPORT_WHAT_ = \{[\s\S]*?\n  \};/.exec(js)[0];
   function world(opts) {
-    const w = { calls: [], sheets: [], toasts: [], closed: 0, forms: [], errors: [], dom: null, appended: [] };
+    const w = { calls: [], sheets: [], toasts: [], closed: 0, forms: [], errors: [], dom: null, appended: [], fetches: [], clicked: [], shared: [], revoked: [] };
     const doc = {
       body: { appendChild: n => w.appended.push(n), removeChild: n => { n.removed = true; } },
       createElement: tag => {
-        const n = { tag, children: [], style: {}, attrs: {}, innerHTML: '', className: '', appendChild(c) { this.children.push(c); }, submit() { w.forms.push(this); },
+        const n = { tag, children: [], style: {}, attrs: {}, innerHTML: '', className: '', appendChild(c) { this.children.push(c); }, submit() { w.forms.push(this); }, click() { w.clicked.push(this); },
           querySelector(sel) { const m = /^\[data-export(?:="([^"]*)")?\]$/.exec(sel); if (!m || !/data-export=/.test(this.innerHTML)) return null; return (this._btn = this._btn || { onclick: null }); } };
         return n;
       },
@@ -82,9 +83,20 @@ H.uiScripts().forEach(([label, js]) => {
       isoDate: d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'),
       addDays: (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; },
       document: doc,
+      // The download (Dec 12): the page fetches the file; a server refusal is its plain words.
+      fetch: async (url, init) => {
+        w.fetches.push({ url, method: init.method, credentials: init.credentials, body: String(init.body) });
+        const f = opts.fileAnswer || { ok: true, status: 200, text: 'Date,Store\r\n' };
+        return { ok: f.ok, status: f.status, text: async () => f.text, blob: async () => ({ size: f.text.length, csv: f.text }) };
+      },
+      File: function (parts, name, o) { this.parts = parts; this.name = name; this.type = o.type; },
+      URL: { createObjectURL: () => 'blob:https://ops.test/1', revokeObjectURL: u => w.revoked.push(u) },
+      matchMedia: q => ({ matches: !!opts.phone && q === '(pointer: coarse)' }),
+      navigator: opts.phone ? { canShare: d => !!(d && d.files && d.files.length), share: async d => { w.shared.push(d); if (opts.shareFails) throw Object.assign(new Error('x'), { name: opts.shareFails }); } } : {},
+      setTimeout: (f) => { w.later = f; },
     };
     const names = Object.keys(deps).filter(n => n !== 'esc');
-    w.fns = new Function(...names, consts + '\n' + H.fnSource(js, 'esc') + '\n' + NEW.map(n => H.fnSource(js, n)).join('\n') + '; return { ' + NEW.join(', ') + ' };')(...names.map(n => deps[n]));
+    w.fns = new Function(...names, consts + '\n' + H.fnSource(js, 'esc') + '\n' + NEW.map(n => (js.indexOf('async function ' + n + '(') !== -1 ? 'async ' : '') + H.fnSource(js, n)).join('\n') + '; return { ' + NEW.join(', ') + ' };')(...names.map(n => deps[n]));
     return w;
   }
   const tick = () => new Promise(r => setTimeout(r, 0));
@@ -158,10 +170,13 @@ H.uiScripts().forEach(([label, js]) => {
       w.dom.get('exGo').onclick();
       await tick();
       t.eq(label + ': books: Download sends exactly the file, the range, the business, the kind and the voided choice', w.calls, [['rpcStartExport', [TOKEN, { file: 'books', from: '2026-11-01', to: '2026-11-30', business: 'cstore', kind: 'stock', withVoided: true }]]]);
-      const f = w.forms[0];
-      t.eq(label + ': books: then a hidden form POSTs the ticket and the token to the file\'s address, and the sheet closes', [f.method, f.action, f.children.map(c => [c.type, c.name, c.value]), f.style.display, f.removed, w.closed],
-        ['POST', '/files/export/books', [['hidden', 'ticket', TICKET], ['hidden', 'token', TOKEN]], 'none', true, 1]);
+      t.eq(label + ': books: then the page POSTs the ticket and the token in the body to the file\'s address, never a form', [w.fetches.map(f => [f.url, f.method, f.credentials, f.body]), w.forms.length],
+        [[['/files/export/books', 'POST', 'same-origin', 'ticket=' + encodeURIComponent(TICKET) + '&token=' + encodeURIComponent(TOKEN)]], 0]);
+      const a = w.clicked[0];
+      t.eq(label + ': books: on a computer it is saved as a download named for the file, the link removed, the sheet closed', [w.clicked.length, a && a.tag, a && a.download, a && a.href, a && a.removed, w.closed], [1, 'a', 'books-x.csv', 'blob:https://ops.test/1', true, 1]);
       t.eq(label + ': books: a toast names the file and its rows', w.toasts, ['⬇ books-x.csv · 3 rows|success']);
+      w.later();
+      t.eq(label + ': books: the download\'s link is let go afterwards', w.revoked, ['blob:https://ops.test/1']);
     }
     {
       const w = world({ ops: true, role: 'payroll_admin' });
@@ -194,6 +209,45 @@ H.uiScripts().forEach(([label, js]) => {
       w.dom.get('exGo').onclick();
       await tick();
       t.eq(label + ': an ended session goes to sign-in as everywhere else', [w.errors, w.forms.length], [['NOT_LOGGED_IN'], 0]);
+    }
+    // Dec 12 (the owner's iPhone): the file never takes the app's place.
+    {
+      const w = world({ ops: true, role: 'admin', phone: true });
+      w.fns.openExportSheet_('purchases', { business: 'cstore', businessName: 'Fictional Corner Mart', from: '2026-12-01', to: '2026-12-31' });
+      w.dom.get('exGo').onclick();
+      await tick(); await tick();
+      const s2 = w.sheets[w.sheets.length - 1];
+      t.eq(label + ': on a phone: a sheet says the file is ready, with Close and "Save or share the file"; nothing is saved or shared yet',
+        [s2.title, s2.subtitle, /<button class="sheet-cancel" onclick="closeSheet\(\)">Close<\/button>/.test(s2.actionsHTML), /id="exShare"[^>]*>Save or share the file/.test(s2.actionsHTML), w.clicked.length, w.shared.length],
+        ['Your file is ready', 'purchases-x.csv', true, true, 0, 0]);
+      const closedBefore = w.closed;
+      await w.dom.get('exShare').onclick();
+      t.eq(label + ': on a phone: the button shares the one file under its name, then the sheet closes', [w.shared.length, w.shared[0].files.length, w.shared[0].files[0].name, w.shared[0].files[0].type, w.closed - closedBefore], [1, 1, 'purchases-x.csv', 'text/csv', 1]);
+    }
+    {
+      const w = world({ ops: true, role: 'admin', phone: true, shareFails: 'AbortError' });
+      w.fns.openExportSheet_('pay', {});
+      w.dom.get('exGo').onclick();
+      await tick(); await tick();
+      const closedBefore = w.closed;
+      await w.dom.get('exShare').onclick();
+      t.eq(label + ': on a phone: closing the share sheet leaves the file\'s sheet open, no error', [w.closed - closedBefore, w.dom.get('exShareErr').textContent], [0, '']);
+    }
+    {
+      const w = world({ ops: true, role: 'admin', fileAnswer: { ok: false, status: 404, text: 'This download has been used or has expired. Go back to the app and tap Download again.' } });
+      w.fns.openExportSheet_('pay', {});
+      w.dom.get('exGo').onclick();
+      await tick(); await tick();
+      t.eq(label + ': a refusal of the file itself is the server\'s words in the sheet; nothing saved; Download can be tapped again',
+        [w.dom.get('exErr').textContent, w.clicked.length, w.dom.get('exGo').disabled, w.closed],
+        ['This download has been used or has expired. Go back to the app and tap Download again.', 0, false, 0]);
+    }
+    {
+      const w = world({ ops: true, role: 'admin', fileAnswer: { ok: false, status: 401, text: 'NOT_LOGGED_IN' } });
+      w.fns.openExportSheet_('pay', {});
+      w.dom.get('exGo').onclick();
+      await tick(); await tick();
+      t.eq(label + ': a session that ended before the file is fetched goes to sign-in', [w.errors, w.clicked.length], [['NOT_LOGGED_IN'], 0]);
     }
   })());
 });
