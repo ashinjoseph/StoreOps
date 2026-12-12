@@ -230,6 +230,8 @@ The driver's screen has the products, the delivery details, **Set ETA** (the
 customer is messaged when the template is set), **ID checked** (required
 before **Delivered**), **Delivered** and **Could not deliver**.
 
+The request to the website side is [its own page](2026-12-website-deliveries-request.md).
+
 Built: P5-07a to P5-07d in this shape. Waiting on the website side: its
 `GET /deliveries` (the draft), then a call to mark a delivery delivered from
 here (P5-07e), and the driver's cash handover (P5-07f).
