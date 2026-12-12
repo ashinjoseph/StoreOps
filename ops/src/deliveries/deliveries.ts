@@ -144,7 +144,7 @@ export async function refresh(db: Tx, deps: TillDeps): Promise<RefreshResult> {
   }
   return out(
     "ok",
-    `The website gave ${read} deliver${read === 1 ? "y" : "ies"} for ${from} to ${to}.` + (skipped ? ` ${skipped} could not be read (a date or a field missing) and ${skipped === 1 ? "was" : "were"} left out.` : ""),
+    `The website gave ${read + skipped} deliver${read + skipped === 1 ? "y" : "ies"} for ${from} to ${to}.` + (skipped ? ` ${skipped} could not be read (a date or a field missing) and ${skipped === 1 ? "was" : "were"} left out.` : ""),
     read,
     from,
     to,

@@ -125,7 +125,7 @@ describe("1. the website's deliveries are copied in, with the customer's details
     delete (till.state.data.deliveries[0]!.items[1] as any).quantity;
     const r = await ok("rpcRefreshDeliveries", "tok-admin");
     expect([r.state, r.read]).toEqual(["ok", 2]);
-    expect(r.message).toMatch(/2 could not be read \(a date or a field missing\) and were left out\./);
+    expect(r.message).toMatch(/^The website gave 4 deliveries for .*\. 2 could not be read \(a date or a field missing\) and were left out\.$/); // 4 given: 2 read, 2 left out
     const d = (await ok("rpcGetDeliveries", "tok-admin", { day: DAY })).deliveries.find((x: any) => x.orderNumber === "W-1041");
     expect(d.items).toEqual([{ name: "Mango Ice 10ml", quantity: 2, barcode: "0628504000017" }, { name: "Cool Mint 10ml", quantity: null, barcode: null }]);
   });

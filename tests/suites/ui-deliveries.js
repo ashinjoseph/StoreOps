@@ -13,7 +13,7 @@ const H = require('./_lib/harness');
 const t = H.suite('Deliveries: plans to approve, and the driver\'s run with ETA, ID check and outcome');
 
 const HOSTILE = '<img src=x onerror="alert(1)">';
-const NEEDED = ['esc', 'money', 'plainRpcMessage_', 'rpcCodeOf_', 'deliveryTime_', 'deliveryCollect_', 'deliveryStatus_', 'deliveryAddress_', 'deliveryPlace_', 'deliveryMapsUrl_', 'deliveryRouteUrl_',
+const NEEDED = ['esc', 'money', 'plainRpcMessage_', 'rpcCodeOf_', 'deliveryTime_', 'deliveryCollect_', 'deliveryStatus_', 'deliveryAddress_', 'deliveryPlace_', 'deliveryMapsUrl_', 'deliveryRouteUrl_', 'deliveryEtaAt_',
   'deliveryErr_', 'deliveryRunHTML_', 'deliveryStopHTML_', 'deliveryDayNavHTML_', 'deliveryShiftDay_', 'loadDeliveriesTab', 'loadMyRunTab', 'wireDeliveries_', 'openDeliveryReason_', 'openDeliveryEta_'];
 const stop = (o) => Object.assign({
   id: '33333333-cccc-4ccc-8ccc-000000000001', orderNumber: 'W-1041', day: '2026-11-27', window: null, websiteState: 'waiting',
@@ -90,6 +90,29 @@ H.uiScripts().forEach(([label, js]) => {
     t.ok(label + ': a wiped customer reads "Customer details wiped", the map goes to the postal code, and there is no Call', /Customer details wiped/.test(wiped) && /query=M1B%200A1/.test(wiped) && !/tel:/.test(wiped));
   }
 
+  // ── An order the website cancelled or delivered: only what the driver can still do ──
+  {
+    const w = world({});
+    const cancelled = fn(w, 'deliveryStopHTML_')({ position: 1, plannedEta: null, delivery: stop({ websiteState: 'cancelled' }) });
+    t.ok(label + ': a cancelled order offers no ETA, no ID check and no Delivered; Could not deliver stays, with words to check with the shop', !/data-dl-(eta|id|done)=/.test(cancelled) && /data-dl-fail=/.test(cancelled) && /Cancelled on the website: check with the shop before going\./.test(cancelled));
+    const siteDone = fn(w, 'deliveryStopHTML_')({ position: 1, plannedEta: null, delivery: stop({ websiteState: 'delivered' }) });
+    t.ok(label + ': an order the website says is delivered offers no ETA, but still the ID check and the outcome', !/data-dl-eta=/.test(siteDone) && /data-dl-id=/.test(siteDone) && /data-dl-done=/.test(siteDone));
+    const planned = fn(w, 'deliveryStopHTML_')({ position: 1, plannedEta: '2026-11-27T22:30:00.000Z', delivery: stop() });
+    t.ok(label + ': the planned time stays on the stop after approval', /Planned for about 5:30 p\.m\.<\/div>/.test(planned));
+    const set = fn(w, 'deliveryStopHTML_')({ position: 1, plannedEta: '2026-11-27T22:30:00.000Z', delivery: stop({ eta: { at: '2026-11-27T23:10:00.000Z', by: 'S_003', message: 'Customer messaged: arriving about 6:10 p.m.' } }) });
+    t.ok(label + ': once an ETA is set, the planned time gives way to it', !/Planned for about/.test(set) && /ETA 6:10 p\.m\./.test(set));
+  }
+
+  // ── A time typed for the ETA is the store's time (Toronto), whatever the phone's clock ──
+  {
+    const w = world({});
+    const at = fn(w, 'deliveryEtaAt_');
+    t.eq(label + ': 18:20 typed at noon (Toronto) is 6:20 p.m. Toronto today', at('18:20', Date.parse('2026-12-12T17:00:00Z')).toISOString(), '2026-12-12T23:20:00.000Z');
+    t.eq(label + ': in summer time too', at('18:00', Date.parse('2026-07-10T16:00:00Z')).toISOString(), '2026-07-10T22:00:00.000Z');
+    t.eq(label + ': a time already past (more than 5 minutes) is tomorrow', at('00:15', Date.parse('2026-12-13T04:30:00Z')).toISOString(), '2026-12-13T05:15:00.000Z');
+    t.eq(label + ': not a time: null', at('6pm', Date.parse('2026-12-12T17:00:00Z')), null);
+  }
+
   // ── The route: the stops still to do, in order ──
   {
     const w = world({});
@@ -99,6 +122,10 @@ H.uiScripts().forEach(([label, js]) => {
       { position: 3, delivery: stop({ id: 'c', location: null, customer: { name: 'x', phone: '', address: '7 Demo Crescent', unit: null, city: 'Toronto', note: null }, postalCode: 'M1C 0C3' }) },
     ]);
     t.eq(label + ': Open the route: the stops not yet done, in order, the last as the destination', url, 'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' + encodeURIComponent('7 Demo Crescent, Toronto, M1C 0C3') + '&waypoints=' + encodeURIComponent('3,4'));
+    t.eq(label + ': a cancelled stop is left out of the route', fn(w, 'deliveryRouteUrl_')([
+      { position: 1, delivery: stop({ id: 'a', location: { lat: 1, lng: 2 }, websiteState: 'cancelled' }) },
+      { position: 2, delivery: stop({ id: 'b', location: { lat: 3, lng: 4 } }) },
+    ]), 'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' + encodeURIComponent('3,4'));
     t.eq(label + ': with every stop done there is no route', fn(w, 'deliveryRouteUrl_')([{ position: 1, delivery: stop({ outcome: { kind: 'failed', at: 'x', by: 'y', reason: 'n/a' } }) }]), null);
   }
 
@@ -108,11 +135,13 @@ H.uiScripts().forEach(([label, js]) => {
     const w = world(answers);
     await fn(w, 'loadMyRunTab')();
     const v = w.views['view-myrun'];
-    t.ok(label + ': my run: a plan naming me shows Approve and Reject; the approved run shows "Open the route" and its stop', /A plan for you to approve/.test(v.innerHTML) && /data-dl-approve="drb{20}"/.test(v.innerHTML) && /Open the route \(1 stops\)/.test(v.innerHTML) && /data-dl-stop=/.test(v.innerHTML));
+    t.ok(label + ': my run: a plan naming me shows Approve and Reject; the approved run shows "Open the route" and its stop', /A plan for you to approve/.test(v.innerHTML) && /data-dl-approve="drb{20}"/.test(v.innerHTML) && /Open the route \(1 stop\)/.test(v.innerHTML) && /data-dl-stop=/.test(v.innerHTML));
+    t.ok(label + ': one stop to go reads "1 stop", not "1 stops"', /Open the route \(1 stop\)/.test(v.innerHTML));
     v.wired['[data-dl-id]'][0].onclick();
     await tick();
     v.wired['[data-dl-approve]'][0].onclick();
     await tick();
+    t.ok(label + ': the driver approving their own run is told it is theirs, not that "the driver" will see it', w.toasts.some(x => x[0] === 'Run approved: it is your run.') && !w.toasts.some(x => /the driver sees it/.test(x[0])));
     v.wired['[data-dl-fail]'][0].onclick();
     t.ok(label + ': Could not deliver asks why first, and sends nothing until a reason is given', w.sheets.some(s => s.title === 'Could not deliver') && !w.calls.some(c => c[0] === 'rpcMarkDeliveryFailed'));
     w.fields.dlReason = { value: 'no' };

@@ -3141,3 +3141,10 @@ when the till link is on; deliveries leave out a website row they can't read (an
 quantity as 0, wipe an order nobody closed once its day is 7 days past, refuse ETA, ID check and Delivered on a
 cancelled order, lock the orders while a plan is approved, and save the ETA before messaging the customer. Left as it
 is: the reconcile revenue line, which is the cstore's ePOS only.
+
+**Found by running it (Dec 12, not yet live).** On the driver's screen, a stop the website cancelled now offers only
+*Could not deliver* (and says to check with the shop) and is left out of the route; the assistant's planned time stays
+on each stop until an ETA is set; a typed ETA is taken as Toronto time whatever the phone's clock says; "Open the route
+(1 stop)"; a driver approving their own run is told it is theirs. The website refresh now counts every order the
+website gave, read or not. On the vape close, the subtitle only says "close and count on the till first" when the till
+can close that shift.

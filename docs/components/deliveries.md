@@ -80,6 +80,7 @@ sequenceDiagram
 - **A website row that can't be read** (no real date, a field missing) is left
   out and the refresh says how many; a quantity not given shows as *Quantity
   not given*, never as 0.
+- **A typed ETA is the store's time** (Toronto), whatever clock the phone keeps.
 - **The ETA is saved before the customer is messaged**, so a message never goes
   out for an ETA that was not kept; the stop then says whether it was sent.
 - **A stop is in at most one approved run.** A run can't be approved when one
@@ -133,3 +134,8 @@ website offers the call, the screens are built and tested against the fake
 - **Dec 12, 2026: review fixes** (not live): unreadable website rows left out
   and counted; stale waiting orders wiped by day; cancelled orders refused;
   approval locks the orders it checks; the ETA saved before the message.
+- **Dec 12, 2026: found running it** (not live): a cancelled order's stop
+  offers only *Could not deliver* and is left out of the route; the planned
+  time stays on a stop until an ETA is set; a typed ETA is Toronto time
+  whatever the phone's clock; the refresh counts every order the website gave;
+  "1 stop"; the driver approving their own run is told it is theirs.

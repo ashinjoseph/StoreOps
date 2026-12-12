@@ -3638,8 +3638,9 @@
       }
       if (!$('tillCloseBox')) return;
       box.innerHTML = tillCloseHTML_(r);
-      // Only when the till link is in use does the sheet say to close and count on the till first.
-      if (r && r.state !== 'off' && r.state !== 'not_configured' && $('sheetSubtitle')) $('sheetSubtitle').textContent = 'Close and count on the till first, then confirm here';
+      // Only when the till can close this shift (its figures are ready, or its shift is still open there) does the
+      // sheet say to close and count on the till first; any other answer sends the cashier to the typed form.
+      if ($('sheetSubtitle')) $('sheetSubtitle').textContent = r && (r.state === 'ready' || r.state === 'till_open') ? 'Close and count on the till first, then confirm here' : 'Enter sales and count cash';
       if ($('tillCloseAgain')) $('tillCloseAgain').onclick = () => { haptic(); askTill(); };
       if ($('tillCloseGo')) $('tillCloseGo').onclick = async () => {
         haptic();
@@ -13538,10 +13539,28 @@
   function deliveryMapsUrl_(d) { return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(deliveryPlace_(d)); }
   // The phone's own maps with every stop still to do, in order: a plain link, no key, nothing kept.
   function deliveryRouteUrl_(stops) {
-    const places = stops.filter(s => !s.delivery.outcome).map(s => deliveryPlace_(s.delivery)).filter(Boolean);
+    const places = stops.filter(s => !s.delivery.outcome && s.delivery.websiteState !== 'cancelled').map(s => deliveryPlace_(s.delivery)).filter(Boolean);
     if (!places.length) return null;
     const way = places.slice(0, -1);
     return 'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' + encodeURIComponent(places[places.length - 1]) + (way.length ? '&waypoints=' + encodeURIComponent(way.join('|')) : '');
+  }
+  // A time typed for the ETA ("18:20") is the store's time in Toronto, whatever clock the phone keeps: today, or
+  // tomorrow when it is already more than 5 minutes past. Null when it is not a time.
+  function deliveryEtaAt_(hhmm, nowMs) {
+    const m = /^(\d{2}):(\d{2})$/.exec(String(hhmm || ''));
+    if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return null;
+    const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    const wall = (t) => { const p = {}; fmt.formatToParts(new Date(t)).forEach(x => { p[x.type] = x.value; }); return p; };
+    const at = (dayMs) => {
+      const d = wall(dayMs);
+      const want = Date.UTC(Number(d.year), Number(d.month) - 1, Number(d.day), Number(m[1]), Number(m[2]));
+      let t = want;
+      for (let i = 0; i < 2; i++) { const q = wall(t); t += want - Date.UTC(Number(q.year), Number(q.month) - 1, Number(q.day), Number(q.hour), Number(q.minute)); }
+      return t;
+    };
+    let t = at(nowMs);
+    if (t < nowMs - 5 * 60000) t = at(nowMs + 24 * 3600000);
+    return new Date(t);
   }
   function deliveryErr_(e) { return plainRpcMessage_(e && e.message ? e.message : String(e)); }
   function deliveryRunHTML_(r, mode) {
@@ -13567,6 +13586,8 @@
     const c = d.customer;
     const done = !!d.outcome;
     const needId = d.idRequired && !d.idChecked;
+    const cancelled = d.websiteState === 'cancelled';
+    const siteDone = d.websiteState === 'delivered';
     let h = '<div class="payroll-card card-pad" style="margin-bottom:10px" data-dl-stop="' + esc(d.id) + '">' +
       '<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><strong>' + esc(s.position + '. ' + d.orderNumber) + '</strong><span style="font-size:12px;color:#6a6e79">' + esc(deliveryStatus_(d)) + '</span></div>' +
       '<div style="margin-top:6px;font-size:14px;font-weight:600;overflow-wrap:anywhere">' + esc(c && c.name ? c.name : 'Customer details wiped') + '</div>' +
@@ -13575,21 +13596,23 @@
       (d.window ? '<div style="font-size:12px;color:#6a6e79">Window ' + esc(deliveryTime_(d.window.from)) + '–' + esc(deliveryTime_(d.window.to)) + '</div>' : '') +
       '<div style="font-size:13px;margin-top:6px">' + d.items.map(i => esc((i.quantity == null ? 'Quantity not given: ' : i.quantity + ' × ') + i.name)).join('<br>') + '</div>' +
       '<div style="font-size:13px;font-weight:700;margin-top:6px">' + esc(deliveryCollect_(d.collect)) + (d.idRequired ? ' · <span style="color:#b91c1c">ID required</span>' : '') + '</div>' +
+      (!d.eta && s.plannedEta && !done ? '<div style="font-size:12px;color:#6a6e79;margin-top:2px">Planned for about ' + esc(deliveryTime_(s.plannedEta)) + '</div>' : '') +
       (d.eta && d.eta.message ? '<div style="font-size:12px;color:#6a6e79;margin-top:2px">' + esc(d.eta.message) + '</div>' : '') +
+      (cancelled && !done ? '<div style="font-size:12px;font-weight:700;color:#b91c1c;margin-top:4px">Cancelled on the website: check with the shop before going.</div>' : '') +
       '<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">' +
         '<a class="payroll-btn payroll-btn-secondary" style="flex:1;text-align:center;text-decoration:none" target="_blank" rel="noopener" href="' + esc(deliveryMapsUrl_(d)) + '">Open in Maps</a>' +
         (c && c.phone ? '<a class="payroll-btn payroll-btn-secondary" style="flex:1;text-align:center;text-decoration:none" href="tel:' + esc(String(c.phone).replace(/[^0-9+]/g, '')) + '">Call</a>' : '') +
       '</div>';
     if (!done) {
-      h += '<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">' +
-        '<button class="payroll-btn payroll-btn-secondary" data-dl-eta="' + esc(d.id) + '" style="flex:1">' + (d.eta ? 'Change ETA' : 'Set ETA') + '</button>' +
-        (needId ? '<button class="payroll-btn payroll-btn-secondary" data-dl-id="' + esc(d.id) + '" style="flex:1">ID checked</button>' : '') +
-        '</div>' +
-        '<div style="display:flex;gap:8px;margin-top:8px">' +
+      // The server refuses these on an order the website cancelled (all three) or delivered (the ETA): offer only what can be done.
+      const eta = !cancelled && !siteDone ? '<button class="payroll-btn payroll-btn-secondary" data-dl-eta="' + esc(d.id) + '" style="flex:1">' + (d.eta ? 'Change ETA' : 'Set ETA') + '</button>' : '';
+      const idBtn = needId && !cancelled ? '<button class="payroll-btn payroll-btn-secondary" data-dl-id="' + esc(d.id) + '" style="flex:1">ID checked</button>' : '';
+      if (eta || idBtn) h += '<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">' + eta + idBtn + '</div>';
+      h += '<div style="display:flex;gap:8px;margin-top:8px">' +
         '<button class="payroll-btn payroll-btn-secondary" data-dl-fail="' + esc(d.id) + '" style="flex:1">Could not deliver</button>' +
-        '<button class="payroll-btn payroll-btn-primary" data-dl-done="' + esc(d.id) + '" style="flex:1"' + (needId ? ' disabled title="Check the ID first"' : '') + '>Delivered</button>' +
+        (!cancelled ? '<button class="payroll-btn payroll-btn-primary" data-dl-done="' + esc(d.id) + '" style="flex:1"' + (needId ? ' disabled title="Check the ID first"' : '') + '>Delivered</button>' : '') +
         '</div>' +
-        (needId ? '<div style="font-size:12px;color:#6a6e79;margin-top:4px">Delivered unlocks once the ID is checked.</div>' : '');
+        (needId && !cancelled ? '<div style="font-size:12px;color:#6a6e79;margin-top:4px">Delivered unlocks once the ID is checked.</div>' : '');
     }
     return h + '</div>';
   }
@@ -13660,7 +13683,7 @@
     if (proposed.length) h += '<div style="font-size:13px;font-weight:700;margin-bottom:6px">A plan for you to approve</div>' + proposed.map(r => deliveryRunHTML_(r, 'driver')).join('');
     approved.forEach(r => {
       const route = deliveryRouteUrl_(r.stops);
-      h += (route ? '<a class="btn-primary" style="display:block;text-align:center;text-decoration:none;margin:4px 0 12px" target="_blank" rel="noopener" href="' + esc(route) + '">Open the route (' + r.stops.filter(s => !s.delivery.outcome).length + ' stops)</a>' : '<div style="font-size:12px;color:#15803d;margin-bottom:10px">Every stop of this run is done.</div>') +
+      h += (route ? '<a class="btn-primary" style="display:block;text-align:center;text-decoration:none;margin:4px 0 12px" target="_blank" rel="noopener" href="' + esc(route) + '">Open the route (' + (n => n + (n === 1 ? ' stop' : ' stops'))(r.stops.filter(s => !s.delivery.outcome && s.delivery.websiteState !== 'cancelled').length) + ')</a>' : '<div style="font-size:12px;color:#15803d;margin-bottom:10px">Every stop of this run is done.</div>') +
         r.stops.map(deliveryStopHTML_).join('');
     });
     view.innerHTML = h;
@@ -13679,7 +13702,7 @@
       reload(true);
     };
     view.querySelectorAll('[data-dl-day]').forEach(b => { b.onclick = () => { haptic(); deliveryState_.day = deliveryShiftDay_(deliveryState_.day, Number(b.dataset.dlDay)); reload(true); }; });
-    view.querySelectorAll('[data-dl-approve]').forEach(b => { b.onclick = () => { haptic(); act('rpcDecideDeliveryRun', { runId: b.dataset.dlApprove, approve: true }, 'Run approved: the driver sees it in My deliveries.'); }; });
+    view.querySelectorAll('[data-dl-approve]').forEach(b => { b.onclick = () => { haptic(); act('rpcDecideDeliveryRun', { runId: b.dataset.dlApprove, approve: true }, view.id === 'view-myrun' ? 'Run approved: it is your run.' : 'Run approved: the driver sees it in My deliveries.'); }; });
     view.querySelectorAll('[data-dl-reject]').forEach(b => { b.onclick = () => { haptic(); openDeliveryReason_('Reject this plan', 'Why? (3 to 300 characters)', reason => act('rpcDecideDeliveryRun', { runId: b.dataset.dlReject, approve: false, reason }, 'Plan rejected.')); }; });
     view.querySelectorAll('[data-dl-id]').forEach(b => { b.onclick = () => { haptic(); act('rpcCheckDeliveryId', { deliveryId: b.dataset.dlId }, 'ID checked.'); }; });
     view.querySelectorAll('[data-dl-done]').forEach(b => { b.onclick = () => { haptic(); act('rpcMarkDelivered', { deliveryId: b.dataset.dlDone }, 'Delivered.'); }; });
@@ -13713,12 +13736,8 @@
     const send = (when) => { closeSheet(); done(when.toISOString()); };
     document.querySelectorAll('[data-dl-in]').forEach(b => { b.onclick = () => { haptic(); send(new Date(Date.now() + Number(b.dataset.dlIn) * 60000)); }; });
     $('dlEtaGo').onclick = () => {
-      const t = String($('dlEtaTime').value || '');
-      const m = /^(\d{2}):(\d{2})$/.exec(t);
-      if (!m) { $('dlEtaErr').textContent = 'Pick a time, or tap one of the buttons above.'; return; }
-      const when = new Date();
-      when.setHours(Number(m[1]), Number(m[2]), 0, 0);
-      if (when.getTime() < Date.now() - 5 * 60000) when.setDate(when.getDate() + 1);
+      const when = deliveryEtaAt_(String($('dlEtaTime').value || ''), Date.now());
+      if (!when) { $('dlEtaErr').textContent = 'Pick a time, or tap one of the buttons above.'; return; }
       send(when);
     };
   }

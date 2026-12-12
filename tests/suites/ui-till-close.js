@@ -119,6 +119,24 @@ H.uiScripts().forEach(([label, js]) => {
       t.ok('and the subtitle does not send the cashier to the till', w.$('sheetSubtitle').textContent !== 'Close and count on the till first, then confirm here');
     }
 
+    // ── The till can't be used for this close (a person not matched, a shift it can't record): the subtitle stays the usual one ──
+    for (const st of ['cannot', 'not_found', 'no_store', 'unreachable', 'refused', 'bad_answer']) {
+      const w = world({ ops: true, answers: { rpcGetTillClose: { state: st, message: 'Enter the close by hand.', figures: null } } });
+      open(w);
+      await tick();
+      t.eq('a till answer that sends the cashier to the typed form (' + st + '): the subtitle is the usual one', w.$('sheetSubtitle').textContent, 'Enter sales and count cash');
+    }
+    {
+      let n = 0;
+      const w = world({ ops: true, answers: { rpcGetTillClose: () => (++n === 1 ? { state: 'till_open', message: 'Your shift is still open on the till.', figures: null } : { state: 'cannot', message: 'Enter the close by hand.', figures: null }) } });
+      open(w);
+      await tick();
+      t.eq('a till still open: the subtitle says to close on the till first', w.$('sheetSubtitle').textContent, 'Close and count on the till first, then confirm here');
+      w.$('tillCloseAgain').onclick();
+      await tick();
+      t.eq('asked again and now it cannot be used: the subtitle goes back to the usual one', w.$('sheetSubtitle').textContent, 'Enter sales and count cash');
+    }
+
     // ── Not ready: the server's words, escaped, and ask again ──
     {
       let n = 0;
