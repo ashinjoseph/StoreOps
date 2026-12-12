@@ -1,6 +1,6 @@
 # Access ticked per person; the role becomes a label
 
-Status: investigated (Dec 12); card A1 built (the ability list and the map, enforced nowhere yet). The owner asked for "a roles
+Status: investigated (Dec 12); cards A1 and A2 built (the ability list, the map, and the tables, all filled from today's roles; nothing reads them yet). The owner asked for "a roles
 screen for admin, where admin can select or unselect roles or module access for
 any user; we will only keep roles like manager or admin for the sake of
 display". This page is the investigation and the plan to build it.
@@ -101,7 +101,7 @@ is unchanged.
 | Card | What | Done when | Size |
 |---|---|---|---|
 | A1 (built Dec 12: `ops/src/auth/abilities.ts`, `ops/contracts/rpc-access.json`, `ops/test/abilities.test.ts`) | The ability list and the day-one map | Every call and every assistant tool is mapped; a test fails on an unmapped one; the defaults equal today's roles | S |
-| A2 | Migration: `ops.staff_access`, filled from roles | Runs twice safely; the app can't delete a row; what it fills equals the defaults | M |
+| A2 (built Dec 12: `ops/migrations/0031_staff_access.sql`, `ops/test/staff-access-migration.test.ts`) | Migration: `ops.staff_access`, `ops.access_labels` and `ops.staff.access_label`, filled from roles | Runs twice safely; the app can't delete a row; what it fills equals the defaults | M |
 | A3 | The session carries the abilities | No extra query per call | S |
 | B1 | The router checks abilities | A manager ticked for Pay may pay; an admin with Settings unticked is refused; the comparison unchanged | M |
 | B2 | The inside checks, one area per card (pay; receipts and costs; staff; tills and days, with "whom"; deliveries and exports) | A guard test fails on any role check left outside `auth/` | 5 × S–M |
@@ -161,3 +161,13 @@ editor (add, rename, set preset ticks; a label in use can't be deleted).
   change.
 - The database's record of role changes (`staff_change_log`) would miss tick
   changes unless a trigger is added for the new table.
+
+## Notes from building
+
+- **A2:** a person added after migration 0031 has a label of nothing and no
+  ticks until card B3 gives a new person their label's ticks (and a role change
+  offers its label's). Nothing reads ticks before B1, so this changes nothing
+  today; B1 must not switch over before B3's "new person" rule is in.
+- The four built-in labels are seed rows: the restore treats them as it treats
+  the store row (`MIGRATION_SEEDS`), and the cutover check lists the two tables
+  as the new app's own.

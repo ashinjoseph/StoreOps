@@ -93,6 +93,9 @@ export const LATER_OPS_TABLES: readonly string[] = [
   "delivery_customers",
   "delivery_runs",
   "delivery_run_stops",
+  // card A2, per-person access: labels and ticks (0031_staff_access.sql)
+  "access_labels",
+  "staff_access",
 ];
 
 /** The column each table's rows are grouped by, per month (America/Toronto). null: the table has no date. */

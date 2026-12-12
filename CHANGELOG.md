@@ -3158,3 +3158,8 @@ shifts and the till cards are shown in Toronto time whatever zone the phone is i
 (sales, reconcile, tills, schedule, pay, commissions, purchases, prices, deliveries, staff, settings, assistant keys,
 audit log, access) and which one each of the app's 130 live calls needs. A test proves that on day one the ticks give
 exactly what each role allows today. Nothing reads it yet: the router switches over in a later card.
+
+**Per-person access, second card (Dec 12, nothing changes yet).** Migration 0031 adds the labels (the four of today,
+each with its role's ticks), each person's ticks (who gave each, when and why; taken away by marking, never deleted)
+and each person's label, all filled from today's role. The app may add a tick or a label but not change or delete one
+yet. Nothing reads them until the router switches over.

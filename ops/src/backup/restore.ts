@@ -61,6 +61,8 @@ export class RestoreRefused extends Error {
 export const MIGRATION_SEEDS: Readonly<Record<string, { column: string; keys: readonly string[] }>> = {
   stores: { column: "id", keys: ["store_main"] },
   businesses: { column: "business", keys: ["cstore", "vape"] },
+  // Card A2 (0031_staff_access.sql): the four built-in labels.
+  access_labels: { column: "label_id", keys: ["admin", "manager", "payroll_admin", "employee"] },
 };
 
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
