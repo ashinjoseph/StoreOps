@@ -1,6 +1,6 @@
 # Access ticked per person; the role becomes a label
 
-Status: investigated (Dec 12), nothing built. The owner asked for "a roles
+Status: investigated (Dec 12); card A1 built (the ability list and the map, enforced nowhere yet). The owner asked for "a roles
 screen for admin, where admin can select or unselect roles or module access for
 any user; we will only keep roles like manager or admin for the sake of
 display". This page is the investigation and the plan to build it.
@@ -100,7 +100,7 @@ is unchanged.
 
 | Card | What | Done when | Size |
 |---|---|---|---|
-| A1 | The ability list and the day-one map | Every call and every assistant tool is mapped; a test fails on an unmapped one; the defaults equal today's roles | S |
+| A1 (built Dec 12: `ops/src/auth/abilities.ts`, `ops/contracts/rpc-access.json`, `ops/test/abilities.test.ts`) | The ability list and the day-one map | Every call and every assistant tool is mapped; a test fails on an unmapped one; the defaults equal today's roles | S |
 | A2 | Migration: `ops.staff_access`, filled from roles | Runs twice safely; the app can't delete a row; what it fills equals the defaults | M |
 | A3 | The session carries the abilities | No extra query per call | S |
 | B1 | The router checks abilities | A manager ticked for Pay may pay; an admin with Settings unticked is refused; the comparison unchanged | M |
@@ -112,22 +112,41 @@ is unchanged.
 
 A1 to B1 change nothing anyone sees while the defaults hold.
 
-## Questions for the owner
+## The owner's answers (Dec 12)
 
-Each has a default the build uses if unanswered.
+1. **A manager may be given Pay or Commissions:** yes. Only someone who holds
+   the ability can give it.
+2. **Limits per store:** no. Which till a person may open stays as it is
+   (`companies_authorized`).
+3. **Assistant keys:** a key is not a user of its own. It is made for one
+   person and can do only what that person is ticked for, within the key's
+   own right (read, or read and propose). A tick taken away applies on the
+   key's next call. *(The owner asked what this meant; answered so, and built
+   so unless the owner wants assistants to have a login of their own.)*
+4. **Whom you act on:** the abilities rule ("holds nothing you lack").
+5. **Changing someone's label:** offer to apply that label's ticks; never reset
+   ticks silently.
+6. **The cash manager setting** becomes the tick "Cash: see everyone's".
+7. **Labels:** each person has a **drop-down** of labels on the Access screen:
+   the four of today (Admin, Manager, Payroll admin, Employee) and labels the
+   admin adds (for example "Shift lead", "Driver"). A label is a name and a
+   set of preset ticks; choosing it offers to apply them (answer 5). The
+   label is for display; the ticks decide.
 
-1. May a manager be given Pay or Commissions? *Default: yes; only someone who
-   holds it can give it.*
-2. Limits per store (cstore or vape)? *Default: not in the first version; which
-   till a person may open stays as it is (`companies_authorized`).*
-3. Do assistant keys follow the ticks? *Default: yes, automatically.*
-4. Whom you act on: "holds nothing you lack", or keep reading the role label?
-   *Default: the abilities rule.*
-5. Changing someone's role label: offer "apply the manager ticks", never reset
-   ticks silently? *Default: offer it.*
-6. Does the cash manager setting become the tick "Cash: see everyone's"?
-   *Default: yes.*
-7. Labels of your own ("Shift lead", "Driver")? *Default: later.*
+**What answer 7 adds to the build.** Labels of the admin's own need somewhere
+to live without touching the role column the old app's data uses (rule 2:
+schema changes append):
+
+- a table `ops.access_labels` (name, preset abilities, who made it, when),
+  seeded with the four of today, each with today's defaults;
+- a column appended to `ops.staff`, `access_label`, filled from the role at
+  migration;
+- `ops.staff.role` stays as it is until every check reads abilities (card B2
+  done); after that it is kept in step with the label's nearest built-in
+  (admin, manager, payroll admin or employee) for the old app's tables only.
+
+Card A2 grows by these two; card C1 gains the drop-down and a small "Labels"
+editor (add, rename, set preset ticks; a label in use can't be deleted).
 
 ## Risks
 

@@ -3153,3 +3153,8 @@ can close that shift.
 *Close for <name>*, with a reason: the older close call no longer lets a manager or admin do it without one. A manager
 is no longer offered *Correct this till* on an admin's till (it was refused when opened). Times of day on Recent
 shifts and the till cards are shown in Toronto time whatever zone the phone is in.
+
+**Per-person access, first card (Dec 12, nothing changes yet).** The list of 20 abilities an admin will tick per person
+(sales, reconcile, tills, schedule, pay, commissions, purchases, prices, deliveries, staff, settings, assistant keys,
+audit log, access) and which one each of the app's 130 live calls needs. A test proves that on day one the ticks give
+exactly what each role allows today. Nothing reads it yet: the router switches over in a later card.
