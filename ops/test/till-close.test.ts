@@ -191,6 +191,9 @@ describe("a closed, counted till shift: one tap records it to the cent", () => {
     // And the app's own total, the one every screen and file uses, counts it too.
     const rec = await sales.getForSession(db, VAPE);
     expect([rec?.etransferSales, sales.totalForRow(rec)]).toEqual([22.6, 406.66]);
+    // The Sales screen: the day's bar, the range total and the row all count it, and the tile says how much.
+    const dash = (await call("rpcGetSalesDashboard", "tok-admin", { startDate: DAY, endDate: DAY })).result;
+    expect([dash.totals.total, dash.totals.etransfer, dash.daily[0].total]).toEqual([406.66, 22.6, 406.66]);
   });
 
   it("a typed close records no e-transfer: blank, never 0", async () => {
@@ -252,6 +255,17 @@ describe("what is refused, in words, with nothing written", () => {
   it("a float that differs from the app's", async () => {
     till.state.data.shifts[DAY] = [daraShift({ opening_float: 100, expected: 224.15 })];
     await refusedWith("cannot", /The till's float is \$100\.00 and the app's is \$60\.00\./);
+  });
+  it("a till shift that names no register", async () => {
+    till.state.data.shifts[DAY] = [daraShift({ register: "" })];
+    await refusedWith("cannot", /names no register/);
+  });
+  it("an earlier till shift of the day, closed before this session opened, is never taken for it: the open one is said", async () => {
+    till.state.data.shifts[DAY] = [
+      daraShift({ shift_id: "22222222-bbbb-4bbb-8bbb-000000000005", opened_at: "2026-11-26T12:00:00.000Z", closed_at: "2026-11-26T13:30:00.000Z" }),
+      daraShift({ status: "open", closed_at: null, closed_by: null, expected: null, counted: null, variance: null, z_number: null }),
+    ];
+    await refusedWith("till_open", /still open on the till/);
   });
   it("the till's expected cash not what the app's arithmetic gives", async () => {
     till.state.data.shifts[DAY] = [daraShift({ expected: 190 })];

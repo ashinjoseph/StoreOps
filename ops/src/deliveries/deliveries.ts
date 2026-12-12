@@ -62,7 +62,10 @@ function usable(d: unknown): Delivery | null {
   const x = d as Delivery;
   const okState = ["waiting", "out", "delivered", "failed", "cancelled"].includes(x.state);
   const okId = typeof x.delivery_id === "string" && /^[0-9a-f-]{36}$/i.test(x.delivery_id);
-  if (!okId || !okState || !text(x.order_number) || typeof x.business_day !== "string" || !Array.isArray(x.items)) return null;
+  const day = typeof x.business_day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x.business_day) && !Number.isNaN(Date.parse(x.business_day + "T12:00:00Z")) && new Date(x.business_day + "T12:00:00Z").toISOString().slice(0, 10) === x.business_day;
+  const moment = (v: unknown): boolean => typeof v === "string" && !Number.isNaN(Date.parse(v));
+  const windowOk = x.window === null || x.window === undefined || (typeof x.window === "object" && moment(x.window.from) && moment(x.window.to));
+  if (!okId || !okState || !text(x.order_number) || !day || !moment(x.placed_at) || !windowOk || !Array.isArray(x.items)) return null;
   if (num(x.order_total) === null || typeof x.to_collect !== "object" || num(x.to_collect?.amount) === null || typeof x.customer !== "object" || x.customer === null) return null;
   return x;
 }
@@ -106,12 +109,17 @@ export async function refresh(db: Tx, deps: TillDeps): Promise<RefreshResult> {
 
   const now = new Date(deps.now.getTime() + deps.elapsedMs());
   let read = 0;
+  let skipped = 0;
   for (const raw of rows) {
     const d = usable(raw);
-    if (d === null) continue;
+    if (d === null) {
+      skipped++;
+      continue;
+    }
     read++;
     const loc = d.location && num(d.location.lat) !== null && num(d.location.lng) !== null ? d.location : null;
-    const items = JSON.stringify(d.items.map((i) => ({ name: String(i?.name ?? "").slice(0, 200), quantity: Number(i?.quantity) || 0, barcode: i?.barcode ?? null })));
+    // Blank is not zero (hard rule 1): a quantity the website did not give is null, and the screen says so.
+    const items = JSON.stringify(d.items.map((i) => ({ name: String(i?.name ?? "").slice(0, 200), quantity: Number.isInteger(i?.quantity) && (i?.quantity as number) > 0 ? i?.quantity : null, barcode: i?.barcode ?? null })));
     const collectMethod = ["none", "cash", "card"].includes(d.to_collect.method) ? d.to_collect.method : "none";
     await db.query(
       `insert into ops.deliveries (delivery_id, till_store_id, order_number, business_day, placed_at, window_from, window_to, website_state, items, order_total,
@@ -134,7 +142,13 @@ export async function refresh(db: Tx, deps: TillDeps): Promise<RefreshResult> {
       [d.delivery_id, text(c.name, 120), text(c.phone, 40), text(c.address_line, 200), text(c.unit, 40), text(c.city, 80), text(c.note, 300)],
     );
   }
-  return out("ok", `The website gave ${read} deliver${read === 1 ? "y" : "ies"} for ${from} to ${to}.`, read, from, to);
+  return out(
+    "ok",
+    `The website gave ${read} deliver${read === 1 ? "y" : "ies"} for ${from} to ${to}.` + (skipped ? ` ${skipped} could not be read (a date or a field missing) and ${skipped === 1 ? "was" : "were"} left out.` : ""),
+    read,
+    from,
+    to,
+  );
 }
 
 // ── Reading ─────────────────────────────────────────────────
@@ -146,7 +160,7 @@ export interface DeliveryView {
   placedAt: string;
   window: { from: string; to: string } | null;
   websiteState: string;
-  items: Array<{ name: string; quantity: number; barcode: string | null }>;
+  items: Array<{ name: string; quantity: number | null; barcode: string | null }>;
   orderTotal: number;
   collect: { amount: number; method: string };
   idRequired: boolean;
@@ -322,6 +336,8 @@ export async function decide(db: Tx, input: { runId: unknown; approve: unknown; 
   const reason = input.reason === undefined || input.reason === null ? "" : String(input.reason).trim();
   if (!approve && (reason.length < 3 || reason.length > 300)) throw new Error("Say why it is rejected: 3 to 300 characters.");
   if (approve) {
+    // Lock the stops' deliveries first, so two runs holding one delivery can't both be approved at once.
+    await db.query("select 1 from ops.deliveries where delivery_id in (select delivery_id from ops.delivery_run_stops where run_id = $1) order by delivery_id for update", [run.run_id]);
     // Every stop must still be waiting and in no other approved run.
     const runs = await runsOn(db, run.business_day, {});
     const mine = runs.find((r) => r.id === run.run_id);
@@ -338,7 +354,7 @@ export async function decide(db: Tx, input: { runId: unknown; approve: unknown; 
 // ── The driver's actions ────────────────────────────────────
 
 /** The delivery, for a driver of an approved run that holds it, or a manager or admin. */
-async function forDriver(db: Tx, deliveryId: unknown, actor: Actor): Promise<DeliveryView> {
+async function forDriver(db: Tx, deliveryId: unknown, actor: Actor, action: "eta" | "id" | "delivered" | "failed"): Promise<DeliveryView> {
   if (typeof deliveryId !== "string" || !/^[0-9a-f-]{36}$/i.test(deliveryId)) throw new Error("deliveryId required");
   await db.query("select 1 from ops.deliveries where delivery_id = $1 for update", [deliveryId]);
   const d = await deliveryById(db, deliveryId);
@@ -347,6 +363,9 @@ async function forDriver(db: Tx, deliveryId: unknown, actor: Actor): Promise<Del
     const driver = d.runId === null ? null : await db.maybeOne<{ driver_staff_id: string }>("select driver_staff_id from ops.delivery_runs where run_id = $1", [d.runId]);
     if (driver === null || driver.driver_staff_id !== actor.staffId) throw new Error("FORBIDDEN: only the driver of the approved run, a manager or an admin");
   }
+  // The website's own state, as last read: a cancelled order is not delivered or messaged; an ETA is not sent for one it already delivered.
+  if (d.websiteState === "cancelled" && action !== "failed") throw new Error(`The website says order ${d.orderNumber} was cancelled. Check with the shop before going.`);
+  if (d.websiteState === "delivered" && action === "eta") throw new Error(`The website says order ${d.orderNumber} is already delivered.`);
   return d;
 }
 
@@ -360,11 +379,13 @@ export interface EtaDeps {
 const clock = (d: Date): string => d.toLocaleTimeString("en-CA", { timeZone: "America/Toronto", hour: "numeric", minute: "2-digit" });
 
 export async function setEta(db: Tx, input: { deliveryId: unknown; eta: unknown }, actor: Actor, now: Date, deps: EtaDeps): Promise<DeliveryView> {
-  const d = await forDriver(db, input.deliveryId, actor);
+  const d = await forDriver(db, input.deliveryId, actor, "eta");
   if (d.outcome !== null) throw new Error("This delivery is already recorded as " + d.outcome.kind + ".");
   const eta = new Date(String(input.eta ?? ""));
   if (Number.isNaN(eta.getTime())) throw new Error("The ETA must be a time.");
   if (eta.getTime() < now.getTime() - 5 * 60_000 || eta.getTime() > now.getTime() + 12 * 3_600_000) throw new Error("The ETA must be from now to 12 hours ahead.");
+  // The ETA is written first, so nothing can refuse it after the customer has been messaged.
+  await db.query("update ops.deliveries set eta_at = $2, eta_set_by = $3, eta_set_at = $4, eta_message = $5 where delivery_id = $1", [d.id, eta, actor.staffId, now, "Message not sent yet."]);
   // The customer's message, when a template is set: never a reason to refuse the ETA; what became of it is kept and said.
   let message: string;
   const template = deps.config.value("whatsapp_template_delivery_eta", "");
@@ -380,13 +401,13 @@ export async function setEta(db: Tx, input: { deliveryId: unknown; eta: unknown 
       message = `Customer NOT messaged (${why}). Call them if they need to know.`;
     }
   }
-  await db.query("update ops.deliveries set eta_at = $2, eta_set_by = $3, eta_set_at = $4, eta_message = $5 where delivery_id = $1", [d.id, eta, actor.staffId, now, message]);
+  await db.query("update ops.deliveries set eta_message = $2 where delivery_id = $1", [d.id, message]);
   await audit.write(db, { actorId: actor.staffId, action: "delivery.eta", targetType: "deliveries", targetId: d.id, after: { eta: eta.toISOString(), message } }, { now });
   return (await deliveryById(db, d.id)) as DeliveryView;
 }
 
 export async function checkId(db: Tx, input: { deliveryId: unknown }, actor: Actor, now: Date): Promise<DeliveryView> {
-  const d = await forDriver(db, input.deliveryId, actor);
+  const d = await forDriver(db, input.deliveryId, actor, "id");
   if (d.outcome !== null) throw new Error("This delivery is already recorded as " + d.outcome.kind + ".");
   await db.query("update ops.deliveries set id_checked_by = $2, id_checked_at = $3 where delivery_id = $1", [d.id, actor.staffId, now]);
   await audit.write(db, { actorId: actor.staffId, action: "delivery.id_checked", targetType: "deliveries", targetId: d.id }, { now });
@@ -394,7 +415,7 @@ export async function checkId(db: Tx, input: { deliveryId: unknown }, actor: Act
 }
 
 export async function markDelivered(db: Tx, input: { deliveryId: unknown }, actor: Actor, now: Date): Promise<DeliveryView> {
-  const d = await forDriver(db, input.deliveryId, actor);
+  const d = await forDriver(db, input.deliveryId, actor, "delivered");
   if (d.outcome !== null) throw new Error("This delivery is already recorded as " + d.outcome.kind + ".");
   if (d.idRequired && d.idChecked === null) throw new Error("Check the customer's ID and tick it first: this order needs proof of age.");
   await db.query("update ops.deliveries set outcome = 'delivered', outcome_by = $2, outcome_at = $3 where delivery_id = $1", [d.id, actor.staffId, now]);
@@ -403,7 +424,7 @@ export async function markDelivered(db: Tx, input: { deliveryId: unknown }, acto
 }
 
 export async function markFailed(db: Tx, input: { deliveryId: unknown; reason: unknown }, actor: Actor, now: Date): Promise<DeliveryView> {
-  const d = await forDriver(db, input.deliveryId, actor);
+  const d = await forDriver(db, input.deliveryId, actor, "failed");
   if (d.outcome !== null) throw new Error("This delivery is already recorded as " + d.outcome.kind + ".");
   const reason = String(input.reason ?? "").trim();
   if (reason.length < 3 || reason.length > 300) throw new Error("Say why it could not be delivered: 3 to 300 characters.");
@@ -415,8 +436,9 @@ export async function markFailed(db: Tx, input: { deliveryId: unknown; reason: u
 // ── The 7-day wipe ──────────────────────────────────────────
 
 /**
- * Blank the customer's details of every delivery done more than KEEP_DETAILS_DAYS ago: our outcome recorded, or the
- * website's state delivered, failed or cancelled with its day that long past. One audit row with how many.
+ * Blank the customer's details of every delivery done more than KEEP_DETAILS_DAYS ago: our outcome recorded that long
+ * ago, or its delivery day that long past whatever its state (an order nobody closed here, last read as waiting, is not
+ * kept for ever: refresh no longer reads its day). One audit row with how many.
  */
 export async function wipeOld(db: Tx, now: Date, actorId = "SYSTEM"): Promise<number> {
   const cutoff = new Date(now.getTime() - KEEP_DETAILS_DAYS * 86_400_000);
@@ -425,7 +447,7 @@ export async function wipeOld(db: Tx, now: Date, actorId = "SYSTEM"): Promise<nu
     `update ops.delivery_customers c set name = null, phone = null, address_line = null, unit = null, city = null, note = null, wiped_at = $1
        from ops.deliveries d
       where d.delivery_id = c.delivery_id and c.wiped_at is null
-        and ((d.outcome_at is not null and d.outcome_at < $2) or (d.website_state in ('delivered', 'failed', 'cancelled') and d.business_day < $3::date))
+        and ((d.outcome_at is not null and d.outcome_at < $2) or d.business_day < $3::date)
       returning c.delivery_id::text`,
     [now, cutoff, cutoffDay],
   );

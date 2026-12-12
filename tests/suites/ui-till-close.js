@@ -88,7 +88,7 @@ H.uiScripts().forEach(([label, js]) => {
       const w = world({ ops: true, answers: { rpcGetTillClose: READY, rpcCloseFromTill: { variance: 5.85, counted: 190 }, rpcReconcileDay: { ready: false } } });
       open(w);
       const s = w.sheets[0];
-      t.ok('the vape sheet says to close and count on the till first, and starts by asking the till', s.subtitle === 'Close and count on the till first, then confirm here' && /Asking the till for this shift/.test(s.bodyHTML));
+      t.ok('the vape sheet starts by asking the till, under the usual subtitle', s.subtitle === 'Enter sales and count cash' && /Asking the till for this shift/.test(s.bodyHTML));
       t.ok('the typed form is still there, below the box', s.bodyHTML.indexOf('id="tillCloseBox"') < s.bodyHTML.indexOf('id="closeCash"') && /id="closeCount"/.test(s.bodyHTML) && /id="closeSubmit"/.test(s.actionsHTML));
       await tick();
       t.eq('it asks the till once, for this session', named(w, 'rpcGetTillClose').map(c => c.slice(1)), [['tok', { sessionId: 'VAP-20261126-S_004' }]]);
@@ -101,6 +101,7 @@ H.uiScripts().forEach(([label, js]) => {
       const et = vm.runInContext('tillCloseHTML_', w)(Object.assign({}, READY, { figures: Object.assign({}, READY.figures, { etransferCents: 2260 }) }));
       t.ok('an e-transfer shows as its own row, said not to be in the drawer', /E-transfer \(not in the drawer\)<\/span><span[^>]*>\$22\.60/.test(et));
       t.ok('it says when the till closed, and the Z number', /Closed on the till at 11:01 p\.m\.: counted \$190\.00, expected \$184\.15\. Z 76, T1\./.test(text));
+      t.eq('once the till answers, the subtitle says to close and count on the till first', w.$('sheetSubtitle').textContent, 'Close and count on the till first, then confirm here');
       t.ok('one button, and the way back to typing', /id="tillCloseGo"[^>]*>Close with the till's figures</.test(box) && /Enter the close by hand below/.test(text));
       await w.$('tillCloseGo').onclick();
       await tick();
@@ -115,6 +116,7 @@ H.uiScripts().forEach(([label, js]) => {
       open(w);
       await tick();
       t.eq('the link switched off (or not set up): the box is empty, the typed form is the close', w.dom().$('tillCloseBox').innerHTML, '');
+      t.ok('and the subtitle does not send the cashier to the till', w.$('sheetSubtitle').textContent !== 'Close and count on the till first, then confirm here');
     }
 
     // ── Not ready: the server's words, escaped, and ask again ──

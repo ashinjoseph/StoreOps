@@ -73,6 +73,15 @@ sequenceDiagram
   note are blanked; the order, the postal code and the outcome stay. A later
   read from the website never writes them back. "Done" is our outcome
   recorded, or the website's delivered, failed or cancelled with its day past.
+  An order nobody closed (still waiting or out) is wiped once its delivery day
+  is 7 days past, so no customer's details stay forever.
+- **An order the website has cancelled** takes no ETA, no ID check and no
+  Delivered; *Could not deliver* is still allowed, to close the stop.
+- **A website row that can't be read** (no real date, a field missing) is left
+  out and the refresh says how many; a quantity not given shows as *Quantity
+  not given*, never as 0.
+- **The ETA is saved before the customer is messaged**, so a message never goes
+  out for an ETA that was not kept; the stop then says whether it was sent.
 - **A stop is in at most one approved run.** A run can't be approved when one
   of its stops is no longer waiting.
 - **Who:** a run's driver may approve or reject it and act on its stops; a
@@ -121,3 +130,6 @@ website offers the call, the screens are built and tested against the fake
 - **Dec 12, 2026: built** (card P5-07, P5-07a to P5-07d with the owner's
   flow; not live). Against the fake website; goes live when the website offers
   `GET /deliveries`. ADR-0052.
+- **Dec 12, 2026: review fixes** (not live): unreadable website rows left out
+  and counted; stale waiting orders wiped by day; cancelled orders refused;
+  approval locks the orders it checks; the ETA saved before the message.

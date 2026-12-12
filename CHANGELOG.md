@@ -3133,3 +3133,11 @@ days after a delivery is done. Built against a fake website: it goes live when t
 like any other: the e-transfer goes in its own column, counts in the day's total (Sales screen, commissions, the sales
 file's new E-transfer column) and never in the cash expected in the drawer. A typed close leaves it blank. Migration 0030.
 
+**Review fixes before these go live (Dec 12).** A code review of everything since the last production deploy found ten
+faults, nine now fixed: the Sales screen's daily bars and range total now count e-transfer, and an E-transfer tile shows
+it; the one-tap close no longer takes an earlier shift of the day, refuses a shift with no register or impossible
+times, and checks its figures before the close is written; the vape close sheet only says "close on the till first"
+when the till link is on; deliveries leave out a website row they can't read (and say how many), never show a missing
+quantity as 0, wipe an order nobody closed once its day is 7 days past, refuse ETA, ID check and Delivered on a
+cancelled order, lock the orders while a plan is approved, and save the ETA before messaging the customer. Left as it
+is: the reconcile revenue line, which is the cstore's ePOS only.

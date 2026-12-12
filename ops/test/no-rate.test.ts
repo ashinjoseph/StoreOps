@@ -487,7 +487,7 @@ describe("for every person with a rate (or a real 0), every answer and row is ex
       delete pinned[k].rateAtAttendance;
     }
     // Card P5-03 (migration 0030) added sales.etransfer_sales after this pin: blank on every row here, then left out.
-    for (const r of (now["rows"]?.["sales"] ?? []) as any[]) {
+    for (const r of ((now as any)["rows"]?.["sales"] ?? []) as any[]) {
       expect(r.etransfer_sales).toBeNull();
       delete r.etransfer_sales;
     }

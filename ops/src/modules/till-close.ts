@@ -137,6 +137,8 @@ export function figuresOf(shift: Shift, sessionFloat: number): { ok: true; figur
   const hand = " Enter the close by hand.";
   if (shift.counted === null || shift.expected === null) return { ok: false, why: "The till's shift was closed without a cash count, so there is nothing to record." + hand };
   if (shift.closed_at === null) return { ok: false, why: "The till's shift has no close time." + hand };
+  if (typeof shift.register !== "string" || shift.register.trim() === "") return { ok: false, why: "The till's shift names no register." + hand };
+  if (!(Date.parse(shift.closed_at) > Date.parse(shift.opened_at))) return { ok: false, why: "The till's shift closes before it opens." + hand };
   const c = (v: unknown): number | null => cents(v);
   const cash = c(shift.takings.cash.net_total);
   const credit = c(shift.takings.credit.net_total);
@@ -216,7 +218,9 @@ async function find(db: Db, session: tillSessions.TillSessionRecord, deps: TillD
     (await db.query<{ till_shift_id: string }>("select till_shift_id::text as till_shift_id from ops.till_close_snapshots where session_id <> $1", [session.sessionId])).map((r) => r.till_shift_id),
   );
   const theirs = read.shifts.filter((s) => s.opened_by.staff_id === link.till_staff_id && !used.has(s.shift_id));
-  const done = theirs.filter((s) => s.status !== "open");
+  // A till shift that closed before this session was opened in the app is another session's (closed by hand), never this one's.
+  const startedAt = session.startTime ? session.startTime.getTime() : 0;
+  const done = theirs.filter((s) => s.status !== "open" && (s.closed_at === null || Date.parse(s.closed_at) > startedAt));
   if (done.length === 0) {
     if (theirs.some((s) => s.status === "open")) return none(say("till_open", "Your shift is still open on the till. Close it and count the cash on the till first, then tap again."));
     return none(say("not_found", `The till has no shift for you on ${session.date}. Check the till, or enter the close by hand.`));
@@ -266,29 +270,30 @@ export async function close(db: Tx, input: CloseFromTillInput, deps: TillDeps): 
   if (f.shiftId !== input.shiftId) throw new Error("The till's figures changed since they were shown. Look at them again before closing.");
 
   const door = f.doorCashCents;
-  const result = await tillSessions.close(
-    db,
-    {
-      sessionId: session.sessionId,
-      actorId: input.actorId,
-      cashSales: f.cashCents / 100,
-      creditCard: f.creditCents / 100,
-      debitCard: f.debitCents / 100,
-      miscCash: door / 100,
-      miscNotes: door === 0 ? "" : `Delivery cash at the door, ${f.doorCashOrders} order${f.doorCashOrders === 1 ? "" : "s"} (from the till)`,
-      physicalCount: f.countedCents / 100,
-      // E-transfer, when the shift took any (a sale and its refund net to 0 still records 0: the till took one).
-      ...(f.etransferCents !== 0 || (etSalesOf(found.shift) ?? 0) !== 0 ? { etransfer: f.etransferCents / 100 } : {}),
-      notes: f.note ?? "",
-      endTime: new Date(f.closedAt),
-      fromTill: { shiftId: f.shiftId, zNumber: f.zNumber },
-      ...(input.reason === undefined ? {} : { reason: input.reason }),
-    },
-    { config: deps.config, now: new Date(deps.now.getTime() + deps.elapsedMs()) },
-  );
-  // The close's own arithmetic must have given the till's expected cash (find() checked; this is the proof).
-  if (Math.round(result.expectedCash * 100) !== f.expectedCents) throw new Error("The close worked out a different expected cash from the till's. Nothing was saved; enter the close by hand.");
-
+  const closeInput: tillSessions.CloseInput = {
+    sessionId: session.sessionId,
+    actorId: input.actorId,
+    cashSales: f.cashCents / 100,
+    creditCard: f.creditCents / 100,
+    debitCard: f.debitCents / 100,
+    miscCash: door / 100,
+    miscNotes: door === 0 ? "" : `Delivery cash at the door, ${f.doorCashOrders} order${f.doorCashOrders === 1 ? "" : "s"} (from the till)`,
+    physicalCount: f.countedCents / 100,
+    notes: f.note ?? "",
+    endTime: new Date(f.closedAt),
+    fromTill: { shiftId: f.shiftId, zNumber: f.zNumber },
+    // E-transfer, when the shift took any (a sale and its refund net to 0 still records 0: the till took one).
+    ...(f.etransferCents !== 0 || (etSalesOf(found.shift) ?? 0) !== 0 ? { etransfer: f.etransferCents / 100 } : {}),
+    ...(input.reason === undefined ? {} : { reason: input.reason }),
+  };
+  // Everything that could still refuse comes BEFORE the close, because the close sends the "till closed" message.
+  // 1. The close's own arithmetic must give the till's expected cash (find() checked; this is the proof).
+  const proof = tillSessions.closeFigures(deps.config, {
+    company: session.company, openingFloat: session.openingFloat, floatAmount: tillSessions.getExpectedFloat(deps.config, session.company), lottoExpected: 0, prevReserveCounted: null, lottoCounted: 0,
+    physicalCount: f.countedCents / 100, cashSales: closeInput.cashSales, creditCard: closeInput.creditCard, debitCard: closeInput.debitCard, miscCash: closeInput.miscCash, miscNotes: closeInput.miscNotes,
+  });
+  if (Math.round(proof.expectedCash * 100) !== f.expectedCents) throw new Error("The close works out a different expected cash from the till's. Nothing was saved; enter the close by hand.");
+  // 2. What the till said, kept (its unique shift id also stops two sessions closing from one till shift at once).
   const s = found.shift;
   await db.query(
     `insert into ops.till_close_snapshots
@@ -296,32 +301,12 @@ export async function close(db: Tx, input: CloseFromTillInput, deps: TillDeps): 
         cash_net, credit_net, debit_net, etransfer_net, other_net, door_cash_orders, door_cash_total, paid_in, paid_out, last_corrected_at, shift, fetched_at, taken_by)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23::jsonb, $24, $25)`,
     [
-      session.sessionId,
-      found.tillStoreId,
-      s.shift_id,
-      s.z_number,
-      s.register,
-      s.opened_at,
-      s.closed_at,
-      s.opened_by.staff_id,
-      s.opening_float,
-      s.expected,
-      s.counted,
-      (f.countedCents - f.expectedCents) / 100,
-      s.takings.cash.net_total,
-      s.takings.credit.net_total,
-      s.takings.debit.net_total,
-      s.takings.etransfer.net_total,
-      s.takings.other.net_total,
-      s.door_cash.orders,
-      s.door_cash.total,
-      s.cash_moves.paid_in,
-      s.cash_moves.paid_out,
-      s.last_corrected_at,
-      JSON.stringify(s),
-      new Date(deps.now.getTime() + deps.elapsedMs()),
-      input.actorId,
+      session.sessionId, found.tillStoreId, s.shift_id, s.z_number, s.register, s.opened_at, s.closed_at, s.opened_by.staff_id, s.opening_float, s.expected, s.counted,
+      (f.countedCents - f.expectedCents) / 100, s.takings.cash.net_total, s.takings.credit.net_total, s.takings.debit.net_total, s.takings.etransfer.net_total, s.takings.other.net_total,
+      s.door_cash.orders, s.door_cash.total, s.cash_moves.paid_in, s.cash_moves.paid_out, s.last_corrected_at, JSON.stringify(s), new Date(deps.now.getTime() + deps.elapsedMs()), input.actorId,
     ],
   );
+  // 3. The close itself, last.
+  const result = await tillSessions.close(db, closeInput, { config: deps.config, now: new Date(deps.now.getTime() + deps.elapsedMs()) });
   return { result, figures: f };
 }

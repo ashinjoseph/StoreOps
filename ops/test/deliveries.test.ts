@@ -119,6 +119,17 @@ describe("1. the website's deliveries are copied in, with the customer's details
     expect((await call("rpcRefreshDeliveries", "tok-cleo")).message).toMatch(/FORBIDDEN/);
   });
 
+  it("an order the website sends without a readable date is left out and said; the rest are read; a quantity not given is blank, never 0", async () => {
+    (till.state.data.deliveries[1] as any).placed_at = null;
+    (till.state.data.deliveries[2] as any).business_day = "2026-11-31";
+    delete (till.state.data.deliveries[0]!.items[1] as any).quantity;
+    const r = await ok("rpcRefreshDeliveries", "tok-admin");
+    expect([r.state, r.read]).toEqual(["ok", 2]);
+    expect(r.message).toMatch(/2 could not be read \(a date or a field missing\) and were left out\./);
+    const d = (await ok("rpcGetDeliveries", "tok-admin", { day: DAY })).deliveries.find((x: any) => x.orderNumber === "W-1041");
+    expect(d.items).toEqual([{ name: "Mango Ice 10ml", quantity: 2, barcode: "0628504000017" }, { name: "Cool Mint 10ml", quantity: null, barcode: null }]);
+  });
+
   it("the link off, or the website down: said, nothing written", async () => {
     till.down();
     expect(await ok("rpcRefreshDeliveries", "tok-admin")).toMatchObject({ state: "unreachable", read: 0 });
@@ -221,6 +232,16 @@ describe("the driver's run: ETA, ID check, delivered, could not deliver", () => 
     expect((await call("rpcMarkDelivered", "tok-cleo", { deliveryId: FAKE_DELIVERY_IDS.rowanToday })).message).toMatch(/already recorded as delivered/);
   });
 
+  it("an order the website has since cancelled: no ETA, no ID check, no Delivered; Could not deliver is still allowed", async () => {
+    till.state.data.deliveries[0]!.state = "cancelled";
+    await ok("rpcRefreshDeliveries", "tok-admin");
+    for (const m of ["rpcSetDeliveryEta", "rpcCheckDeliveryId", "rpcMarkDelivered"]) {
+      expect((await call(m, "tok-cleo", { deliveryId: FAKE_DELIVERY_IDS.rowanToday, eta: "2026-11-27T21:40:00Z" })).message, m).toMatch(/The website says order W-1041 was cancelled/);
+    }
+    expect(sent).toEqual([]);
+    expect((await ok("rpcMarkDeliveryFailed", "tok-cleo", { deliveryId: FAKE_DELIVERY_IDS.rowanToday, reason: "Cancelled by the customer" })).outcome.kind).toBe("failed");
+  });
+
   it("Could not deliver needs a reason; a manager may record it on any stop", async () => {
     expect((await call("rpcMarkDeliveryFailed", "tok-cleo", { deliveryId: FAKE_DELIVERY_IDS.ilseToday, reason: "no" })).message).toMatch(/3 to 300 characters/);
     const d = await ok("rpcMarkDeliveryFailed", "tok-manager", { deliveryId: FAKE_DELIVERY_IDS.ilseToday, reason: "Nobody home, buzzer broken" });
@@ -239,16 +260,25 @@ describe("the 7-day wipe", () => {
     expect(await wipeDeliveryDetails(() => connect(testDb.appUrl), six)).toBe(0);
     const eight = new Date(NOW.getTime() + 8 * 86_400_000);
     // ours recorded "failed" today; the website already said "delivered" for W-1039 today: both are done.
-    expect(await wipeDeliveryDetails(() => connect(testDb.appUrl), eight)).toBe(2);
+    expect(await wipeDeliveryDetails(() => connect(testDb.appUrl), eight)).toBe(3); // ours failed; the website's delivered W-1039; W-1041, still waiting, its day past
     expect(await customer(FAKE_DELIVERY_IDS.ilseToday)).toMatchObject({ name: null, phone: null, address_line: null, note: null });
     expect((await customer(FAKE_DELIVERY_IDS.ilseToday)).wiped_at).not.toBeNull();
-    expect((await customer(FAKE_DELIVERY_IDS.rowanToday)).name).toBe(FAKE_CUSTOMERS.rowan.name); // still waiting: kept
+    expect((await customer(FAKE_DELIVERY_IDS.rowanTomorrow)).name).toBe(FAKE_CUSTOMERS.rowan.name); // its day is not yet 7 days past: kept
     const d = await delivery(FAKE_DELIVERY_IDS.ilseToday);
     expect([d.order_number, d.postal_code, d.outcome]).toEqual(["W-1042", "M1E 0B2", "failed"]);
     await ok("rpcRefreshDeliveries", "tok-admin");
     expect((await customer(FAKE_DELIVERY_IDS.ilseToday)).name).toBeNull();
     expect((await ok("rpcGetDeliveries", "tok-admin", { day: DAY })).deliveries.find((x: any) => x.id === FAKE_DELIVERY_IDS.ilseToday).customer).toBeNull();
-    expect((await db.one<any>("select action, \"after\" from ops.audit_log where action = 'delivery.details_wiped'")).after).toMatch(/"count":2/);
+    expect((await db.one<any>("select action, \"after\" from ops.audit_log where action = 'delivery.details_wiped'")).after).toMatch(/"count":3/);
+  });
+
+  it("an order nobody closed here, last read as waiting, is wiped once its day is 7 days past", async () => {
+    await ok("rpcRefreshDeliveries", "tok-admin");
+    const eight = new Date(NOW.getTime() + 8 * 86_400_000);
+    await wipeDeliveryDetails(() => connect(testDb.appUrl), eight);
+    expect((await delivery(FAKE_DELIVERY_IDS.rowanToday)).website_state).toBe("waiting");
+    expect((await customer(FAKE_DELIVERY_IDS.rowanToday)).name).toBeNull();
+    expect((await customer(FAKE_DELIVERY_IDS.rowanTomorrow)).name).toBe(FAKE_CUSTOMERS.rowan.name); // its day is 7 days past only tomorrow
   });
 
   it("ops_app may not delete a delivery, a customer row or a run", async () => {

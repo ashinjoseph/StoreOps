@@ -370,6 +370,7 @@ export function tenderMixInsight(daily: readonly (Pick<Daily, "dateStr" | "total
 /** Rows to one entry per calendar day, oldest first, summed in the order the rows arrive. (buildDaily_) */
 export function buildDaily(rows: readonly DashRow[]): Daily[] {
   const map = new Map<string, Daily>();
+  const etransferByDay = new Map<string, number>();
   for (const r of rows) {
     const key = r.date ? r.date : "—";
     let d = map.get(key);
@@ -396,13 +397,15 @@ export function buildDaily(rows: readonly DashRow[]): Daily[] {
     d.debit += r.debitCardSales || 0;
     d.card += r.cardTotalSales || 0;
     d.misc += (r.miscCashSales || 0) + (r.miscCreditSales || 0) + (r.miscDebitSales || 0) + (r.miscCardSales || 0);
+    // Card P5-03: e-transfer is in the day's total (as totalForRow counts it), never in its cash or card.
+    if (r.etransferSales) etransferByDay.set(key, (etransferByDay.get(key) || 0) + r.etransferSales);
     d.sessionCount++;
     // A blank company still belongs to the day's total, so it gets a bucket.
     const c = r.company || UNASSIGNED;
     d.byCompany[c] = (d.byCompany[c] || 0) + rowTotal;
   }
   const out = [...map.values()].map((d) => {
-    d.total = roundMoney(d.cash + d.credit + d.debit + d.card + d.misc);
+    d.total = roundMoney(d.cash + d.credit + d.debit + d.card + d.misc + (etransferByDay.get(d.dateStr) || 0));
     d.cash = roundMoney(d.cash);
     d.credit = roundMoney(d.credit);
     d.debit = roundMoney(d.debit);
@@ -576,6 +579,7 @@ export async function getDashboard(db: Db, input: DashboardInput, _ctx?: { confi
 
   // `cardAll` is the tender; credit/debit are a breakdown that only some rows carry.
   const totals: Totals = { cash: 0, credit: 0, debit: 0, card: 0, cardAll: 0, misc: 0, total: 0, cashback: 0, sessionCount: rows.length, splitRows: 0, totalRows: 0 };
+  let etransferTotal = 0;
   for (const r of rows) {
     // blank: a null card column adds 0.
     totals.cash += r.cashSales || 0;
@@ -584,12 +588,15 @@ export async function getDashboard(db: Db, input: DashboardInput, _ctx?: { confi
     totals.card += r.cardTotalSales || 0;
     totals.misc += (r.miscCashSales || 0) + (r.miscCreditSales || 0) + (r.miscDebitSales || 0) + (r.miscCardSales || 0);
     totals.cashback += r.cashbackPaid || 0;
+    if (r.etransferSales) etransferTotal += r.etransferSales;
     if (r.cardSplit) totals.splitRows++;
     else totals.totalRows++;
   }
   totals.cardAll = totals.credit + totals.debit + totals.card;
-  totals.total = totals.cash + totals.credit + totals.debit + totals.card + totals.misc;
+  totals.total = totals.cash + totals.credit + totals.debit + totals.card + totals.misc + etransferTotal;
   for (const k of ["cash", "credit", "debit", "card", "cardAll", "misc", "total", "cashback"] as const) totals[k] = roundMoney(totals[k]);
+  // Card P5-03: said only when a close recorded some, so every other answer reads as before.
+  if (etransferTotal) (totals as Totals & { etransfer?: number }).etransfer = roundMoney(etransferTotal);
 
   const daily = buildDaily(rows);
 

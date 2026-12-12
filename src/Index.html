@@ -3214,7 +3214,7 @@
     const fromTill = typeof isOpsApp_ === 'function' && isOpsApp_() && company === 'vape';
     openSheet({
       title: 'Close ' + company.toUpperCase() + ' shift',
-      subtitle: fromTill ? 'Close and count on the till first, then confirm here' : 'Enter sales and count cash',
+      subtitle: 'Enter sales and count cash',
       bodyHTML:
         (fromTill ? '<div id="tillCloseBox" style="margin:0 0 12px">' + tillCloseHTML_({ state: 'asking' }) + '</div>' : '') +
         (closingFor
@@ -3633,11 +3633,13 @@
       try {
         r = await call('rpcGetTillClose', state.token, { sessionId });
       } catch (e) {
-        if (e && e.handled) return;
+        if (e && e.handled) { box.innerHTML = ''; return; }
         r = { state: 'unreachable', message: e.message || 'The till could not be asked.', figures: null };
       }
       if (!$('tillCloseBox')) return;
       box.innerHTML = tillCloseHTML_(r);
+      // Only when the till link is in use does the sheet say to close and count on the till first.
+      if (r && r.state !== 'off' && r.state !== 'not_configured' && $('sheetSubtitle')) $('sheetSubtitle').textContent = 'Close and count on the till first, then confirm here';
       if ($('tillCloseAgain')) $('tillCloseAgain').onclick = () => { haptic(); askTill(); };
       if ($('tillCloseGo')) $('tillCloseGo').onclick = async () => {
         haptic();
@@ -12740,7 +12742,7 @@
       // never vanishes partway through a range that spans a till migration —
       // a disappearing tile reads as a business that stopped taking cards.
       card('Card', t.cardAll != null ? t.cardAll : (t.credit + t.debit)) +
-      card('Misc', t.misc) + '</div>' +
+      card('Misc', t.misc) + (t.etransfer ? card('E-transfer', t.etransfer) : '') + '</div>' +
       tenderSplitNote_(t) + salesTillHostHTML_();
 
     // 2. bar chart — the ONLY per-day totals view, and the day selector.
@@ -12824,7 +12826,9 @@
               (r.card != null
                 ? ' · card ' + money(r.card)
                 : ' · cr ' + money(r.credit) + ' · db ' + money(r.debit)) +
-              (r.misc ? ' · misc ' + money(r.misc) : '') + '</div>' +
+              (r.misc ? ' · misc ' + money(r.misc) : '') +
+              // Card P5-03: only on a close from the till that took e-transfer.
+              (r.etransfer ? ' · e-transfer ' + money(r.etransfer) : '') + '</div>' +
             tillRowControl_(r) +
           '</div>';
         });
@@ -13569,7 +13573,7 @@
       '<div style="font-size:13px;overflow-wrap:anywhere">' + esc(deliveryAddress_(c)) + '</div>' +
       (c && c.note ? '<div style="font-size:12px;color:#92400e;margin-top:2px;overflow-wrap:anywhere">Note: ' + esc(c.note) + '</div>' : '') +
       (d.window ? '<div style="font-size:12px;color:#6a6e79">Window ' + esc(deliveryTime_(d.window.from)) + '–' + esc(deliveryTime_(d.window.to)) + '</div>' : '') +
-      '<div style="font-size:13px;margin-top:6px">' + d.items.map(i => esc(i.quantity + ' × ' + i.name)).join('<br>') + '</div>' +
+      '<div style="font-size:13px;margin-top:6px">' + d.items.map(i => esc((i.quantity == null ? 'Quantity not given: ' : i.quantity + ' × ') + i.name)).join('<br>') + '</div>' +
       '<div style="font-size:13px;font-weight:700;margin-top:6px">' + esc(deliveryCollect_(d.collect)) + (d.idRequired ? ' · <span style="color:#b91c1c">ID required</span>' : '') + '</div>' +
       (d.eta && d.eta.message ? '<div style="font-size:12px;color:#6a6e79;margin-top:2px">' + esc(d.eta.message) + '</div>' : '') +
       '<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">' +
