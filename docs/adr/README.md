@@ -61,7 +61,8 @@ requests and the code. Their dates are when the decision took effect.
 | [0046](0046-hours-from-tills-stop-at-the-days-midnight.md) | Hours counted from tills stop at the end of the day's own Toronto date (each till stretch clipped, the day's end no later); `actual_end` is that midnight; the till still needs a person's count; a typed correction is not capped; nothing stored rewritten | Accepted | 2026-12 |
 | [0047](0047-purchases-are-read-as-one-per-store-summary.md) | Purchases are read as one per-store summary: the old list before Dec 10, 2026, confirmed receipts from it (by the books' rule), never stored together; what either leaves out is counted and said | Accepted | 2026-12 |
 | [0048](0048-a-slip-typed-and-confirmed-in-one-step.md) | A slip typed and confirmed in one step (`rpcQuickPurchase`): the long path's three steps in one transaction; the person's choice of store decides on this path only (the exception to ADR-0027 point 2); a failed check stops it with nothing written, a reason lets it on; a photo is required | Accepted | 2026-12 |
-| [0049](0049-a-product-groups-supplier-items.md) | A product groups supplier items, with the units in each pack; the benchmark and the verdict are per unit, against the last price paid (median and best ride along); links are replaced, never changed; an assistant proposes a link and a person approves it |
+| [0049](0049-a-product-groups-supplier-items.md) | A product groups supplier items, with the units in each pack; the benchmark and the verdict are per unit, against the last price paid (median and best ride along); links are replaced, never changed; an assistant proposes a link and a person approves it | Accepted | 2026-12 |
+| [0050](0050-pdf-pages-are-drawn-by-the-page.md) | A PDF original's pages are drawn by the page, with pdf.js from the app's own files; anything that fails puts the browser's frame back | Accepted | 2026-12 |
 
 ## When to write one
 

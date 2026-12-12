@@ -8723,15 +8723,72 @@
 
   // GET an original with the session in a header; a blob URL, remembered so it is revoked later.
   // A PDF original shown in the page (Dec 11, the owner), from the blob the page has already fetched: no
-  // second download, nothing more from the server. "Open the PDF" stays below it, for the whole document in
-  // the phone's own viewer (an iPhone may show only the first page in the frame). The frame is a PDF the server
-  // checked is one when it was kept (receipts/sniff.ts), never a page of the app.
+  // second download, nothing more from the server. "Open the PDF" stays below it, for the phone's own viewer.
+  // The Operations app draws the pages itself (drawPdfPages_): an iPhone draws no PDF in a frame (the owner's
+  // screenshot, Dec 11). Apps Script keeps the browser's frame. The file is a PDF the server checked is one
+  // when it was kept (receipts/sniff.ts), never a page of the app.
   function receiptPdfHTML_(url, buttonId, height) {
-    // One block, so the button sits under the frame even in a box that lays its children out in a row.
-    return '<div style="width:100%">' +
-      '<iframe src="' + esc(url) + '" title="The PDF original" style="width:100%;height:' + esc(height || '60vh') + ';border:0;border-radius:8px;background:#fff;display:block"></iframe>' +
+    const frame = '<iframe src="' + esc(url) + '" title="The PDF original" style="width:100%;height:' + esc(height || '60vh') + ';border:0;border-radius:8px;background:#fff;display:block"></iframe>';
+    const pages = '<div class="pdf-pages" data-pdf-src="' + esc(url) + '" data-pdf-height="' + esc(height || '60vh') + '" style="width:100%;padding:8px 0;text-align:center;font-size:12px;color:#6a6e79">Loading the PDF…</div>';
+    // One block, so the button sits under the pages even in a box that lays its children out in a row.
+    return '<div style="width:100%">' + (isOpsApp_() ? pages : frame) +
       '<button class="btn-primary" id="' + esc(buttonId) + '" style="margin:10px 0">Open the PDF</button>' +
       '</div>';
+  }
+
+  // pdf.js (the pinned legacy build), served from the app's own files and loaded the first time a PDF is shown.
+  const PDF_PAGES_MAX = 10;
+  let pdfReader_ = null;
+  function loadPdfReader_() {
+    if (!pdfReader_) {
+      pdfReader_ = import('/vendor/pdfjs/pdf.min.mjs').then((lib) => { lib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.mjs'; return lib; });
+      pdfReader_.catch(() => { pdfReader_ = null; });
+    }
+    return pdfReader_;
+  }
+
+  // Each page as a picture, the box's width, at most PDF_PAGES_MAX pages; scripts in a PDF never run
+  // (isEvalSupported off, no forms). Anything that fails puts the browser's own frame back.
+  async function drawPdfPages_(box) {
+    if (!box || !isOpsApp_() || typeof box.querySelectorAll !== 'function') return;
+    for (const h of Array.from(box.querySelectorAll('[data-pdf-src]'))) {
+      if (h.getAttribute('data-drawn')) continue;
+      h.setAttribute('data-drawn', '1');
+      const url = h.getAttribute('data-pdf-src');
+      let doc = null;
+      try {
+        const lib = await loadPdfReader_();
+        const bytes = await (await fetch(url)).arrayBuffer();
+        doc = await lib.getDocument({ data: bytes, isEvalSupported: false, enableXfa: false }).promise;
+        if (!h.isConnected) continue;
+        h.textContent = '';
+        h.style.padding = '0';
+        const width = Math.max(200, h.clientWidth || 320);
+        const ratio = Math.min(window.devicePixelRatio || 1, 2);
+        const n = Math.min(doc.numPages, PDF_PAGES_MAX);
+        for (let i = 1; i <= n && h.isConnected; i++) {
+          const page = await doc.getPage(i);
+          const vp = page.getViewport({ scale: (width / page.getViewport({ scale: 1 }).width) * ratio });
+          const c = document.createElement('canvas');
+          c.width = Math.floor(vp.width);
+          c.height = Math.floor(vp.height);
+          c.style.cssText = 'width:100%;display:block;margin:0 0 6px;background:#fff;border-radius:4px';
+          c.setAttribute('aria-label', 'Page ' + i + ' of ' + doc.numPages);
+          h.appendChild(c);
+          await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+        }
+        if (doc.numPages > n && h.isConnected) {
+          const more = document.createElement('div');
+          more.style.cssText = 'padding:6px 0';
+          more.textContent = 'Pages ' + (n + 1) + ' to ' + doc.numPages + ' are not shown here: tap Open the PDF.';
+          h.appendChild(more);
+        }
+      } catch (e) {
+        if (h.isConnected) h.outerHTML = '<iframe src="' + esc(url) + '" title="The PDF original" style="width:100%;height:' + esc(h.getAttribute('data-pdf-height') || '60vh') + ';border:0;border-radius:8px;background:#fff;display:block"></iframe>';
+      } finally {
+        if (doc) doc.destroy();
+      }
+    }
   }
 
   async function fetchReceiptOriginal_(id) {
@@ -9650,6 +9707,7 @@
         const big = $('rcptBig');
         if (isPdf || String(o.type || '').indexOf('pdf') !== -1) {
           big.innerHTML = receiptPdfHTML_(url, 'rcptOpenPdf');
+          drawPdfPages_(big);
           $('rcptOpenPdf').onclick = () => { haptic(); window.open(url, '_blank', 'noopener'); };
         } else {
           big.innerHTML = '<img alt="Receipt original" src="' + esc(url) + '" style="max-width:100%;max-height:60vh;display:block">';
@@ -10269,6 +10327,7 @@
         const pdf = String(st.type || original.contentType || it.contentType || '').indexOf('pdf') !== -1;
         if (pdf) {
           big.innerHTML = receiptPdfHTML_(st.url, 'rcptOpenPdf', '50vh');
+          drawPdfPages_(big);
           $('rcptOpenPdf').onclick = () => { haptic(); window.open(st.url, '_blank', 'noopener'); };
         } else big.innerHTML = '<img alt="Receipt original" src="' + esc(st.url) + '" style="max-width:100%;max-height:45vh;display:block">';
       } catch (e) {
@@ -10385,6 +10444,7 @@
     }
     if (String(st.type || st.it.contentType || '').indexOf('pdf') !== -1) {
       box.innerHTML = receiptPdfHTML_(st.url, 'rvOpenPdf', st.large ? '75vh' : '45vh');
+      drawPdfPages_(box);
       $('rvOpenPdf').onclick = () => { haptic(); window.open(st.url, '_blank', 'noopener'); };
     } else {
       box.innerHTML = '<img alt="Receipt original" src="' + esc(st.url) + '" style="width:100%;display:block">';
@@ -10397,7 +10457,8 @@
     st.other = ((rv.draft.amounts || {}).other || []).map(o => ({ label: o.label, amount: o.amount, kind: o.kind || '', taxed: o.taxed === true ? 'yes' : o.taxed === false ? 'no' : '' }));
     const bodyHTML =
       '<div class="rv-wrap" style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start">' +
-        '<div style="flex:1 1 320px;min-width:0;position:sticky;top:0;z-index:2;background:#fff;padding-bottom:6px">' +
+        // Pinned only beside the fields on a wide screen; on a phone it scrolls away (Dec 11, the owner: it covered the fields).
+        '<div style="flex:1 1 320px;min-width:0;' + (window.innerWidth >= 760 ? 'position:sticky;top:0;z-index:2;' : '') + 'background:#fff;padding-bottom:6px">' +
           receiptPrintNotice_(st.it) +
           (st.it.email && !st.it.email.print ? receiptEmailLines_(st.it) : '') +
           '<button class="payroll-btn payroll-btn-secondary" id="rvHide" style="width:100%;padding:6px;font-size:12px;margin-bottom:4px">' + (st.hidden ? 'Show the original' : 'Hide the original') + '</button>' +
@@ -11049,6 +11110,7 @@
         const box = $('rbOrig');
         if (o.type === 'application/pdf') {
           box.innerHTML = receiptPdfHTML_(url, 'rbOpenPdf');
+          drawPdfPages_(box);
           $('rbOpenPdf').onclick = () => { haptic(); window.open(url, '_blank', 'noopener'); };
         } else box.innerHTML = '<img alt="Receipt original" src="' + esc(url) + '" style="width:100%;display:block">';
       } catch (e) { const box = $('rbOrig'); if (box) box.textContent = e.message; }

@@ -17,3 +17,4 @@ ops/public/index.html
 ops/src/public/templates.generated.ts
 !.dev.vars.example
 .wrangler/
+ops/public/vendor/

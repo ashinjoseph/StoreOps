@@ -1496,6 +1496,12 @@ Read from the code and the platforms' documentation, not yet tried on a phone:
 
 ## History
 
+- **Dec 12, 2026: an iPhone shows a PDF's pages.** The frame was blank on the
+  owner's iPhone, so the Operations app now draws each page itself with pdf.js
+  from the app's own files (at most ten; the browser's frame if it fails).
+  On a phone the original no longer stays pinned over the fields while you
+  scroll; it stays beside them only on a wide screen.
+  [ADR-0050](../adr/0050-pdf-pages-are-drawn-by-the-page.md).
 - **Dec 11, 2026: "Review the next one" shows a PDF as a PDF.** The next
   original was opened knowing only its id, so the review drew a PDF as a
   broken photo and titled it "Receipt original". The review now takes the

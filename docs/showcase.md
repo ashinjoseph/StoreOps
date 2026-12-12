@@ -20,7 +20,7 @@ the real source, and every one was seen failing before it was kept.
 | Client | one 12k-line single-page app + two public pages |
 | Data | 27 tabs, every change audited |
 | Quality | 55+ test suites, 5,000+ assertions, CI on every push |
-| Docs | 22 component pages, 49 ADRs, generated schema and screenshots |
+| Docs | 22 component pages, 50 ADRs, generated schema and screenshots |
 
 ## The tour
 

@@ -17,7 +17,7 @@
 const H = require('./_lib/harness');
 const t = H.suite('A reading to the books in one step (Dec 11)');
 
-const NEEDED = ['esc', 'money', 'receiptPdfHTML_', 'receiptForeign_', 'receiptAmount_', 'rpcCodeOf_', 'plainRpcMessage_', 'purchaseErr_',
+const NEEDED = ['esc', 'money', 'receiptPdfHTML_', 'drawPdfPages_', 'receiptForeign_', 'receiptAmount_', 'rpcCodeOf_', 'plainRpcMessage_', 'purchaseErr_',
   'readingStoreOf_', 'readingStoreName_', 'readingConfirmHTML_', 'readingAddLabel_', 'openReadingConfirm_', 'submitReading_'];
 const ORIGINAL = 'ro0123456789abcdef01234567';
 const NEXT = 'ro76543210fedcba9876543210';
@@ -53,7 +53,12 @@ H.uiScripts().forEach(([label, js]) => {
         const re = new RegExp('<[^>]*data-' + m[1] + '="([^"]*)"[^>]*>', 'g');
         const out = [];
         let x;
-        while ((x = re.exec(String(this.innerHTML))) !== null) out.push({ dataset: { [key]: unq(x[1]) }, onclick: null });
+        while ((x = re.exec(String(this.innerHTML))) !== null) {
+          const attrs = { ['data-' + m[1]]: unq(x[1]) };
+          const hd = /data-pdf-height="([^"]*)"/.exec(x[0]);
+          if (hd) attrs['data-pdf-height'] = unq(hd[1]);
+          out.push({ dataset: { [key]: unq(x[1]) }, onclick: null, isConnected: true, outerHTML: x[0], getAttribute: n => (n in attrs ? attrs[n] : null), setAttribute: (n, v) => { attrs[n] = String(v); } });
+        }
         (this.wired = this.wired || {})[sel] = out;
         return out;
       },
@@ -115,7 +120,8 @@ H.uiScripts().forEach(([label, js]) => {
     t.ok(label + ': one button that says what it does; the full review beside it', /id="rdAdd">Add to Fictional &lt;i&gt;Vape&lt;\/i&gt; Co&#39;s books</.test(w.actions()) && /id="rdFull">Check every field</.test(w.actions()));
     t.ok(label + ': no reason box when nothing failed', !/id="rdReason"/.test(b));
     t.ok(label + ': no lines read is said: it adds nothing to the price history', /Lines<\/span><span[^>]*><span style="color:#b45309">none read: adds nothing to the price history/.test(b));
-    t.ok(label + ': the PDF is shown in the sheet, with "Open the PDF" below it', /<iframe src="blob:fictional" title="The PDF original"/.test(w.els.rcptBig.innerHTML) && /id="rcptOpenPdf"/.test(w.els.rcptBig.innerHTML));
+    // Dec 11 (an iPhone draws no PDF in a frame): the Operations app draws the pages itself, "Open the PDF" under them.
+    t.ok(label + ': the PDF\'s pages are drawn in the sheet (Operations app), with "Open the PDF" below them', /<div class="pdf-pages" data-pdf-src="blob:fictional"[^>]*>Loading the PDF…<\/div><button class="btn-primary" id="rcptOpenPdf"/.test(w.els.rcptBig.innerHTML) && w.els.rcptBig.innerHTML.indexOf('<iframe') === -1);
 
     // ── Added: one call, a toast, the next one opens ──
     await w.add();
@@ -127,6 +133,10 @@ H.uiScripts().forEach(([label, js]) => {
     const n = world({ reviews: { [ORIGINAL]: RV({ draft: Object.assign({}, RV().draft, { business: { key: null } }) }) }, answers: { rpcConfirmReading: { done: true, receipt: { businessName: 'Fictional Corner Mart', supplier: 'X', total: '1.00' }, next: null } } });
     await n.fns.openReadingConfirm_({ id: ORIGINAL });
     t.ok(label + ': no store: the button asks for one and is off', /id="rdAdd" disabled>Choose the store</.test(n.actions()) && !/class="payroll-btn" data-reading-store/.test(n.body()));
+    // The reader is not part of this test (loadPdfReader_ is not lifted): a reader that fails puts the browser's frame back.
+    await new Promise(r => setTimeout(r, 0));
+    const held = ((w.els.rcptBig.wired || {})['[data-pdf-src]'] || [])[0];
+    t.ok(label + ': a PDF the reader cannot draw falls back to the browser\'s frame, same blob, same height', !!held && /^<iframe src="blob:fictional" title="The PDF original" style="width:100%;height:50vh;/.test(held.outerHTML));
     n.els.sheetBody.wired['[data-reading-store]'].find(x => x.dataset.readingStore === 'cstore').onclick();
     t.ok(label + ': a tap on a store: on, and the button says it', /class="payroll-btn" data-reading-store="cstore"/.test(n.body()) && /id="rdAdd">Add to Fictional Corner Mart&#39;s books</.test(n.actions()));
     await n.add();

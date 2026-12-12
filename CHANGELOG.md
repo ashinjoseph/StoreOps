@@ -3098,3 +3098,8 @@ place or deleted. ADR-0049. Not built yet: camera barcode scanning, working offl
 its id, so a PDF was drawn as a broken photo under the title "Receipt original". The review now reads the
 original's name and kind from the server, and the fetched file's own kind decides frame or photo. "Open the PDF"
 sits under the frame instead of beside it.
+
+**An iPhone shows a PDF receipt's pages, and the original no longer covers the fields (Dec 12).** The PDF frame was
+blank on an iPhone. The Operations app now draws each page (up to ten) with pdf.js, served from the app's own files
+and loaded the first time a PDF is shown; if that fails the browser's frame comes back. In the review on a phone,
+the original scrolls away with the page instead of staying pinned over the fields. ADR-0050.

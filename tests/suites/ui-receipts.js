@@ -109,7 +109,7 @@ const SCREEN = ['receiptSizeText_', 'receiptBusinessLabel_', 'receiptWhen_', 're
   'loadBusinessesTab', 'businessSignText_', 'businessCardHTML_', 'renderBusinessesTab', 'openBusinessEditSheet_', 'openBusinessSignSheet_',
   'legacyCents_', 'legacySupplierHTML_', 'legacySortedWords_', 'legacySpellingHTML_', 'legacyRowHTML_', 'legacyHTML_', 'legacyLoad_', 'legacyToggle_', 'legacyWire_', 'openLegacySpellingSheet_',
   // Card S6: the plain-words path of the file routes, the required marks and the early refusal, the pre-choices, a statement filed in one step.
-  'receiptFetchFailed_', 'receiptRequiredHTML_', 'receiptFieldErrHTML_', 'receiptEntryMissing_', 'receiptPreChosen_', 'receiptSheetToTop_', 'fileReceiptNotCounted_', 'receiptPdfHTML_',
+  'drawPdfPages_', 'receiptFetchFailed_', 'receiptRequiredHTML_', 'receiptFieldErrHTML_', 'receiptEntryMissing_', 'receiptPreChosen_', 'receiptSheetToTop_', 'fileReceiptNotCounted_', 'receiptPdfHTML_',
   // Dec 11: a reading to the books in one step.
   'readingStoreOf_', 'readingStoreName_', 'readingConfirmHTML_', 'readingAddLabel_', 'openReadingConfirm_', 'submitReading_'];
 const CALLS = ['rpcGetReceiptInbox', 'rpcSetReceiptAside', 'rpcSetReceiptBusiness', 'rpcGetBusinesses', 'rpcUpdateBusiness', 'rpcAddBusinessSign', 'rpcRemoveBusinessSign', 'rpcGetReceiptDraft', 'rpcEnterReceiptDraft',
@@ -198,6 +198,8 @@ H.uiScripts().forEach(([label, js]) => {
       rpcCache: { clear: () => { w.cacheCleared = (w.cacheCleared || 0) + 1; } },
       TTL_LIVE: 60000,
       TTL_SEMI: 300000,
+      // The receipts screen as the Apps Script page draws a PDF (the frame); the Operations app's drawn pages are ui-confirm-reading's and the browser check's.
+      isOpsApp_: () => false,
       localStorage: storage,
       sessionStorage: storage,
       fetch: async (url, init) => {

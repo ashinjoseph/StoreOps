@@ -23,7 +23,7 @@
 //      (doGet serves it with no injected values); the build still refuses to
 //      emit any "<?", because the Apps Script template engine opens a
 //      scriptlet on "<?" even inside a JS string or comment.
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -184,8 +184,20 @@ export function buildUi({ write = false, source } = {}) {
   if (write) {
     mkdirSync(dirname(OUT), { recursive: true });
     writeFileSync(OUT, html);
+    copyPdfReader();
   }
   return html;
+}
+
+// The PDF reader (Dec 11, the owner: an iPhone draws no PDF in a frame). The page draws a PDF original's pages
+// itself with pdf.js, served from the app's own files (public/vendor/pdfjs, built, not committed), fetched only
+// when a PDF is first shown. The legacy build, for older iPhones. The version is pinned in package.json.
+export const PDF_READER_FILES = ["pdf.min.mjs", "pdf.worker.min.mjs"];
+export const PDF_READER_DIR = resolve(HERE, "../public/vendor/pdfjs");
+function copyPdfReader() {
+  const from = resolve(HERE, "../node_modules/pdfjs-dist/legacy/build");
+  mkdirSync(PDF_READER_DIR, { recursive: true });
+  for (const f of PDF_READER_FILES) copyFileSync(resolve(from, f), resolve(PDF_READER_DIR, f));
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
