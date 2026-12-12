@@ -45,6 +45,8 @@ const READ = new Set([
   "rpcFindItems", "rpcGetReceiptEmails",
   // rpcGetTillLink stamps till_staff_links.last_seen_at (a table 0022 did not change); its suite runs it as ops_app.
   "rpcGetTillLink",
+  // card P5-03: the till's own figures for an open vape till, nothing written
+  "rpcGetTillClose",
 ]);
 
 /**
@@ -71,6 +73,8 @@ const COVERED: Record<string, string> = {
   rpcUpdateBusiness: "test/businesses.test.ts", rpcAddBusinessSign: "test/businesses.test.ts", rpcRemoveBusinessSign: "test/businesses.test.ts",
   rpcSetTillStore: "test/till-link.test.ts", rpcLinkTillStaff: "test/till-link.test.ts", rpcUnlinkTillStaff: "test/till-link.test.ts",
   rpcRunBackupNow: "test/backup-run.test.ts",
+  // Card P5-03: the vape close from the till, through the router as ops_app (writes its own snapshot table, 0028, and the close's usual rows).
+  rpcCloseFromTill: "test/till-close.test.ts",
   // Card R6: cancels and proposes bonuses (bonuses.status and notes, inserts): no grant changed for it.
   rpcRecalculateCommissionWeek: "test/commission-recalc.test.ts",
   rpcEnterReceiptDraft: "test/receipt-drafts.test.ts", rpcSaveReceiptCorrection: "test/receipt-review.test.ts", rpcConfirmReceipt: "test/receipt-review.test.ts",

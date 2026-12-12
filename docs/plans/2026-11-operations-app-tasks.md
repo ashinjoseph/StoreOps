@@ -81,7 +81,7 @@ hand one out.
 | P5-01 | Stores and staff assignments | T2 | P4-05 | security | todo |
 | P5-02a | Till link: the client and a fake till (switched off) | T2 | | security | done (nine questions for the till side, in the card) |
 | P5-02b | Till link: people and stores matched, key expiry | T2 | P5-02a, P4-11 | security | done (switched off; five questions for the till side, in the card) |
-| P5-03 | Vape close from the till snapshot | T2 | P5-02b, P4-05 | money | todo (goes live only after the switch has settled) |
+| P5-03 | Vape close from the till snapshot | T2 | P5-02b, P4-05 | money | built Dec 12 on the working branch, not merged: one tap from the till's closed shift, snapshot kept, ADR-0051. Not yet: e-transfer and door-cash columns (such shifts are typed), the later-correction flag, the driver handover |
 | P5-03b | Sales by channel: in store, online, delivery | T2 | P5-02b | | done (switched off; five questions for the till side, in the card) |
 | P5-04 | LLM gateway: free model first, Claude behind a flag | T2 | P4-05 | security | postponed (the owner, Nov 27: assistants through MCP first) |
 | P5-05a | Receipt drafts: what was read off a receipt, checked by the app | T3 | P5-12b | money | done (kinds of receipt it does not hold well, for the owner, in the card) |

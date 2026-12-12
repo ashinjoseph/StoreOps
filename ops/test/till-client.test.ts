@@ -905,7 +905,8 @@ describe("the client has exactly four callers (the till link's and the sales-by-
   // two). The till link's own: the module that makes the reads and the handler that gives it a timer and a
   // clock; and sales by channel's: its module (one dailySales read) and its handler (the input's days).
   // Adding a caller is a decision to be made on purpose: it is a change to this list, and to ADR-0024.
-  const CALLERS = ["src/modules/sales-channels.ts", "src/modules/till-link.ts", "src/rpc/handlers/sales-channels.ts", "src/rpc/handlers/till-link.ts"];
+  // Card P5-03 adds the vape close from the till: its module (one listShifts read, for the session's day).
+  const CALLERS = ["src/modules/sales-channels.ts", "src/modules/till-close.ts", "src/modules/till-link.ts", "src/rpc/handlers/sales-channels.ts", "src/rpc/handlers/till-link.ts"];
 
   /** Every file outside till/ that imports the client, its index, the fake, the types or the days, or names a thing only a caller uses. */
   function callersOf(files: string[]): string[] {

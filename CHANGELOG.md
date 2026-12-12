@@ -3112,3 +3112,11 @@ file** opens the phone's share sheet (Save to Files, Numbers, Excel); on a compu
 **The Purchases card says what it compares with (Dec 12).** Under December's total the line "Nov 1–11: $… −3% · all
 of Nov: $…" read as if it were about November. It now says "3% less than the same days last month (Nov 1–11: $…)"
 and, on its own line, "All of November 2026: $…"; a past month reads "12% more than October 2026 ($…)".
+
+**The vape close reads the till's own close (Dec 12; card P5-03, not yet live).** The vape cashier counted the
+drawer on the till and then typed the till's figures again, rounded to the dollar. Now the close sheet asks the
+till: when the shift is closed and counted there, it shows the till's figures to the cent (cash, credit, debit,
+delivery cash at the door, float, expected, counted, variance) and **Close with the till's figures** records them
+in one tap. The day's hours end at the till's close. What the till said is kept, never changed. A shift the app
+can't record exactly (still open on the till, no count, an e-transfer, cash paid in or out, a different float) is
+refused in words and typed as before. Migration 0028; ADR-0051.

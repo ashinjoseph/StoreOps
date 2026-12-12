@@ -19,7 +19,7 @@ const H = require('./_lib/harness');
 const DOM = require('./_lib/dom');
 const t = H.suite('A failed call: plain words, the sheet and its figures kept, sign in again in place');
 
-const NEEDED = ['esc', 'money', 'moneyInput', 'wireMoneyInputs', 'isOpsApp_', 'isReadMethod_', 'call', 'rpcCodeOf_', 'plainRpcMessage_', 'sheetIsOpen_', 'handleRpcError', 'closeShiftForm', 'deviceTokensKept_', 'deviceTokenFor_', 'keepDeviceToken_', 'opsHidePin_'];   // opsHidePin_ (card S3): the in-place sign-in hides its PIN box
+const NEEDED = ['esc', 'money', 'moneyInput', 'wireMoneyInputs', 'isOpsApp_', 'isReadMethod_', 'call', 'rpcCodeOf_', 'plainRpcMessage_', 'sheetIsOpen_', 'handleRpcError', 'closeShiftForm', 'tillCloseHTML_', 'deviceTokensKept_', 'deviceTokenFor_', 'keepDeviceToken_', 'opsHidePin_'];   // opsHidePin_ (card S3): the in-place sign-in hides its PIN box
 const ASYNC = ['failedCall_', 'signInAgainInPlace_'];
 const tick = () => new Promise(r => setImmediate(r));
 const jobs = [];
@@ -64,6 +64,9 @@ H.uiScripts().forEach(([label, js]) => {
       if (name === 'withFailureHandler') return fn => run(success, fn);
       return (...args) => {
         w.calls.push([name, ...args]);
+        // Card P5-03: the vape sheet asks the till first; these checks are about the typed close, so the till's
+        // link reads as switched off and the scripted answers are kept for the calls they are written for.
+        if (name === 'rpcGetTillClose') { Promise.resolve().then(() => success && success({ state: 'off', message: '', figures: null })); return; }
         const a = answers.length ? answers.shift() : { ok: true, result: {} };
         const ans = typeof a === 'function' ? a(name, args) : a;
         Promise.resolve().then(() => { if (ans.ok) success && success(ans.result); else failure && failure(new Error(ans.message)); });
@@ -104,7 +107,7 @@ H.uiScripts().forEach(([label, js]) => {
       t.ok('same person: the very same close is sent again with the new token, and the figures are the ones typed', closes.length === 2 && closes[1][1] === 'tok2' && JSON.stringify(closes[1].slice(2)) === JSON.stringify(closes[0].slice(2)));
       t.ok('and it worked: the sheet closes, the person is told, nothing was lost, the form is gone', w.closed === 1 && w.toasts.some(x => /VAPE closed · variance \$0\.00/.test(x[0])) && !o._attached && w.body.children.length === 0);
       t.ok('the new sign-in is kept (token and person) for the rest of the session', w.state.token === 'tok2' && w.stored.storeops_token === 'tok2' && JSON.parse(w.stored.storeops_me).staffId === 'S_003' && w.left === 0);
-      t.eq('the calls, in order', w.calls.map(c => c[0]), ['rpcCloseShift', 'rpcGetActiveStaffForLogin', 'rpcLogin', 'rpcCloseShift', 'rpcReconcileDay']);
+      t.eq('the calls, in order', w.calls.map(c => c[0]).filter(n => n !== 'rpcGetTillClose'), ['rpcCloseShift', 'rpcGetActiveStaffForLogin', 'rpcLogin', 'rpcCloseShift', 'rpcReconcileDay']);
     }
 
     // ── The sign-in over the sheet is a known phone's sign-in too (cards R1 and R3 together) ──

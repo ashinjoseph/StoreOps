@@ -85,7 +85,7 @@ const HOSTILE = '<img src=x onerror="alert(1)">';
 
     // ── A message that was not sent ──
     {
-      const NEEDED = ['esc', 'money', 'moneyInput', 'wireMoneyInputs', 'isOpsApp_', 'openShiftForm', 'closeShiftForm', 'notSentToast_', 'sendFailedWords_', 'sendFailedCause_', 'sendFailedDetail_', 'handleRpcError'];
+      const NEEDED = ['esc', 'money', 'moneyInput', 'wireMoneyInputs', 'isOpsApp_', 'openShiftForm', 'closeShiftForm', 'tillCloseHTML_', 'notSentToast_', 'sendFailedWords_', 'sendFailedCause_', 'sendFailedDetail_', 'handleRpcError'];
       const lifted = 'const SEND_FAILED_ = ' + /const SEND_FAILED_ = (\{[\s\S]*?\n  \});/.exec(js)[1] + ';\n' + NEEDED.map(n => (n === 'notSentToast_' ? 'async ' : '') + H.fnSource(js, n)).join('\n\n');
       const FIGS = d => { d.type('closeCash', '150'); d.type('closeCredit', '60'); d.type('closeDebit', '40'); d.type('closeMiscCash', '5'); d.type('closeCount', '210'); };
       const world = (ops, role, answers) => {

@@ -378,6 +378,50 @@ database. In the Operations app the card now says whose it is and since when
   screen never uses it for someone else's till
   ([ADR-0036](../adr/0036-closing-someone-elses-till-is-its-own-call-with-a-reason.md)).
 
+## The vape close from the till (Operations app)
+
+The vape cashier closes and counts on the till, as they already do. The app's
+close sheet then asks the till for that shift and, when it is closed and
+counted, shows its figures to the cent with one button, **Close with the
+till's figures**. Nothing is typed. The typed form stays underneath for
+anything the till can't give
+([ADR-0051](../adr/0051-the-vape-close-reads-the-tills-own-close.md)).
+
+- **Which shift:** the matched till store's shifts of the session's day, opened
+  by the till login matched to the cashier (Staff, *Till logins*), not used by
+  another close. With several, the one opened nearest the session's start.
+- **What is recorded:**
+
+  | Close field | From the till |
+  |---|---|
+  | Cash sales | cash takings, net of refunds |
+  | Credit, debit | credit and debit takings, net |
+  | Misc cash | the delivery cash at the door, with the note *Delivery cash at the door, N orders (from the till)* |
+  | Cash counted | the till's count |
+  | End time (and so the day's hours) | the till's close time |
+  | Notes | the till's close note |
+
+  The close's arithmetic is unchanged. The close is made only when it gives the
+  till's own expected cash to the cent.
+- **Refused in words, typed by hand instead:**
+  - the till's shift still open ("close it and count the cash on the till first");
+  - no shift for that person that day, or the person not matched to a till login;
+  - closed without a count (never read as $0);
+  - an e-transfer or "other" payment, which the sales row has no column for yet;
+  - money paid in or out of the drawer;
+  - a float or an expected cash that differs from the app's;
+  - the till not answering within 8 seconds;
+  - the link switched off. Then the box shows nothing and the sheet is the typed form.
+- **Who:** the cashier who opened the till, or an admin or manager. For someone
+  else's till a manager or admin gives a reason, as for *Close for <name>*.
+- **What is kept:** the shift as the till sent it, in
+  `ops.till_close_snapshots`, once, never changed. The `till.close` audit row
+  carries `fromTill` (shift id, Z number, close time). Nothing is written to
+  the till.
+- **Calls:** `rpcGetTillClose` (reads, writes nothing) and `rpcCloseFromTill`,
+  both the Operations app's own (`ops/contracts/rpc-ops.json`).
+- The cstore close, and Apps Script's, are unchanged.
+
 ## A till left open past midnight (Operations app)
 
 Card K9, the owner on Dec 11 ([ADR-0046](../adr/0046-hours-from-tills-stop-at-the-days-midnight.md)):
@@ -470,6 +514,8 @@ button enabled. Apps Script keeps its old `call`.
 
 | Suite | Holds down |
 |---|---|
+| `ui-till-close` | the vape close from the till on the page: the box, the figures to the cent, one tap sending the session and the till shift shown, a manager's reason, the server's words for every other answer, nothing in Apps Script or on the cstore sheet |
+| `ops/test/till-close.test.ts` | through the router against a real database and the fake till: which shift, what is recorded (cash, cards, door cash, count, end time), each refusal with nothing written, the snapshot insert-only, who may |
 | `lotto-payout` | netting, reserve fed from two counts, no double-counted top-up, the two guards |
 | `sales-cards` | the two card shapes and one continuous total |
 | `ui-close-sheet` | the form as shipped: sign button, which inputs strip a minus, the live summary |
@@ -492,6 +538,11 @@ button enabled. Apps Script keeps its old `call`.
 
 ## History
 
+- **Dec 12, 2026: the vape close reads the till's own close** (card P5-03).
+  The cashier counts once, on the till; the sheet shows the till's figures to
+  the cent and closes with one tap; hours end at the till's close; the till's
+  answer is kept. Anything the app can't record exactly is typed as before.
+  [ADR-0051](../adr/0051-the-vape-close-reads-the-tills-own-close.md).
 - **K9 (Dec 11, the owner):** a till left open past midnight stops paying at
   that midnight; the till still closes with a person's count, and My Shift says
   it needs one ([ADR-0046](../adr/0046-hours-from-tills-stop-at-the-days-midnight.md)).

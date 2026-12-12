@@ -19,7 +19,7 @@ const ROLES = ['admin', 'manager', 'payroll_admin', 'employee'];
 const HOSTILE = '<img src=x onerror="alert(1)">';
 const pending = [];
 const NEEDED = ['esc', 'money', 'fmtDate', 'fmtTime', 'fmtDuration', 'isOpsApp_', 'torontoWall_', 'torontoToday_', 'sinceText_', 'overnightText_', 'withCloseFor_', 'moneyInput', 'wireMoneyInputs',
-  'renderShiftCard', 'renderShiftTab', 'loadShiftTab', 'closeShiftForm', 'cacheFresh', '_ckey', 'handleRpcError'];
+  'renderShiftCard', 'renderShiftTab', 'loadShiftTab', 'closeShiftForm', 'tillCloseHTML_', 'cacheFresh', '_ckey', 'handleRpcError'];
 
 const card = (company, st, extra) => Object.assign({ company, state: st, authorized: true, expectedFloat: company === 'cstore' ? 250 : 100, cardSplit: true,
   detail: st === 'open_by_other' ? { staffName: 'Jordan Reyes', startTime: '2026-12-04T14:02:00.000Z' } : st === 'open_by_me' ? { sessionId: 'S1', startTime: '2026-12-05T14:00:00.000Z', openingFloat: 100 } : null }, extra || {});

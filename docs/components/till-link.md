@@ -43,6 +43,11 @@ between Operations' people and stores and the till's, four admin-only calls, the
 Staff screen's *Till logins* section, and the key-expiry warning on the Staff
 and Settings screens (below).
 
+**What is built (card P5-03, Dec 12):** the vape close from the till's own
+close: the till's figures to the cent, one tap, a snapshot kept
+([shifts and close](shifts-and-close.md#the-vape-close-from-the-till-operations-app),
+[ADR-0051](../adr/0051-the-vape-close-reads-the-tills-own-close.md)).
+
 **What is built (card P5-03b):** the first read of figures: the Sales screen's
 *From the till* section, the vape till's sales by channel (in store, online,
 delivery) beside what cashiers entered, from one new read-only call
@@ -527,6 +532,8 @@ the tests, which is also what keeps the hand-written `types.ts` honest.
 
 ## History
 
+- **Dec 12, 2026: the vape close reads the till's closed shift** (card P5-03):
+  a fourth caller of the client, `modules/till-close.ts`, one `listShifts` read.
 - **Nov 2026 (card P5-02a):** the client, the fake till and its clock, the
   settings `till_enabled`, `till_api_url`, `till_key_expires_on` and the secret
   `TILL_API_KEY`, all off and called by nothing

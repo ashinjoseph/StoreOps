@@ -63,6 +63,7 @@ requests and the code. Their dates are when the decision took effect.
 | [0048](0048-a-slip-typed-and-confirmed-in-one-step.md) | A slip typed and confirmed in one step (`rpcQuickPurchase`): the long path's three steps in one transaction; the person's choice of store decides on this path only (the exception to ADR-0027 point 2); a failed check stops it with nothing written, a reason lets it on; a photo is required | Accepted | 2026-12 |
 | [0049](0049-a-product-groups-supplier-items.md) | A product groups supplier items, with the units in each pack; the benchmark and the verdict are per unit, against the last price paid (median and best ride along); links are replaced, never changed; an assistant proposes a link and a person approves it | Accepted | 2026-12 |
 | [0050](0050-pdf-pages-are-drawn-by-the-page.md) | A PDF original's pages are drawn by the page, with pdf.js from the app's own files; anything that fails puts the browser's frame back | Accepted | 2026-12 |
+| [0051](0051-the-vape-close-reads-the-tills-own-close.md) | The vape close reads the till's own close: the cash is counted once, on the till; one tap records the till's figures to the cent; anything else is typed by hand | Accepted | 2026-12 |
 
 ## When to write one
 

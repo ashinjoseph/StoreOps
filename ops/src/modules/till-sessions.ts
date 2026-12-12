@@ -374,6 +374,14 @@ export interface CloseInput {
   notes?: unknown;
   /** Why a manager or admin closes someone else's till (3 to 300 characters; checked when given, kept on the audit row). */
   reason?: unknown;
+  /**
+   * When the till itself was closed (card P5-03, the vape close from the till): the session's end time, and so
+   * the day's hours, are the till's close, not the moment this close was recorded. Must be after the session's
+   * start and not after now. Absent: now, as always.
+   */
+  endTime?: Date;
+  /** Card P5-03: what the audit row says the figures came from (the till's shift id and z number). */
+  fromTill?: { shiftId: string; zNumber: number | null };
 }
 
 export interface CloseResult {
@@ -546,11 +554,18 @@ export async function close(db: Tx, input: CloseInput, deps: TillDeps): Promise<
   const physicalCount = input.physicalCount;
   const actorId = String(input.actorId);
   const now = deps.now;
+  if (input.endTime !== undefined && (!(input.endTime instanceof Date) || Number.isNaN(input.endTime.getTime()) || input.endTime.getTime() > now.getTime())) {
+    throw new Error("The close time must be a real moment, not after now.");
+  }
 
   if (typeof input.sessionId === "string") await lockRow(db, "till_sessions", input.sessionId);
   const session = await getById(db, input.sessionId);
   if (!session) throw new Error("Session not found: " + String(input.sessionId));
   if (session.status !== "open") throw new Error("Session is not open (status: " + session.status + ")");
+  const endTime = input.endTime ?? now;
+  if (input.endTime !== undefined && session.startTime && endTime.getTime() <= session.startTime.getTime()) {
+    throw new Error("The till was closed before this till was opened in the app: close it by hand.");
+  }
 
   // Only the cashier who opened, OR an admin/manager, can close
   if (session.staffId !== actorId) {
@@ -613,7 +628,7 @@ export async function close(db: Tx, input: CloseInput, deps: TillDeps): Promise<
     "closing_variance = $7",
     "variance_status = $8",
   ];
-  const params: unknown[] = [session.sessionId, now, countStored, f.floatStored, cashRemoved, roundMoney(expectedCash), variance, varianceStatus];
+  const params: unknown[] = [session.sessionId, endTime, countStored, f.floatStored, cashRemoved, roundMoney(expectedCash), variance, varianceStatus];
   if (input.notes) {
     params.push(String(input.notes));
     sets.push(`notes = $${params.length}`);
@@ -641,6 +656,7 @@ export async function close(db: Tx, input: CloseInput, deps: TillDeps): Promise<
         lottoTopupFromTill: lottoOn ? roundMoney(lottoTopup) : null,
         lottoReserveNote: lottoNote,
         ...(closedForReason === null || session.staffId === actorId ? {} : { closedForStaffId: session.staffId }),
+        ...(input.fromTill ? { fromTill: { shiftId: input.fromTill.shiftId, zNumber: input.fromTill.zNumber, closedAt: endTime.toISOString() } } : {}),
       },
       ...(closedForReason === null ? {} : { details: closedForReason }),
     },

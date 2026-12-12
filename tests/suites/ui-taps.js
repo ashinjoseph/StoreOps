@@ -94,7 +94,7 @@ H.uiScripts().forEach(([label, js]) => {
     }
 
     // ── 3. A world: the page's own functions over the REAL transport, a scripted fetch and a clock ──
-    const NEEDED = ['isOpsApp_', 'isReadMethod_', 'call', 'rpcCodeOf_', 'plainRpcMessage_', 'sheetIsOpen_', 'leaveApp', 'enterApp', 'esc', 'money', 'moneyInput', 'wireMoneyInputs', 'handleRpcError', 'closeShiftForm', 'openShiftForm', 'deviceTokensKept_', 'deviceTokenFor_', 'keepDeviceToken_'];
+    const NEEDED = ['isOpsApp_', 'isReadMethod_', 'call', 'rpcCodeOf_', 'plainRpcMessage_', 'sheetIsOpen_', 'leaveApp', 'enterApp', 'esc', 'money', 'moneyInput', 'wireMoneyInputs', 'handleRpcError', 'closeShiftForm', 'tillCloseHTML_', 'openShiftForm', 'deviceTokensKept_', 'deviceTokenFor_', 'keepDeviceToken_'];
     const OPTIONAL = ['opsSessionChanged_', 'hideToast_'];   // not in the page as it was at 986e830: stubbed so the owner's sequence can still run there
     const ASYNC = ['failedCall_', 'signInAgainInPlace_'];
     const havePage = {};

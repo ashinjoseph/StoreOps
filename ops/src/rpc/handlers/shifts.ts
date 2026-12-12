@@ -14,7 +14,9 @@ import * as audit from "../../lib/audit";
 import * as notifier from "../../modules/notifier";
 import * as staff from "../../modules/staff";
 import { checkReason } from "../../modules/till-corrections";
+import * as tillClose from "../../modules/till-close";
 import * as tillSessions from "../../modules/till-sessions";
+import { sleep } from "./till-link";
 import type { RpcContext, RpcHandler } from "../types";
 import type { Session } from "../../auth/types";
 
@@ -107,6 +109,41 @@ export const rpcGetOpenTillsToClose: RpcHandler = async (ctx) => {
     out.push({ company, sessionId: open.sessionId, staffId: open.staffId, staffName: owner ? owner.name : open.staffId, startTime: open.startTime ? open.startTime.toISOString() : null, openingFloat: Number(open.openingFloat) || 0 });
   }
   return out;
+};
+
+// ── The vape close from the till (card P5-03) ──────────────
+// Who may: the cashier who opened the till, or an admin or manager; for someone else's till, with a reason
+// (rpcCloseTillFor's check). Identity is the session; nothing in the input names who closes.
+
+async function closableBy(ctx: RpcContext, sessionId: unknown): Promise<{ session: Session; own: boolean }> {
+  const session = who(ctx);
+  const target = await tillSessions.getById(ctx.db, sessionId);
+  if (!target) throw new Error("Session not found: " + String(sessionId));
+  const own = target.staffId === session.staffId;
+  if (!own && session.role !== "admin" && session.role !== "manager") throw new Error("FORBIDDEN: only the cashier who opened, or an admin/manager, can close this shift");
+  return { session, own };
+}
+
+async function tillDeps(ctx: RpcContext) {
+  const began = performance.now();
+  return { config: await ctx.config(), env: ctx.env, fetch: ctx.fetch, now: ctx.now, sleep, elapsedMs: () => performance.now() - began };
+}
+
+/** The till's own figures for an open vape till (read only): what the one-tap close would record, or why it can't. */
+export const rpcGetTillClose: RpcHandler = async (ctx, input) => {
+  const sessionId = field(input, "sessionId");
+  await closableBy(ctx, sessionId);
+  return tillClose.look(ctx.db, sessionId, await tillDeps(ctx));
+};
+
+/** Close an open vape till from the till's closed shift (the one the person saw: `shiftId`). */
+export const rpcCloseFromTill: RpcHandler = async (ctx, input) => {
+  const i = (input ?? {}) as Record<string, unknown>;
+  const sessionId = field(input, "sessionId");
+  const { session, own } = await closableBy(ctx, sessionId);
+  const reason = own ? undefined : checkReason(i["reason"]);
+  const { result, figures } = await tillClose.close(ctx.db, { sessionId, shiftId: i["shiftId"], actorId: session.staffId, ...(reason === undefined ? {} : { reason }) }, await tillDeps(ctx));
+  return { ...closeAnswer(result, i), fromTill: figures };
 };
 
 /** What the page's close sheet sends, as the module is given it (the actor is the session, never the payload). */

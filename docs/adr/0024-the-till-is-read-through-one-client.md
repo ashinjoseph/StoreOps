@@ -118,3 +118,11 @@ to call `fetch` for itself.
   the client would also hide a till that is down behind a long wait.
 - **Throw, and let callers catch.** Rejected: every caller would need the same
   `try`, and one that forgot would turn a till outage into a failed close.
+
+## Changed (Dec 12): a fourth caller
+
+`ops/src/modules/till-close.ts`, the vape close from the till (card P5-03,
+[ADR-0051](0051-the-vape-close-reads-the-tills-own-close.md)): one `listShifts`
+read for the session's day. It is named in the callers list that
+`ops/test/till-client.test.ts` checks.
+

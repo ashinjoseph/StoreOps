@@ -100,6 +100,7 @@ Server code is `src/*.gs` (one module object per file, one global scope); the UI
 - [0048. A slip typed and confirmed in one step: the person's choice of store decides, the checks still stop it](docs/adr/0048-a-slip-typed-and-confirmed-in-one-step.md)
 - [0049. A product groups supplier items, with the units in each pack; the verdict is per unit, against the last price paid](docs/adr/0049-a-product-groups-supplier-items.md)
 - [0050. A PDF original's pages are drawn by the page, with pdf.js from the app's own files](docs/adr/0050-pdf-pages-are-drawn-by-the-page.md)
+- [0051. The vape close reads the till's own close; the cash is counted once, on the till](docs/adr/0051-the-vape-close-reads-the-tills-own-close.md)
 
 ## Guides
 

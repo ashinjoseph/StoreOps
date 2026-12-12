@@ -3206,10 +3206,13 @@
             'placeholder="e.g. paid $300 winning ticket / not enough cash to refill"></div>' +
       '</details>';
 
+    // Card P5-03: the vape close reads the till's own close (Operations app). The typed form stays below it.
+    const fromTill = typeof isOpsApp_ === 'function' && isOpsApp_() && company === 'vape';
     openSheet({
       title: 'Close ' + company.toUpperCase() + ' shift',
-      subtitle: 'Enter sales and count cash',
+      subtitle: fromTill ? 'Close and count on the till first, then confirm here' : 'Enter sales and count cash',
       bodyHTML:
+        (fromTill ? '<div id="tillCloseBox" style="margin:0 0 12px">' + tillCloseHTML_({ state: 'asking' }) + '</div>' : '') +
         (closingFor
           ? '<div id="closeForNote" style="background:#fef3c7;color:#92400e;border:1px solid #f59e0b;border-radius:8px;padding:8px 10px;font-size:13px;font-weight:600;margin:0 0 10px;overflow-wrap:anywhere">' +
               'You are closing ' + esc(closingFor.forName) + '\'s till. The cash counted is recorded against ' + esc(closingFor.forName) + '.</div>' +
@@ -3589,28 +3592,104 @@
         const result = closingFor
           ? await call('rpcCloseTillFor', state.token, Object.assign({ reason: closeReason }, closePayload()))
           : await call('rpcCloseShift', state.token, closePayload());
-        closeSheet();
-        const variance = result && result.variance != null ? Number(result.variance) : 0;
-        toast('✓ ' + company.toUpperCase() + ' closed' + (closingFor ? ' for ' + closingFor.forName : '') + ' · variance ' + money(variance),
-              Math.abs(variance) > 30 ? 'warning' : 'success');
-        // force: the reserve balance the next close sheet pre-fills from is
-        // only correct if we re-read past the 60s TTL_LIVE cache.
-        loadShiftTab(true);
-        // Async follow-up: when all tills are closed for the day, reconcile
-        // against Clover + WhatsApp. Fire-and-forget — never affects the close.
-        call('rpcReconcileDay', state.token, false).then(r => {
-          if (r && r.ready && !r.empty) {
-            if (r.whatsapp && r.whatsapp.sent) toast('✓ Day reconciled — WhatsApp sent', 'success');
-            else notSentToast_('close', '✓ Day reconciled · WhatsApp NOT sent — ' +
-                       (r.whatsappSummary || 'no reason reported'), r);
-          }
-        }).catch(() => {});
+        afterClose(result);
       } catch (e) {
         toast(e.message, 'error');
         $('closeSubmit').disabled = false;
         $('closeSubmit').textContent = 'Close shift';
       }
     };
+
+    // What every close does once it is saved, typed or from the till.
+    function afterClose(result) {
+      closeSheet();
+      const variance = result && result.variance != null ? Number(result.variance) : 0;
+      toast('✓ ' + company.toUpperCase() + ' closed' + (closingFor ? ' for ' + closingFor.forName : '') + ' · variance ' + money(variance),
+            Math.abs(variance) > 30 ? 'warning' : 'success');
+      // force: the reserve balance the next close sheet pre-fills from is
+      // only correct if we re-read past the 60s TTL_LIVE cache.
+      loadShiftTab(true);
+      // Async follow-up: when all tills are closed for the day, reconcile
+      // against Clover + WhatsApp. Fire-and-forget — never affects the close.
+      call('rpcReconcileDay', state.token, false).then(r => {
+        if (r && r.ready && !r.empty) {
+          if (r.whatsapp && r.whatsapp.sent) toast('✓ Day reconciled — WhatsApp sent', 'success');
+          else notSentToast_('close', '✓ Day reconciled · WhatsApp NOT sent — ' +
+                     (r.whatsappSummary || 'no reason reported'), r);
+        }
+      }).catch(() => {});
+    }
+
+    // Card P5-03: ask the till, show its figures, and close with them in one tap.
+    async function askTill() {
+      const box = $('tillCloseBox');
+      if (!box) return;
+      box.innerHTML = tillCloseHTML_({ state: 'asking' });
+      let r;
+      try {
+        r = await call('rpcGetTillClose', state.token, { sessionId });
+      } catch (e) {
+        if (e && e.handled) return;
+        r = { state: 'unreachable', message: e.message || 'The till could not be asked.', figures: null };
+      }
+      if (!$('tillCloseBox')) return;
+      box.innerHTML = tillCloseHTML_(r);
+      if ($('tillCloseAgain')) $('tillCloseAgain').onclick = () => { haptic(); askTill(); };
+      if ($('tillCloseGo')) $('tillCloseGo').onclick = async () => {
+        haptic();
+        const reason = closingFor ? $('closeReason').value.trim() : '';
+        if (closingFor && (reason.length < 3 || reason.length > 300)) return toast('Say why you are closing it: 3 to 300 characters', 'error');
+        const go = $('tillCloseGo');
+        go.disabled = true;
+        go.textContent = 'Closing…';
+        try {
+          const result = await call('rpcCloseFromTill', state.token, Object.assign({ sessionId, shiftId: r.figures.shiftId }, closingFor ? { reason } : {}));
+          afterClose(result);
+        } catch (e) {
+          if (e && e.handled) return;
+          toast(e.message, 'error');
+          askTill();
+        }
+      };
+    }
+    if (fromTill) askTill();
+  }
+
+  // Card P5-03: the "From the till" box of the vape close sheet. Figures in cents, as the server sends them.
+  //   asking        "Asking the till…"
+  //   ready         the till's close, to the cent, and "Close with the till's figures"
+  //   off, not_configured   nothing: the link is not in use, the typed form is the close
+  //   anything else the server's words, "Ask the till again", and the typed form below
+  function tillCloseHTML_(r) {
+    const st = r && r.state;
+    if (st === 'off' || st === 'not_configured') return '';
+    const wrap = (bg, border, inner) => '<div style="background:' + bg + ';border:1px solid ' + border + ';border-radius:10px;padding:10px 12px;font-size:13px">' + inner + '</div>';
+    if (st === 'asking') return wrap('#f5f6f8', '#e3e5ea', '<div style="color:#6a6e79">Asking the till for this shift…</div>');
+    const again = '<button type="button" class="payroll-btn payroll-btn-secondary" id="tillCloseAgain" style="margin-top:8px;width:100%">Ask the till again</button>';
+    if (st !== 'ready' || !r.figures) {
+      return wrap('#fffbeb', '#f59e0b', '<div style="font-weight:700;margin-bottom:4px">From the till</div><div>' + esc((r && r.message) || 'The till could not be asked.') + '</div>' +
+        again + '<div style="margin-top:8px;color:#6a6e79">Or enter the close by hand below.</div>');
+    }
+    const f = r.figures;
+    const c = v => money(v / 100);
+    const row = (label, value, strong) => '<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0"><span>' + esc(label) + '</span><' + (strong ? 'strong' : 'span') + ' style="font-variant-numeric:tabular-nums">' + esc(value) + '</' + (strong ? 'strong' : 'span') + '></div>';
+    const v = f.varianceCents;
+    // The close's own bands by default: within $1 is fine, to $30 is minor, more is to be looked into.
+    const vColor = v === 0 ? '#15803d' : Math.abs(v) <= 100 ? '#6a6e79' : Math.abs(v) <= 3000 ? '#b45309' : '#b91c1c';
+    return wrap('#f0fdf4', '#86efac',
+      '<div style="font-weight:700;margin-bottom:2px">From the till</div>' +
+      '<div style="color:#4a4e59;margin-bottom:6px">' + esc(r.message) + (f.zNumber != null ? ' Z ' + esc(f.zNumber) + ', ' + esc(f.register) + '.' : '') + '</div>' +
+      row('Cash sales', c(f.cashCents)) +
+      row('Credit card sales', c(f.creditCents)) +
+      row('Debit card sales', c(f.debitCents)) +
+      (f.doorCashCents ? row('Delivery cash at the door (' + f.doorCashOrders + (f.doorCashOrders === 1 ? ' order)' : ' orders)'), c(f.doorCashCents)) : '') +
+      row('Float', c(f.floatCents)) +
+      row('Expected cash', c(f.expectedCents), true) +
+      row('Counted on the till', c(f.countedCents), true) +
+      '<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0"><span>Variance</span><strong style="color:' + vColor + ';font-variant-numeric:tabular-nums">' + (v > 0 ? '+' : v < 0 ? '−' : '') + esc(money(Math.abs(v) / 100)) + '</strong></div>' +
+      (f.correctedAt ? '<div style="margin-top:6px;color:#92400e">The till changed a sale of this shift after it closed. These are the figures as the till has them now.</div>' : '') +
+      '<button type="button" class="btn-primary" id="tillCloseGo" style="margin-top:10px;width:100%">Close with the till\'s figures</button>' +
+      '<div style="margin-top:8px;color:#6a6e79">Not right? Enter the close by hand below.</div>');
   }
 
   function handleRpcError(e, viewEl) {
