@@ -229,23 +229,54 @@ function shortWhen(d: Date): string {
 }
 
 /**
- * Any signed-in person: the WhatsApp "shift opened" notice (name, till, time), sent by the page
- * after an open. A failed send (anything but "switched off") leaves a notify.shift_open_failed audit
- * row and is returned to the page; it never fails the call. The old code does not check that the
- * caller has an open session, and neither does this.
+ * Any signed-in person: the WhatsApp "tills opened" notice, sent by the page after an open. The owner
+ * (Dec 13): one message when BOTH tills are open, not one per till. So it sends only when the cstore and
+ * the vape till are both open on today's (Toronto) day, and only once a day: the first send that goes out
+ * leaves a notify.tills_opened audit row, and later opens that day (a second till, a reopen) send nothing.
+ * Until then it answers { sent: false, reason: "waiting" }; switched off it answers "disabled" as before.
+ * The template's three fields stay (hard rule 7): {{1}} the names ("Cleo Marsh and Dara Vance", or one name
+ * when one person opened both), {{2}} "Cstore and Vape", {{3}} the time of the second open. A failed send
+ * (anything but switched off) leaves a notify.shift_open_failed audit row and is returned to the page; it
+ * never fails the call. `company` is no longer used: which tills are open is read here.
  */
-export const rpcNotifyShiftOpen: RpcHandler = async (ctx, company) => {
+export const rpcNotifyShiftOpen: RpcHandler = async (ctx, _company) => {
   const session = who(ctx);
-  const label = company === "vape" ? "Vape" : company === "cstore" ? "Cstore" : String(company || "");
+  const config = await ctx.config();
+  if (!config.boolean("notifier_enabled", "false")) return { sent: false, reason: "disabled" };
+  // One at a time: two opens at the same moment must not both send.
+  await ctx.db.query("select pg_advisory_xact_lock(hashtextextended('ops.notify.tills_opened', 0))");
+  const today = wallClock(ctx.now);
+  const todayIso = `${today.year}-${p2(today.month)}-${p2(today.day)}`;
+  const cstore = await tillSessions.getOpenForCompany(ctx.db, "cstore");
+  const vape = await tillSessions.getOpenForCompany(ctx.db, "vape");
+  if (!cstore || !vape || cstore.date !== todayIso || vape.date !== todayIso) {
+    return { sent: false, reason: "waiting", detail: "The open message goes once both tills are open." };
+  }
+  const already = await ctx.db.maybeOne<{ n: number }>(
+    `select count(*)::int as n from ops.audit_log where action = 'notify.tills_opened' and target_id = $1`,
+    [todayIso],
+  );
+  if (already && already.n > 0) return { sent: false, reason: "already_sent" };
+  const people = await ctx.db.query<{ staff_id: string; name: string }>("select staff_id, name from ops.staff where staff_id = any($1)", [[cstore.staffId, vape.staffId]]);
+  const nameOf = (id: string) => people.find((p) => p.staff_id === id)?.name || id;
+  const names = cstore.staffId === vape.staffId ? nameOf(cstore.staffId) : `${nameOf(cstore.staffId)} and ${nameOf(vape.staffId)}`;
+  const label = "Cstore and Vape";
   const when = shortWhen(ctx.now);
-  const params = [session.name, label, when];
-  const plain = "🟢 " + session.name + " opened the " + label + " till\n🕐 " + when;
+  const params = [names, label, when];
+  const plain = "🟢 " + names + " opened the " + label + " tills\n🕐 " + when;
   let r: notifier.SendResult | { sent: false; reason: "exception"; detail: string };
   try {
     r = await notifier.sendOp({ config: await ctx.config(), env: ctx.env, fetch: ctx.fetch, db: ctx.db, now: ctx.now }, "shift_open", params, plain);
   } catch (e) {
     if (e instanceof DbError) throw e;
     r = { sent: false, reason: "exception", detail: e instanceof Error ? e.message : String(e) };
+  }
+  if (r && r.sent) {
+    await audit.write(
+      ctx.db,
+      { actorId: session.staffId, action: "notify.tills_opened", targetType: "notification", targetId: todayIso, details: plain.replace("\n", " · ") },
+      { now: ctx.now },
+    );
   }
   if (r && !r.sent && !("reason" in r && r.reason === "disabled")) {
     const rows = "results" in r ? r.results : [];

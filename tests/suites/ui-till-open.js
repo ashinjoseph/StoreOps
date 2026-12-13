@@ -46,7 +46,7 @@ H.uiScripts().forEach(([label, js]) => {
       calls: [], toasts: [], sheets: [], closed: 0, reloaded: 0,
       $: id => fromBox(id) || dom.$(id) || el(id),
       haptic() {}, setTimeout: fn => fn(), loadShiftTab: () => { w.reloaded++; },
-      notSentToast_() {},
+      notSentToast_: (...a) => w.notSent.push(a), notSent: [],
       openSheet: spec => { w.sheets.push(spec); dom = DOM.fromHTML(String(spec.bodyHTML) + String(spec.actionsHTML || '')); },
       closeSheet: () => { w.closed++; },
       toast: (m, k) => w.toasts.push([m, k]),
@@ -143,6 +143,16 @@ H.uiScripts().forEach(([label, js]) => {
       await tick();
       t.eq(label + ': an answer that sends the cashier to the typed float (' + st + '): the usual subtitle', w.$('sheetSubtitle').textContent, 'Count the cash in the till');
     }
+    // ── The open message (the owner, Dec 13): one once both tills are open, so waiting is not a failure ──
+    for (const [reason, loud] of [['waiting', false], ['already_sent', false], ['disabled', false], ['not_configured', true]]) {
+      const w = world({ ops: true, answers: { rpcGetTillOpen: READY, rpcOpenFromTill: { status: 'open' }, rpcNotifyShiftOpen: { sent: false, reason } } });
+      open(w);
+      await tick();
+      await w.$('tillOpenGo').onclick();
+      await tick(); await tick();
+      t.eq(label + ': the open message answers "' + reason + '": ' + (loud ? 'the cashier is told it was not sent' : 'nothing is said'), w.notSent.length, loud ? 1 : 0);
+    }
+
     // ── A failed tap: its words, then the till is asked again ──
     {
       const w = world({ ops: true, answers: { rpcGetTillOpen: READY, rpcOpenFromTill: new Error("The till's shift changed since it was shown. Look at it again before opening.") } });

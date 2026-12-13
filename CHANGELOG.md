@@ -3184,6 +3184,10 @@ Save asks why; a label change offers its ticks without applying them silently; l
 you do not hold, or a person who holds what you lack, cannot be changed. In the Operations app the More menu now follows
 each person's own ticks: a manager given Pay sees Payroll.
 
+**One WhatsApp message when the tills open (Dec 13, not yet live).** Instead of a message per till, the Operations app
+sends one once both tills are open: "Cleo Marsh and Dara Vance opened the Cstore and Vape tills", with the time. Nothing
+more is sent that day. A day when only one till opens sends no open message.
+
 **The vape open is one tap too (Dec 13, not yet live).** The float is entered on the till, so in the Operations app the
 vape open sheet reads it from there: "Opened on the till at 9:05 a.m. with a float of $60.00", and one button. The till
 and the day start at the till's open time. A float that is not the expected one still needs a note; anything the till

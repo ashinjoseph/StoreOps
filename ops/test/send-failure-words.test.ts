@@ -133,12 +133,24 @@ const ROLES: Array<[string, string, string, string]> = [
 ];
 const TECHNICAL = /shift_open|shift_close|not_configured|http_\d|\bFAILED\b|\(\d+\)|\bperGroup\b|14165550100|WA-SECRET|template/i;
 
+async function bothTillsOpen(): Promise<void> {
+  for (const [sid, aid, staff, company] of [["CST-O", "A_O1", "S_003", "cstore"], ["VAP-O", "A_O2", "S_002", "vape"]]) {
+    await owner.query("insert into ops.attendance (attendance_id, staff_id, date, status) values ($1, $2, '2026-11-20', 'in_progress')", [aid, staff]);
+    await owner.query(
+      "insert into ops.till_sessions (session_id, attendance_id, staff_id, company, date, status, start_time, expected_opening, opening_float) values ($1, $2, $3, $4, '2026-11-20', 'open', '2026-11-20T14:00:00Z', 100, 100)",
+      [sid, aid, staff, company],
+    );
+  }
+}
+
 describe("the shift-open message that was not sent", () => {
   for (const way of WAYS) {
     describe(way.name, () => {
       for (const [role, person, pin, sessionRole] of ROLES) {
         it(`${role}: told in plain words`, async () => {
           await setConfig(way.config);
+          // The owner (Dec 13): the open message goes once both tills are open today, so both are.
+          await bothTillsOpen();
           const t = await token(way, person, pin);
           const sent = await call(way, "rpcNotifyShiftOpen", [t, "cstore"]);
           expect(sent.ok).toBe(true);

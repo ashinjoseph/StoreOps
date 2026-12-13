@@ -3201,10 +3201,12 @@
       closeSheet();
       toast('✓ ' + company.toUpperCase() + ' shift opened', 'success');
       loadShiftTab(true);
-      // Async WhatsApp "shift opened" notice (name + till) — never blocks open.
+      // Async WhatsApp "tills opened" notice — never blocks open.
       // A failed notice says so, like the close does; switched off on purpose doesn't.
+      // Operations app (the owner, Dec 13): one message once both tills are open, so "waiting" (the other till is
+      // not open yet) and "already_sent" (today's went out) are not failures.
       call('rpcNotifyShiftOpen', state.token, company).then(r => {
-        if (r && !r.sent && r.reason !== 'disabled') {
+        if (r && !r.sent && r.reason !== 'disabled' && r.reason !== 'waiting' && r.reason !== 'already_sent') {
           const why = ((r.results || []).find(x => !x.sent) || {});
           notSentToast_('open', 'Shift opened · WhatsApp NOT sent — ' + (why.detail || why.reason || r.reason || 'no reason reported'), r);
         }

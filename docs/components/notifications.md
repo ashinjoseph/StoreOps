@@ -40,7 +40,7 @@ StoreOps · automated
 
 | Event | Template config key | Parameters |
 |---|---|---|
-| Till opened | `whatsapp_template_shift_open` | name, till, time |
+| Both tills opened (Operations app: one message a day, once the cstore and the vape till are both open; Apps Script: one per till) | `whatsapp_template_shift_open` | names, tills (*Cstore and Vape*), time |
 | Day reconciled, cstore | `whatsapp_template_shift_close_cstore` | 11 |
 | Day reconciled, vape | `whatsapp_template_shift_close_vape` | 12 (adds credit and debit lines; drops lotto) |
 | Fallback for either till | `whatsapp_template_shift_close` | 13 |
@@ -53,6 +53,18 @@ parameter; it points at the sales [public report](public-reports.md), not the
 7-day one). The plain-text fallback ends with a *Sales dashboard* line instead,
 sent only while `public_report_url` is set (in the Operations app, only while it
 carries the current report secret).
+
+**One open message a day (Operations app, the owner, Dec 13).** Opening a till
+no longer sends a message by itself. When a till opens and the other one is
+already open today (Toronto), one message goes out with the same template and
+its same three fields: the names (*Cleo Marsh and Dara Vance*, or one name when
+one person opened both), *Cstore and Vape*, and the time of the second open.
+A successful send leaves a `notify.tills_opened` audit row for the day, and
+nothing more is sent that day (a reopen, a second till). A failed send is
+audited as before (`notify.shift_open_failed`) and is tried again at the next
+open. A till left open from yesterday does not count. A day when only one till
+opens sends no open message. The page treats *waiting* and *already sent* as
+quiet, not as failures.
 
 The exact template bodies to submit to Meta, with sample values, are in the
 [WhatsApp templates guide](../guides/whatsapp-templates.md).
@@ -155,6 +167,11 @@ Then, in order of likelihood:
 | `template-guard` | the Apps Script templating contract the pages rely on |
 
 ## History
+
+- **Dec 13, 2026:** one open message a day, once both tills are open, with both
+  names (Operations app; not live). The old app's one-per-till cases were
+  retired from the comparison on purpose; the rule is pinned in
+  `ops/test/till-sessions.test.ts`.
 
 - **Dec 2026 (card K1):** while the old app is frozen (`app_read_only`) no message leaves it from any path (`reason: 'read_only'`), and *Check WhatsApp setup* names the freeze first without asking Meta ([read-only mode](read-only-mode.md), [ADR-0044](../adr/0044-the-old-app-is-frozen-by-one-setting.md)).
 

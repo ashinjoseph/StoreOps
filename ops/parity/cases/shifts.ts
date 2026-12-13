@@ -24,7 +24,6 @@
 // Known, expected until the router change lands: the old rpcOpenShift and rpcCloseShift prefix
 // every error with "rpcOpenShift: " / "rpcCloseShift: "; the new handlers do not (the router will).
 import { parityCase, paritySequence, step, type ParityCase, type Step } from "../case";
-import type { HttpReply } from "../http";
 
 // "sessions": a case that moves the clock to another day renews (rolls) the caller's sign-in on both sides.
 const OPEN_W = ["till_sessions", "attendance", "audit_log", "sessions"];
@@ -55,8 +54,6 @@ const vapeAt = (title: string, count: number): ParityCase =>
     close(VAPE4, { cashSales: 150, creditCardSales: 60, debitCardSales: 40, physicalCount: count }),
   ]);
 
-const SENT: HttpReply = { status: 200, body: { messaging_product: "whatsapp", messages: [{ id: "wamid.TEST" }] } };
-const NOT_REGISTERED: HttpReply = { status: 400, body: { error: { message: "(#133010) Account not registered", code: 133010, type: "OAuthException" } } };
 
 export const shiftCases: ParityCase[] = [
   // ── The two shapes ──────────────────────────────────────
@@ -279,37 +276,13 @@ export const shiftCases: ParityCase[] = [
   ]),
 
   // ── rpcNotifyShiftOpen ──────────────────────────────────
-  paritySequence("rpcNotifyShiftOpen: after an open, Meta accepts both recipients", { as: "S_004", writes: OPEN_W }, [
-    open("vape", 100, {}, { at: D21 }),
-    step("rpcNotifyShiftOpen", { args: ["vape"], http: [SENT, SENT] }),
-  ]),
-  paritySequence("rpcNotifyShiftOpen: after an open, Meta refuses both (#133010): audited and returned", { as: "S_004", writes: OPEN_W }, [
-    open("vape", 100, {}, { at: D21 }),
-    step("rpcNotifyShiftOpen", { args: ["vape"], http: [NOT_REGISTERED, NOT_REGISTERED] }),
-  ]),
-  paritySequence("rpcNotifyShiftOpen: one recipient refused, one accepted: sent, nothing audited", { as: "S_004", writes: OPEN_W }, [
-    open("vape", 100, {}, { at: D21 }),
-    step("rpcNotifyShiftOpen", { args: ["vape"], http: [NOT_REGISTERED, SENT] }),
-  ]),
-  paritySequence("rpcNotifyShiftOpen: a cstore open", { as: "S_005", writes: CLOSE_W }, [
-    CLEAR_CSTORE,
-    open("cstore", 250, {}, { at: D21 }),
-    step("rpcNotifyShiftOpen", { args: ["cstore"], http: [SENT, SENT] }),
-  ]),
+  // Retired on purpose (Dec 13, the owner): the old app sent one "shift opened" message per till; the new app
+  // sends one message once both tills are open today, with both names, and nothing more that day. Every case
+  // that sent (or failed to send) after one till opened now differs by design. The new rule, its failures and
+  // its once-a-day mark are pinned in test/till-sessions.test.ts. Switched off and signed out still match.
   paritySequence("rpcNotifyShiftOpen: the notifier switched off (not audited)", { as: "S_004", writes: OPEN_W, settings: { notifier_enabled: "false" } }, [
     open("vape", 100, {}, { at: D21 }),
     step("rpcNotifyShiftOpen", { args: ["vape"] }),
   ]),
-  paritySequence("rpcNotifyShiftOpen: no token (audited as not configured)", { as: "S_004", writes: OPEN_W, settings: { whatsapp_api_token: "" } }, [
-    open("vape", 100, {}, { at: D21 }),
-    step("rpcNotifyShiftOpen", { args: ["vape"] }),
-  ]),
-  paritySequence("rpcNotifyShiftOpen: no template for shift_open falls back to plain text", { as: "S_004", writes: OPEN_W, settings: { whatsapp_template_shift_open: "" } }, [
-    open("vape", 100, {}, { at: D21 }),
-    step("rpcNotifyShiftOpen", { args: ["vape"], http: [SENT, SENT] }),
-  ]),
-  parityCase("rpcNotifyShiftOpen", { as: "S_004", args: ["vape"], http: [SENT, SENT], writes: ["audit_log"], title: "rpcNotifyShiftOpen: with no open session (the old code does not check)" }),
-  parityCase("rpcNotifyShiftOpen", { as: "S_004", args: [], http: [SENT, SENT], writes: ["audit_log"], title: "rpcNotifyShiftOpen: no company" }),
-  parityCase("rpcNotifyShiftOpen", { as: "S_004", args: ["grocery"], http: [NOT_REGISTERED, NOT_REGISTERED], writes: ["audit_log"], title: "rpcNotifyShiftOpen: an unknown company, refused by Meta" }),
   parityCase("rpcNotifyShiftOpen", { as: null, args: ["vape"], title: "rpcNotifyShiftOpen: no token" }),
 ];

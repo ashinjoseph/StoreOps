@@ -571,7 +571,7 @@ describe("edit", () => {
 
 // ── rpcNotifyShiftOpen ─────────────────────────────────────
 
-describe("rpcNotifyShiftOpen", () => {
+describe("rpcNotifyShiftOpen: one message once both tills are open (the owner, Dec 13)", () => {
   const WA = { notifier_enabled: "TRUE", whatsapp_api_url: "https://graph.facebook.com/v21.0/100000000000001/messages", whatsapp_target_number: "14165550100,14165550101", whatsapp_template_shift_open: "shift_open" };
   const ENV = { WHATSAPP_API_TOKEN: "test-token-shifts" };
   const replies = (...r: Array<{ status: number; body: unknown }>) => {
@@ -583,40 +583,78 @@ describe("rpcNotifyShiftOpen", () => {
     }) as unknown as typeof fetch;
     return { f, sent };
   };
+  const OPEN1 = new Date("2026-11-21T14:00:00Z"); // Saturday 09:00 Toronto
   const NOW = new Date("2026-11-21T14:05:00Z"); // Saturday 09:05 Toronto
+  const OK = { status: 200, body: {} };
+  const notices = () => db.query<any>(`select actor_id, action, target_id, details from ops.audit_log where action like 'notify.%' and action <> 'notify.shift.opened' order by seq`);
 
-  it("sends the template with name, till and Toronto time; a success leaves no audit row", async () => {
+  it("one till open: nothing is sent yet, nothing is audited", async () => {
     await setConfig({ ...CONFIG, ...WA });
-    const { f, sent } = replies({ status: 200, body: {} }, { status: 200, body: {} });
-    const r = await rpc(rpcNotifyShiftOpen, ME, ["vape"], NOW, { env: ENV, fetch: f });
-    expect(r).toEqual({ sent: true, sentCount: 2, total: 2, results: [{ to: "14165550100", sent: true }, { to: "14165550101", sent: true }] });
-    expect(sent[0]?.body.template.components[0].parameters.map((p: { text: string }) => p.text)).toEqual(["Cleo Marsh", "Vape", "Sat 21 Nov, 09:05"]);
-    expect(await count("audit_log")).toBe(0);
+    await open({ staffId: "S_003", company: "cstore", openingCount: 250, actorId: "S_003" }, OPEN1);
+    const { f, sent } = replies(OK, OK);
+    expect(await rpc(rpcNotifyShiftOpen, ME, ["cstore"], OPEN1, { env: ENV, fetch: f })).toEqual({ sent: false, reason: "waiting", detail: "The open message goes once both tills are open." });
+    expect(sent).toEqual([]);
+    expect(await notices()).toEqual([]);
   });
-  it("a refusal from Meta is returned and audited as notify.shift_open_failed", async () => {
+
+  it("the second till opens: one template message with both names, both tills and the time; marked once for the day", async () => {
     await setConfig({ ...CONFIG, ...WA });
+    await open({ staffId: "S_003", company: "cstore", openingCount: 250, actorId: "S_003" }, OPEN1);
+    await open({ staffId: "S_004", company: "vape", openingCount: 60, actorId: "S_004" }, NOW);
+    const { f, sent } = replies(OK, OK);
+    const r = await rpc(rpcNotifyShiftOpen, session("S_004", "employee", "Dara Vance"), ["vape"], NOW, { env: ENV, fetch: f });
+    expect(r).toEqual({ sent: true, sentCount: 2, total: 2, results: [{ to: "14165550100", sent: true }, { to: "14165550101", sent: true }] });
+    expect(sent.length).toBe(2);
+    expect(sent[0]?.body.template.components[0].parameters.map((p: { text: string }) => p.text)).toEqual(["Cleo Marsh and Dara Vance", "Cstore and Vape", "Sat 21 Nov, 09:05"]);
+    expect(await notices()).toEqual([{ actor_id: "S_004", action: "notify.tills_opened", target_id: "2026-11-21", details: "🟢 Cleo Marsh and Dara Vance opened the Cstore and Vape tills · 🕐 Sat 21 Nov, 09:05" }]);
+    // Later the same day (the first page asking again, a reopen): nothing more is sent.
+    const again = replies(OK, OK);
+    expect(await rpc(rpcNotifyShiftOpen, ME, ["cstore"], new Date("2026-11-21T15:00:00Z"), { env: ENV, fetch: again.f })).toEqual({ sent: false, reason: "already_sent" });
+    expect(again.sent).toEqual([]);
+  });
+
+  it("one person opening both: their name once", async () => {
+    await setConfig({ ...CONFIG, ...WA });
+    await open({ staffId: "S_003", company: "cstore", openingCount: 250, actorId: "S_003" }, OPEN1);
+    await open({ staffId: "S_003", company: "vape", openingCount: 60, actorId: "S_003" }, NOW);
+    const { f, sent } = replies(OK, OK);
+    await rpc(rpcNotifyShiftOpen, ME, ["vape"], NOW, { env: ENV, fetch: f });
+    expect(sent[0]?.body.template.components[0].parameters.map((p: { text: string }) => p.text)).toEqual(["Cleo Marsh", "Cstore and Vape", "Sat 21 Nov, 09:05"]);
+  });
+
+  it("a till left open from yesterday does not count as open today", async () => {
+    await setConfig({ ...CONFIG, ...WA });
+    await open({ staffId: "S_003", company: "cstore", openingCount: 250, actorId: "S_003" }, new Date("2026-11-20T14:00:00Z"));
+    await open({ staffId: "S_004", company: "vape", openingCount: 60, actorId: "S_004" }, NOW);
+    const { f, sent } = replies(OK, OK);
+    expect((await rpc(rpcNotifyShiftOpen, ME, ["vape"], NOW, { env: ENV, fetch: f })).reason).toBe("waiting");
+    expect(sent).toEqual([]);
+  });
+
+  it("a refusal from Meta is returned and audited as notify.shift_open_failed, and not marked sent (a later open tries again)", async () => {
+    await setConfig({ ...CONFIG, ...WA });
+    await open({ staffId: "S_003", company: "cstore", openingCount: 250, actorId: "S_003" }, OPEN1);
+    await open({ staffId: "S_004", company: "vape", openingCount: 60, actorId: "S_004" }, NOW);
     const err = { status: 400, body: { error: { message: "(#133010) Account not registered" } } };
     const { f } = replies(err, err);
-    const r = await rpc(rpcNotifyShiftOpen, ME, ["cstore"], NOW, { env: ENV, fetch: f });
+    const r = await rpc(rpcNotifyShiftOpen, ME, ["vape"], NOW, { env: ENV, fetch: f });
     expect(r.sent).toBe(false);
-    expect(await audits()).toEqual([
-      {
-        actor_id: "S_003",
-        action: "notify.shift_open_failed",
-        target_type: "notification",
-        target_id: "Cstore",
-        before: null,
-        after: null,
-        details: "WhatsApp shift-open NOT sent — 14165550100 http_400: (#133010) Account not registered; 14165550101 http_400: (#133010) Account not registered",
-      },
+    expect(await notices()).toEqual([
+      { actor_id: "S_003", action: "notify.shift_open_failed", target_id: "Cstore and Vape", details: "WhatsApp shift-open NOT sent — 14165550100 http_400: (#133010) Account not registered; 14165550101 http_400: (#133010) Account not registered" },
     ]);
+    const retry = replies(OK, OK);
+    expect((await rpc(rpcNotifyShiftOpen, ME, ["vape"], NOW, { env: ENV, fetch: retry.f })).sent).toBe(true);
   });
-  it("switched off: not sent, not audited; no token: not configured, audited", async () => {
+
+  it("switched off: not sent, not audited, whatever is open; no token: not configured, audited", async () => {
     await setConfig({ ...CONFIG, ...WA, notifier_enabled: "false" });
     expect(await rpc(rpcNotifyShiftOpen, ME, ["vape"], NOW, { env: ENV })).toEqual({ sent: false, reason: "disabled" });
-    expect(await count("audit_log")).toBe(0);
+    expect(await notices()).toEqual([]);
     await setConfig({ ...CONFIG, ...WA });
+    await open({ staffId: "S_003", company: "cstore", openingCount: 250, actorId: "S_003" }, OPEN1);
+    await open({ staffId: "S_004", company: "vape", openingCount: 60, actorId: "S_004" }, NOW);
     expect(await rpc(rpcNotifyShiftOpen, ME, [undefined], NOW, { env: {} })).toEqual({ sent: false, reason: "not_configured" });
-    expect((await audits())[0]).toMatchObject({ action: "notify.shift_open_failed", target_id: null, details: "WhatsApp shift-open NOT sent — not_configured" });
+    expect((await notices())[0]).toMatchObject({ action: "notify.shift_open_failed", target_id: "Cstore and Vape", details: "WhatsApp shift-open NOT sent — not_configured" });
   });
 });
+
