@@ -276,6 +276,8 @@ export interface OpenInput {
   openingNote?: unknown;
   notes?: unknown;
   actorId?: unknown;
+  /** The one-tap vape open (till-open.ts): the till's own open time and shift. The caller checks them. */
+  fromTill?: { shiftId: string; openedAt: Date };
 }
 
 /** The notify call's dependencies: notify writes an audit row and sends nothing. */
@@ -331,19 +333,19 @@ export async function open(db: Tx, input: OpenInput, deps: TillDeps): Promise<Ti
   const openingFloat = stored("openingCount", openingCount);
   const expectedOpening = stored("expected opening float", expectedFloat);
 
-  const day = await attendance.openOrPromote(db, staffId, today, actorId, now);
+  const day = await attendance.openOrPromote(db, staffId, today, actorId, now, input.fromTill ? input.fromTill.openedAt : now);
 
   // Non-lotto tills get blanks, not zeros, in the lotto columns.
   const lotto = company === LOTTO_COMPANY ? [0, 0] : [null, null];
   await db.query(
     `insert into ops.till_sessions (${COLUMNS})
      values ($1, $2, $3, $4, $5, 'open', $6, null, $7, $8, $9, 0, 0, 0, 0, 0, null, $10, $11, $12, null)`,
-    [sessionId, day.attendanceId, staffId, company, formatDate(today), now, expectedOpening, openingFloat, cell(input.openingNote || ""), cell(input.notes || ""), lotto[0], lotto[1]],
+    [sessionId, day.attendanceId, staffId, company, formatDate(today), input.fromTill ? input.fromTill.openedAt : now, expectedOpening, openingFloat, cell(input.openingNote || ""), cell(input.notes || ""), lotto[0], lotto[1]],
   );
 
   await audit.write(
     db,
-    { actorId, action: "till.open", targetType: "till_sessions", targetId: sessionId, after: { staffId, company, openingFloat: openingCount, attendanceId: day.attendanceId } },
+    { actorId, action: "till.open", targetType: "till_sessions", targetId: sessionId, after: { staffId, company, openingFloat: openingCount, attendanceId: day.attendanceId, ...(input.fromTill ? { fromTill: { shiftId: input.fromTill.shiftId, openedAt: input.fromTill.openedAt.toISOString() } } : {}) } },
     { now },
   );
   await notifier.notify(notifyDeps(db, deps), "shift.opened", { staffId, staffName: person.name, company, sessionId, openingFloat: openingCount } as notifier.NotifyPayload);

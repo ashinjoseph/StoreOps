@@ -77,7 +77,7 @@ import { rpcGetSalesDashboard } from "./handlers/sales-dashboard";
 import { rpcGetSettings, rpcMakeReportLink, rpcUpdateSetting } from "./handlers/settings";
 import { rpcGetAccess, rpcGetCorrectionNotices, rpcGetMyAccess, rpcMarkCorrectionsSeen, rpcSaveAccessLabel, rpcSetAccess, rpcSetAccessLabel } from "./handlers/access";
 import { rpcAllowSignIn, rpcCreateStaff, rpcGetStaffAdmin, rpcPreviewRateChange, rpcSetStaffPin, rpcUpdateStaff } from "./handlers/staff-admin";
-import { rpcCloseFromTill, rpcCloseShift, rpcCloseTillFor, rpcGetOpenTillsToClose, rpcGetTillClose, rpcNotifyShiftOpen, rpcOpenShift } from "./handlers/shifts";
+import { rpcCloseFromTill, rpcCloseShift, rpcCloseTillFor, rpcGetOpenTillsToClose, rpcGetTillClose, rpcGetTillOpen, rpcNotifyShiftOpen, rpcOpenFromTill, rpcOpenShift } from "./handlers/shifts";
 import { rpcCorrectTillSession, rpcGetTillCorrection } from "./handlers/till-corrections";
 import { rpcGetTillLink, rpcLinkTillStaff, rpcSetTillStore, rpcUnlinkTillStaff } from "./handlers/till-link";
 import { rpcEnterMissedShift, rpcPreviewMissedShift } from "./handlers/missed-shifts";
@@ -115,6 +115,8 @@ export const handlers: RpcHandlers = {
   rpcCloseTillFor,
   rpcGetTillClose,
   rpcCloseFromTill,
+  rpcGetTillOpen,
+  rpcOpenFromTill,
   rpcGetOpenTillsToClose,
   rpcNotifyShiftOpen,
   rpcGetPayrollOverview,

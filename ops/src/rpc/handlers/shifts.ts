@@ -16,6 +16,7 @@ import * as notifier from "../../modules/notifier";
 import * as staff from "../../modules/staff";
 import { checkReason } from "../../modules/till-corrections";
 import * as tillClose from "../../modules/till-close";
+import * as tillOpen from "../../modules/till-open";
 import * as tillSessions from "../../modules/till-sessions";
 import { sleep } from "./till-link";
 import type { RpcContext, RpcHandler } from "../types";
@@ -142,6 +143,29 @@ export const rpcGetTillClose: RpcHandler = async (ctx, input) => {
   const sessionId = field(input, "sessionId");
   await closableBy(ctx, sessionId);
   return tillClose.look(ctx.db, sessionId, await tillDeps(ctx));
+};
+
+/** The one-tap vape open: the person's own open shift on the till today, with its float, or why there is none. Read only. */
+export const rpcGetTillOpen: RpcHandler = async (ctx) => {
+  const session = who(ctx);
+  return tillOpen.look(ctx.db, session.staffId, await tillDeps(ctx));
+};
+
+/** Open your own vape till with the float of your open till shift (the one you saw: `shiftId`). */
+export const rpcOpenFromTill: RpcHandler = async (ctx, input) => {
+  const session = who(ctx);
+  const i = (input ?? {}) as Record<string, unknown>;
+  const { result, figures } = await tillOpen.open(ctx.db, { staffId: session.staffId, actorId: session.staffId, shiftId: i["shiftId"], openingNote: i["openingNote"] }, await tillDeps(ctx));
+  if (!result) throw new Error("TillSessions.open returned null");
+  return {
+    sessionId: result.sessionId,
+    company: result.company,
+    staffId: result.staffId,
+    status: result.status,
+    openingFloat: Number(result.openingFloat) || 0,
+    startTime: result.startTime ? result.startTime.toISOString() : null,
+    fromTill: figures,
+  };
 };
 
 /** Close an open vape till from the till's closed shift (the one the person saw: `shiftId`). */

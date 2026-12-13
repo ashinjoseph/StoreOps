@@ -3156,10 +3156,13 @@
     const expected = expectedArg != null
       ? expectedArg
       : (company === 'cstore' ? 250 : 100);  // fallback only
+    // The one-tap vape open (Operations app, the owner, Dec 13): the float is entered on the till, so read it from there.
+    const fromTill = typeof isOpsApp_ === 'function' && isOpsApp_() && company === 'vape';
     openSheet({
       title: 'Open ' + company.toUpperCase() + ' shift',
       subtitle: 'Count the cash in the till',
       bodyHTML:
+        (fromTill ? '<div id="tillOpenBox" style="margin-bottom:12px">' + tillOpenHTML_({ state: 'asking' }) + '</div>' : '') +
         '<div class="sheet-field">' +
           '<label>Counted float ($)</label>' +
           moneyInput('openCount', '', ' placeholder="' + expected + '"') +
@@ -3185,23 +3188,91 @@
       $('openSubmit').textContent = 'Opening…';
       try {
         await call('rpcOpenShift', state.token, { company, openingCount: count, openingNote: note });
-        closeSheet();
-        toast('✓ ' + company.toUpperCase() + ' shift opened', 'success');
-        loadShiftTab(true);
-        // Async WhatsApp "shift opened" notice (name + till) — never blocks open.
-        // A failed notice says so, like the close does; switched off on purpose doesn't.
-        call('rpcNotifyShiftOpen', state.token, company).then(r => {
-          if (r && !r.sent && r.reason !== 'disabled') {
-            const why = ((r.results || []).find(x => !x.sent) || {});
-            notSentToast_('open', 'Shift opened · WhatsApp NOT sent — ' + (why.detail || why.reason || r.reason || 'no reason reported'), r);
-          }
-        }).catch(() => {});
+        afterOpen();
       } catch (e) {
         toast(e.message, 'error');
         $('openSubmit').disabled = false;
         $('openSubmit').textContent = 'Open shift';
       }
     };
+
+    // What every open does once it is saved, typed or from the till.
+    function afterOpen() {
+      closeSheet();
+      toast('✓ ' + company.toUpperCase() + ' shift opened', 'success');
+      loadShiftTab(true);
+      // Async WhatsApp "shift opened" notice (name + till) — never blocks open.
+      // A failed notice says so, like the close does; switched off on purpose doesn't.
+      call('rpcNotifyShiftOpen', state.token, company).then(r => {
+        if (r && !r.sent && r.reason !== 'disabled') {
+          const why = ((r.results || []).find(x => !x.sent) || {});
+          notSentToast_('open', 'Shift opened · WhatsApp NOT sent — ' + (why.detail || why.reason || r.reason || 'no reason reported'), r);
+        }
+      }).catch(() => {});
+    }
+
+    // Ask the till for this person's open shift, show its float, and open with it in one tap.
+    async function askTillOpen() {
+      const box = $('tillOpenBox');
+      if (!box) return;
+      box.innerHTML = tillOpenHTML_({ state: 'asking' });
+      let r;
+      try {
+        r = await call('rpcGetTillOpen', state.token);
+      } catch (e) {
+        if (e && e.handled) { box.innerHTML = ''; return; }
+        r = { state: 'unreachable', message: e.message || 'The till could not be asked.', figures: null };
+      }
+      if (!$('tillOpenBox')) return;
+      box.innerHTML = tillOpenHTML_(r);
+      if ($('sheetSubtitle')) $('sheetSubtitle').textContent = r && (r.state === 'ready' || r.state === 'not_found') ? 'Open your shift and enter the float on the till first, then confirm here' : 'Count the cash in the till';
+      if ($('tillOpenAgain')) $('tillOpenAgain').onclick = () => { haptic(); askTillOpen(); };
+      if ($('tillOpenGo')) $('tillOpenGo').onclick = async () => {
+        haptic();
+        const f = r.figures;
+        const note = $('openNote') ? $('openNote').value.trim() : '';
+        if (f.floatCents !== f.expectedCents && !note) { if ($('openNote')) $('openNote').focus(); return toast('The till\'s float is not ' + money(f.expectedCents / 100) + ': say why in the note first', 'error'); }
+        const go = $('tillOpenGo');
+        go.disabled = true;
+        go.textContent = 'Opening…';
+        try {
+          await call('rpcOpenFromTill', state.token, { shiftId: f.shiftId, openingNote: note });
+          afterOpen();
+        } catch (e) {
+          if (e && e.handled) return;
+          toast(e.message, 'error');
+          askTillOpen();
+        }
+      };
+    }
+    if (fromTill) askTillOpen();
+  }
+
+  // The "From the till" box of the vape open sheet (the owner, Dec 13). Figures in cents, as the server sends them.
+  //   asking        "Asking the till…"
+  //   ready         the till's float and open time, and "Open with the till's float"
+  //   off, not_configured   nothing: the link is not in use, the typed float is the open
+  //   anything else the server's words, "Ask the till again", and the typed float below
+  function tillOpenHTML_(r) {
+    const st = r && r.state;
+    if (st === 'off' || st === 'not_configured') return '';
+    const wrap = (bg, border, inner) => '<div style="background:' + bg + ';border:1px solid ' + border + ';border-radius:10px;padding:10px 12px;font-size:13px">' + inner + '</div>';
+    if (st === 'asking') return wrap('#f5f6f8', '#e3e5ea', '<div style="color:#6a6e79">Asking the till for your shift…</div>');
+    const again = '<button type="button" class="payroll-btn payroll-btn-secondary" id="tillOpenAgain" style="margin-top:8px;width:100%">Ask the till again</button>';
+    if (st !== 'ready' || !r.figures) {
+      return wrap('#fffbeb', '#f59e0b', '<div style="font-weight:700;margin-bottom:4px">From the till</div><div>' + esc((r && r.message) || 'The till could not be asked.') + '</div>' +
+        again + '<div style="margin-top:8px;color:#6a6e79">Or count the float by hand below.</div>');
+    }
+    const f = r.figures;
+    const differs = f.floatCents !== f.expectedCents;
+    return wrap('#f0fdf4', '#86efac',
+      '<div style="font-weight:700;margin-bottom:2px">From the till</div>' +
+      '<div style="color:#4a4e59;margin-bottom:6px">' + esc(r.message) + ' ' + esc(f.register) + '.</div>' +
+      '<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0"><span>Float on the till</span><strong style="font-variant-numeric:tabular-nums">' + esc(money(f.floatCents / 100)) + '</strong></div>' +
+      '<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0"><span>Expected float</span><span style="font-variant-numeric:tabular-nums">' + esc(money(f.expectedCents / 100)) + '</span></div>' +
+      (differs ? '<div style="margin-top:6px;color:#92400e">The till\'s float is not the expected one: say why in the note below, then tap.</div>' : '') +
+      '<button type="button" class="btn-primary" id="tillOpenGo" style="margin-top:10px;width:100%">Open with the till\'s float</button>' +
+      '<div style="margin-top:8px;color:#6a6e79">Not right? Count the float by hand below.</div>');
   }
 
   // ── A message that was not sent, in words for the person (Operations app only; card S5, review B10) ──

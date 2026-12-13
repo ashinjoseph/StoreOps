@@ -3184,6 +3184,11 @@ Save asks why; a label change offers its ticks without applying them silently; l
 you do not hold, or a person who holds what you lack, cannot be changed. In the Operations app the More menu now follows
 each person's own ticks: a manager given Pay sees Payroll.
 
+**The vape open is one tap too (Dec 13, not yet live).** The float is entered on the till, so in the Operations app the
+vape open sheet reads it from there: "Opened on the till at 9:05 a.m. with a float of $60.00", and one button. The till
+and the day start at the till's open time. A float that is not the expected one still needs a note; anything the till
+can't give is typed as before.
+
 **The admin hears about corrections (Dec 12, not yet live).** In the Operations app, whoever holds the Audit log tick sees
 a strip under the header when someone else corrected a till or a day since they last looked: who, whose till or day,
 the sales or hours before and after (a blank reads "not recorded") and the reason. Seen clears it.

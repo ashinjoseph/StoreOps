@@ -78,3 +78,13 @@ Sales screen, reconcile's totals, commissions and the sales file, which gains an
 leaves it blank. The old-app comparison leaves the column out: the old app can't
 make a close from the till.
 
+## Changed (Dec 13): the open reads the till too
+
+The owner: "update opening for vape also as one tap since float is entered in
+till". The vape open sheet asks the till for the person's shift that is open
+there today (`rpcGetTillOpen`) and opens with its float in one tap
+(`rpcOpenFromTill`). The till's open time is the till's start and the day's
+clock-in, so the day's hours run from the till's open to the till's close. A
+float that is not the expected one still needs a note. Anything else is typed
+as before. The open adds one more `listShifts` read to the caller this ADR
+added (`modules/till-open.ts` shares `till-close.ts`'s reader).

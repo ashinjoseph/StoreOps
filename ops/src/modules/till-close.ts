@@ -90,6 +90,9 @@ interface Found {
 
 const say = (state: LookState, message: string, figures: TillFigures | null = null): Look => ({ state, message, figures });
 
+/** Is the till link set up (address and key)? Shared with the one-tap open (till-open.ts). */
+export { isSetUp, readShifts, clock };
+
 function isSetUp(deps: TillDeps): boolean {
   return tillBaseUrl(deps.config.value("till_api_url")) !== null && maybeSecret(deps.env, "till_api_key") !== null;
 }
@@ -99,7 +102,7 @@ function clock(iso: string): string {
   return new Date(iso).toLocaleTimeString("en-CA", { timeZone: "America/Toronto", hour: "numeric", minute: "2-digit" });
 }
 
-async function readShifts(deps: TillDeps, storeId: string, day: string): Promise<{ ok: true; shifts: Shift[] } | { ok: false; look: Look }> {
+async function readShifts(deps: TillDeps, storeId: string, day: string, what: "close" | "open" = "close"): Promise<{ ok: true; shifts: Shift[] } | { ok: false; look: Look }> {
   const client = tillClientFor(deps.env, deps.config, {
     fetch: deps.fetch,
     sleep: deps.sleep,
@@ -117,16 +120,16 @@ async function readShifts(deps: TillDeps, storeId: string, day: string): Promise
     );
     let first: Awaited<typeof work> | "budget" = await Promise.race([work, budget]);
     while (first === "budget") {
-      if (deps.elapsedMs() >= BUDGET_MS - DEADLINE_SLACK_MS) return { ok: false, look: say("unreachable", "The till did not answer in time (8 seconds). Try again, or enter the close by hand.") };
+      if (deps.elapsedMs() >= BUDGET_MS - DEADLINE_SLACK_MS) return { ok: false, look: say("unreachable", `The till did not answer in time (8 seconds). Try again, or enter the ${what} by hand.`) };
       first = await work;
     }
     if (!first.ok) {
       const why = explain(first.error);
-      return { ok: false, look: say(why.state, why.message + " You can enter the close by hand.") };
+      return { ok: false, look: say(why.state, why.message + ` You can enter the ${what} by hand.`) };
     }
     return { ok: true, shifts: first.data.shifts };
   } catch {
-    return { ok: false, look: say("bad_answer", MESSAGES.badAnswer + " You can enter the close by hand.") };
+    return { ok: false, look: say("bad_answer", MESSAGES.badAnswer + ` You can enter the ${what} by hand.`) };
   } finally {
     stop.abort();
   }

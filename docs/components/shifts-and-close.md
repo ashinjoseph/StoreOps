@@ -428,6 +428,34 @@ anything the till can't give
   both the Operations app's own (`ops/contracts/rpc-ops.json`).
 - The cstore close, and Apps Script's, are unchanged.
 
+## The vape open from the till (Operations app)
+
+The owner (Dec 13): the float is entered on the till, so the vape open is one
+tap too. The cashier opens their shift on the till and enters the float there,
+as they already do. The app's open sheet then asks the till for that open shift
+and shows its float with one button, **Open with the till's float**. The typed
+float stays underneath for anything the till can't give
+([ADR-0051](../adr/0051-the-vape-close-reads-the-tills-own-close.md), *Changed
+(Dec 13)*).
+
+- **Which shift:** the matched till store's shifts of today (Toronto), opened by
+  the till login matched to the person, still open on the till, not already
+  used for an open. With several, the newest.
+- **What is recorded:** the till's float as the counted float, and the till's
+  open time as the till's start (and the day's clock-in), so the day's hours
+  start when the till did, as the close ends them when the till closed.
+- **A float that is not the expected one** still needs a note, as when it is
+  typed: the box says so and the tap is refused until the note is written.
+- **Refused in words, typed by hand instead:** no open shift for the person on
+  the till today (a shift already closed there does not count), the person not
+  matched to a till login, the store not matched, the till not answering, a
+  float or open time the till sends that is not usable, the till's shift
+  changed since it was shown. The link switched off shows nothing.
+- **Who:** the person opening their own vape till. **Calls:** `rpcGetTillOpen`
+  (reads, writes nothing) and `rpcOpenFromTill`, the Operations app's own. The
+  `till.open` audit row carries `fromTill` (shift id, open time). Nothing is
+  written to the till. The cstore open, and Apps Script's, are unchanged.
+
 ## A till left open past midnight (Operations app)
 
 Card K9, the owner on Dec 11 ([ADR-0046](../adr/0046-hours-from-tills-stop-at-the-days-midnight.md)):
@@ -520,6 +548,8 @@ button enabled. Apps Script keeps its old `call`.
 
 | Suite | Holds down |
 |---|---|
+| `ui-till-open` | the vape open from the till on the page: the box, the till's float and open time, one tap sending the till shift shown, the note asked for first when the float differs, the server's words for every other answer, the typed float kept; Apps Script and the cstore sheet unchanged |
+| `ops/test/till-open.test.ts` | through the router against a real database and the fake till: the till's float and open time recorded, the day's hours from the till's open to its close, a different float needing a note, each refusal with nothing written |
 | `ui-till-close` | the vape close from the till on the page: the box, the figures to the cent, one tap sending the session and the till shift shown, a manager's reason, the server's words for every other answer, nothing in Apps Script or on the cstore sheet |
 | `ops/test/till-close.test.ts` | through the router against a real database and the fake till: which shift, what is recorded (cash, cards, door cash, count, end time), each refusal with nothing written, the snapshot insert-only, who may |
 | `lotto-payout` | netting, reserve fed from two counts, no double-counted top-up, the two guards |
@@ -544,6 +574,10 @@ button enabled. Apps Script keeps its old `call`.
 
 ## History
 
+- **Dec 13, 2026: the vape open reads the float from the till** (not live).
+  The cashier enters the float once, on the till; the open sheet shows it and
+  opens with one tap; the till and the day start at the till's open time.
+  Anything else is typed as before.
 - **Dec 12, 2026: role gaps closed; times in Toronto time** (not live).
   `rpcCloseShift` refuses someone else's till for everyone (Close for is the
   way, with a reason); a manager is no longer offered *Correct this till* on an

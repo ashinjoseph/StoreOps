@@ -500,7 +500,8 @@ export async function weekSchedule(db: Db, weekStartStr: unknown, now: Date) {
  * worked day REOPENS and a cancelled day becomes in progress from `now` (reopen, below): opening a till
  * is never refused because of the day, its pay or an earlier correction.
  */
-export async function openOrPromote(db: Tx, staffId: string, dateObj: Date, actorId: string, now: Date): Promise<AttendanceRecord> {
+// `startAt`: when the work started, if not `now` (the one-tap vape open: the till's own open time, till-open.ts).
+export async function openOrPromote(db: Tx, staffId: string, dateObj: Date, actorId: string, now: Date, startAt: Date = now): Promise<AttendanceRecord> {
   if (!staffId) throw new Error("staffId required");
   if (!dateObj) throw new Error("date required");
   if (!actorId) throw new Error("actorId required");
@@ -517,10 +518,10 @@ export async function openOrPromote(db: Tx, staffId: string, dateObj: Date, acto
     if (existing.status === "worked" || existing.status === "cancelled") return reopen(db, existing, actorId, now);
     if (existing.status === "in_progress") return existing;
     // scheduled → promote
-    await db.query("update ops.attendance set status = 'in_progress', actual_start = $2, modified_by = $3, modified_at = $4 where attendance_id = $1", [id, now, actorId, now]);
+    await db.query("update ops.attendance set status = 'in_progress', actual_start = $2, modified_by = $3, modified_at = $4 where attendance_id = $1", [id, startAt, actorId, now]);
     await audit.write(
       db,
-      { actorId, action: "attendance.promote", targetType: "attendance", targetId: id, before: { status: "scheduled" }, after: { status: "in_progress", actualStart: now } },
+      { actorId, action: "attendance.promote", targetType: "attendance", targetId: id, before: { status: "scheduled" }, after: { status: "in_progress", actualStart: startAt } },
       { now },
     );
     return mustGet(db, id);
@@ -531,11 +532,11 @@ export async function openOrPromote(db: Tx, staffId: string, dateObj: Date, acto
     `insert into ops.attendance (attendance_id, staff_id, date, scheduled_start, scheduled_end, actual_start, actual_end,
        hours_worked, rate_at_attendance, status, notes, created_by, created_at, modified_by, modified_at, hours_basis)
      values ($1, $2, $3, null, null, $4, null, 0, 0, 'in_progress', null, $5, $6, null, null, null)`,
-    [id, staffId, formatDate(dateObj), now, actorId, now],
+    [id, staffId, formatDate(dateObj), startAt, actorId, now],
   );
   await audit.write(
     db,
-    { actorId, action: "attendance.open", targetType: "attendance", targetId: id, after: { staffId, date: formatDate(dateObj), status: "in_progress", actualStart: now } },
+    { actorId, action: "attendance.open", targetType: "attendance", targetId: id, after: { staffId, date: formatDate(dateObj), status: "in_progress", actualStart: startAt } },
     { now },
   );
   return mustGet(db, id);
