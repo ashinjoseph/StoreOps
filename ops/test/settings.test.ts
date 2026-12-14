@@ -285,6 +285,9 @@ describe("rpcGetSettings", () => {
       { key: "clover_cstore_token", binding: "CLOVER_CSTORE_TOKEN", isSet: true },
       { key: "clover_vape_token", binding: "CLOVER_VAPE_TOKEN", isSet: false },
       { key: "till_api_key", binding: "TILL_API_KEY", isSet: true },
+      // Meta's delivery reports (Dec 14): not set in this test
+      { key: "whatsapp_app_secret", binding: "WHATSAPP_APP_SECRET", isSet: false },
+      { key: "whatsapp_webhook_verify_token", binding: "WHATSAPP_WEBHOOK_VERIFY_TOKEN", isSet: false },
     ]);
     expect(r.secrets.map((s) => s.key)).toEqual([...SECRET_KEYS]);
     const text = JSON.stringify(r);

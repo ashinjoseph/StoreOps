@@ -110,6 +110,10 @@ export const CONFIG_KEYS = {
   // card R2 (review A4): the report pages' secret, made by "Make a new report link" (modules/report-link.ts).
   // Operations only; listed in OPS_ONLY_KEYS below. Kind "stored": never shown, typed or returned.
   public_report_secret: { kind: "stored", read: "text", default: "" },
+  // Meta's delivery reports (Dec 14; modules/whatsapp-status.ts): the Meta app's secret, which signs each report,
+  // and the word Meta is given to check the webhook address. Worker secrets; Operations only.
+  whatsapp_app_secret: credential,
+  whatsapp_webhook_verify_token: credential,
 } as const satisfies Record<string, ConfigKeySpec>;
 
 export type ConfigKey = keyof typeof CONFIG_KEYS;
@@ -124,6 +128,9 @@ export function configKeySpec(key: string): ConfigKeySpec | undefined {
  * in Setup.gs (test/config.test.ts checks both directions against this list).
  */
 export const OPS_ONLY_KEYS: readonly string[] = [
+  // Meta's delivery reports (Dec 14)
+  "whatsapp_app_secret",
+  "whatsapp_webhook_verify_token",
   // card P5-02a, the till link
   "till_enabled",
   "till_api_url",

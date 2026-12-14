@@ -3286,6 +3286,7 @@
     open: 'The open message could not be sent. The shift is open.',
     close: 'The close message could not be sent. The close itself is saved.',
     day: 'The close message could not be sent. The day is reconciled and saved.',
+    resend: 'The close message could not be sent again. Nothing else was changed.',
   };
   // The first thing in the setup check that would stop a message, as a sentence. '' when the check finds nothing.
   function sendFailedCause_(d, detail) {
@@ -12278,7 +12279,8 @@
       '</div>' +
       '<div class="recon-tools"><button class="recon-btn recon-btn-quiet" id="reconWaBtn">💬 Check WhatsApp setup</button>' +
         (offered ? '<button class="recon-btn recon-btn-quiet" id="reconPastBtn" style="margin-left:14px">Run again for a past day</button>' : '') +
-      '</div>';
+        (offered ? '<button class="recon-btn recon-btn-quiet" id="reconResendBtn" style="margin-left:14px">Send a day\'s message again</button>' : '') +
+      '</div>' + (ops && offered ? '<div id="reconWaWarn"></div>' : '');
 
     // Today — detailed (credit/debit/total)
     if (!todayRows.length) {
@@ -12305,7 +12307,7 @@
           dayShown[r.businessDate] = true;
           html += '<div class="recon-trow">' +
             '<div>' + esc(r.businessDate) + '<br><small style="color:#9aa0ac">' + esc(fmtWin_(r.windowStart, r.windowEnd)) + '</small>' +
-              (firstOfDay ? reconDayNote_(days[r.businessDate], r.businessDate) + (offered ? '<div><button class="recon-btn recon-btn-quiet" data-rerun="' + esc(r.businessDate) + '">Run again</button></div>' : '') : '') + '</div>' +
+              (firstOfDay ? reconDayNote_(days[r.businessDate], r.businessDate) + (offered ? '<div><button class="recon-btn recon-btn-quiet" data-rerun="' + esc(r.businessDate) + '">Run again</button> <button class="recon-btn recon-btn-quiet" data-resend="' + esc(r.businessDate) + '">Send message again</button></div>' : '') : '') + '</div>' +
             '<div data-label="Store">' + esc(r.companies) + '</div>' +
             '<div class="r" data-label="Cash">' + pairVar_(r.cashCounted - r.cashVariance, r.cashCounted) +
               (ops && (r.cashiers || []).length > 1 ? reconCashierNote_(r.cashiers) : '') + '</div>' +
@@ -12334,14 +12336,21 @@
       const pastBtn = $('reconPastBtn');
       if (pastBtn) pastBtn.onclick = () => { haptic(); openReconPast_(null); };
       el.querySelectorAll('[data-rerun]').forEach(b => { b.onclick = () => { haptic(); openReconPast_(b.dataset.rerun); }; });
+      const resendBtn = $('reconResendBtn');
+      if (resendBtn) resendBtn.onclick = () => { haptic(); openResendDay_(null); };
+      el.querySelectorAll('[data-resend]').forEach(b => { b.onclick = () => { haptic(); openResendDay_(b.dataset.resend); }; });
     }
+    if (ops && offered && typeof reconWaWarn_ === 'function') reconWaWarn_();
     $('reconWaBtn').onclick = async () => {
       haptic();
       const b = $('reconWaBtn'); b.disabled = true; b.textContent = 'Checking…';
       try {
         const d = await call('rpcCheckWhatsApp', state.token);
+        // Operations app (Dec 14): what became of the last week's messages, from Meta's delivery reports.
+        let sent = null;
+        if (ops && offered) { try { sent = await call('rpcGetWhatsAppMessages', state.token); } catch (e) { sent = null; } }
         openSheet({ title: 'WhatsApp setup', subtitle: d && d.ok ? 'Everything checks out' : 'Something needs fixing',
-                    bodyHTML: renderWhatsAppCheck_(d),
+                    bodyHTML: renderWhatsAppCheck_(d) + (sent ? whatsAppMessagesHTML_(sent) : ''),
                     actionsHTML: '<button class="sheet-submit" onclick="closeSheet()">Done</button>' });
       } catch (e) { toast(e.message, 'error'); }
       b.disabled = false; b.textContent = '💬 Check WhatsApp setup';
@@ -12464,6 +12473,42 @@
     return html;
   }
 
+  // Send a day's close message again (Operations app, the owner, Dec 14): the message is built again from the
+  // day's figures as they stand now and sent to the group; nothing else changes. A reason is asked for.
+  function resendFormHTML_(date) {
+    return '<div id="rsNote" style="font-size:13px;color:#4a4e59;line-height:1.5;margin-bottom:10px">' +
+        'The close message for that day is built again from its figures as they stand now and <strong>sent to WhatsApp again</strong>. ' +
+        'Nothing else changes: the day\'s results and its tills stay as they are.</div>' +
+      '<div class="sheet-field"><label>Day</label><input type="date" id="rsDate" value="' + esc(date) + '"></div>' +
+      '<div class="sheet-field"><label>Reason (required)</label><input type="text" id="rsReason" maxlength="300" placeholder="e.g. The message did not arrive"></div>';
+  }
+  function openResendDay_(date) {
+    openSheet({
+      title: 'Send a day\'s message again', subtitle: 'Reconcile',
+      bodyHTML: resendFormHTML_(date || reconYesterday_()),
+      actionsHTML: '<button class="sheet-cancel" onclick="closeSheet()">Cancel</button><button class="sheet-submit" id="rsGo">Send again</button>',
+    });
+    const go = $('rsGo');
+    go.onclick = async () => {
+      const day = String($('rsDate').value || '').trim();
+      const reason = String($('rsReason').value || '').trim();
+      if (!day) { toast('Pick the day', 'error'); return; }
+      if (reason.length < 3) { toast('Give a reason (at least 3 characters)', 'error'); return; }
+      go.disabled = true;
+      go.textContent = 'Sending…';
+      try {
+        const res = (await call('rpcResendDayMessage', state.token, { date: day, reason: reason })) || {};
+        closeSheet();
+        if (res.sent) toast('✓ Close message for ' + day + ' sent again', 'success');
+        else notSentToast_('resend', 'Close message for ' + day + ' NOT sent — ' + (res.whatsappSummary || 'no reason reported'), res);
+      } catch (e) {
+        handleRpcError(e);
+        go.disabled = false;
+        go.textContent = 'Send again';
+      }
+    };
+  }
+
   function openReconPast_(date) {
     openSheet({
       title: 'Run again for a past day', subtitle: 'Reconcile',
@@ -12494,6 +12539,36 @@
         go.textContent = 'Run again';
       }
     };
+  }
+
+  // What became of the last week's WhatsApp messages (Operations app, Dec 14), from Meta's delivery reports:
+  // accepted by Meta, sent, delivered, read, or failed with Meta's own words. Recipients as their last 4 digits.
+  const WA_STATUS_ = { accepted: 'Accepted by Meta (no report yet)', sent: 'Sent', delivered: 'Delivered', read: 'Read', failed: 'Failed' };
+  function whatsAppMessagesHTML_(r) {
+    const list = (r && r.messages) || [];
+    let html = '<div style="margin-top:14px;font-weight:700;font-size:14px">Messages, last 7 days</div>';
+    if (!r || !r.reportsOn) html += '<div class="wa-check-detail" style="margin:4px 0">Meta\'s delivery reports are not set up, so a message only shows as accepted by Meta, never as delivered or failed.</div>';
+    if (!list.length) return html + '<div class="recon-empty">No messages kept yet.</div>';
+    return html + list.map(m => {
+      const failed = m.status === 'failed';
+      const when = new Date(m.sentAt).toLocaleString('en-US', { timeZone: 'America/Toronto', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+      return '<div class="wa-check ' + (failed ? 'bad' : 'ok') + '">' +
+        '<div class="wa-check-head"><span class="wa-mark">' + (failed ? '✗' : (m.status === 'delivered' || m.status === 'read' ? '✓' : '·')) + '</span>' +
+          esc(when) + ' · ' + esc(m.kind) + ' → ' + esc(m.to) + '</div>' +
+        '<div class="wa-check-detail">' + esc(WA_STATUS_[m.status] || m.status) + (failed && (m.errorCode || m.errorText) ? ': ' + esc([m.errorCode, m.errorText].filter(Boolean).join(' ')) : '') + '</div>' +
+      '</div>';
+    }).join('');
+  }
+  // On the Reconcile screen: a line when a message of the last week failed, so nobody has to go looking.
+  async function reconWaWarn_() {
+    const box = $('reconWaWarn');
+    if (!box) return;
+    let r = null;
+    try { r = await call('rpcGetWhatsAppMessages', state.token); } catch (e) { return; }
+    const failed = ((r && r.messages) || []).filter(m => m.status === 'failed');
+    if (!failed.length || !$('reconWaWarn')) return;
+    $('reconWaWarn').innerHTML = '<div style="background:#fef2f2;color:#991b1b;border-radius:8px;padding:8px 10px;margin:8px 0;font-size:13px">' +
+      '⚠️ ' + failed.length + ' WhatsApp message' + (failed.length === 1 ? '' : 's') + ' of the last week did not arrive. Tap <b>Check WhatsApp setup</b> to see why.</div>';
   }
 
   // One row per check, in order; a failing one carries what to change.

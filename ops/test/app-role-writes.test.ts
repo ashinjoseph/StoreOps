@@ -55,6 +55,8 @@ const READ = new Set([
   "rpcGetAccess", "rpcGetMyAccess",
   // the corrections notice: reads the audit log
   "rpcGetCorrectionNotices",
+  // Meta's delivery reports: what became of recent messages
+  "rpcGetWhatsAppMessages",
 ]);
 
 /**
@@ -88,6 +90,8 @@ const COVERED: Record<string, string> = {
   // Card P5-03: the vape close from the till, through the router as ops_app (writes its own snapshot table, 0028, and the close's usual rows).
   rpcCloseFromTill: "test/till-close.test.ts",
   rpcOpenFromTill: "test/till-open.test.ts",
+  // sending a day's close message again: one audit row, through the router as ops_app
+  rpcResendDayMessage: "test/resend-close.test.ts",
   // Card P5-07: deliveries and the driver's run, their own tables (0029), through the router as ops_app.
   rpcRefreshDeliveries: "test/deliveries.test.ts", rpcDecideDeliveryRun: "test/deliveries.test.ts", rpcSetDeliveryEta: "test/deliveries.test.ts",
   rpcCheckDeliveryId: "test/deliveries.test.ts", rpcMarkDelivered: "test/deliveries.test.ts", rpcMarkDeliveryFailed: "test/deliveries.test.ts",

@@ -642,7 +642,8 @@ export function opKeyFor(config: Config, m: Pick<MessageRecord, "companies">): n
   return "shift_close";
 }
 
-async function sendNotifications(db: Tx, deps: ReconcileDeps, dateObj: Date, merchants: readonly ReconRecord[]): Promise<SendSummary> {
+/** Send the close message of each till group of `dateObj`. Shared with the resend (resend-close.ts). */
+export async function sendNotifications(db: Tx, deps: ReconcileDeps, dateObj: Date, merchants: readonly ReconRecord[]): Promise<SendSummary> {
   let anySent = false;
   const perGroup: GroupSend[] = [];
   for (const m of merchants) {

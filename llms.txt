@@ -106,6 +106,7 @@ Server code is `src/*.gs` (one module object per file, one global scope); the UI
 - [0052. Deliveries are copied in, planned by an assistant, approved by a person](docs/adr/0052-deliveries-are-copied-planned-by-an-assistant-and-approved.md)
 - [0053. Access is ticked per person; the role is a label](docs/adr/0053-access-is-ticked-per-person-and-the-role-is-a-label.md)
 - [0054. Setup is a screen of its own, not headings in More](docs/adr/0054-setup-is-a-screen-of-its-own.md)
+- [0055. What became of a WhatsApp message is Meta's report, kept by message; a day's message can be sent again](docs/adr/0055-whatsapp-delivery-is-reported-by-meta.md)
 
 ## Guides
 

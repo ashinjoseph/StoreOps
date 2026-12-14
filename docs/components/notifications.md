@@ -69,6 +69,47 @@ quiet, not as failures.
 The exact template bodies to submit to Meta, with sample values, are in the
 [WhatsApp templates guide](../guides/whatsapp-templates.md).
 
+## Did it arrive? Meta's delivery reports (Operations app)
+
+Meta's answer to a send means *accepted*, not *delivered*: on Dec 13 both close
+messages were accepted and neither arrived. Since Dec 14 the app keeps each
+accepted message with Meta's id (`ops.whatsapp_messages`: when, which
+template, the recipient's **last four digits** only) and Meta's delivery
+reports move it on: sent, delivered, read, or **failed** with Meta's code and
+words (e.g. *131042 Business eligibility payment issue*)
+([ADR-0055](../adr/0055-whatsapp-delivery-is-reported-by-meta.md)).
+
+- **Where you see it:** *Check WhatsApp setup* on Reconcile lists the last 7
+  days' messages and what became of each. The Reconcile screen shows a red line
+  when one of the week failed.
+- **The webhook:** `GET /webhooks/whatsapp` answers Meta's check when its word
+  matches the Worker secret `WHATSAPP_WEBHOOK_VERIFY_TOKEN`; `POST` takes a
+  report only when it is signed with the Meta app's secret
+  (`WHATSAPP_APP_SECRET`); anything else is refused and nothing is read.
+- **Setting it up** (free, once):
+  1. Cloudflare → Workers & Pages → `storeops-ops` → Settings → Variables and
+     Secrets: add two **Secrets**, `WHATSAPP_APP_SECRET` (Meta app → App
+     settings → Basic → App secret) and `WHATSAPP_WEBHOOK_VERIFY_TOKEN` (a word
+     you make up). Deploy.
+  2. Meta app → WhatsApp → Configuration → Webhook → Edit: callback URL
+     `https://<the app's address>/webhooks/whatsapp`, verify token the same
+     word. Verify and save.
+  3. Under Webhook fields, subscribe to **messages**.
+  Until then every message shows as *accepted by Meta (no report yet)*, and the
+  screen says the reports are not set up.
+
+## Sending a day's message again (Operations app)
+
+A re-run of a past day still sends nothing. To send a day's close message
+again, Reconcile → **Send a day's message again** (or **Send message again**
+beside a past day), with a reason. It is built the way the day's own reconcile
+builds it, from the figures as they stand now (so cash still held a week later
+is flagged as held over the limit), and sent by the same sender. Nothing else is
+written: one `reconcile.resend` audit row with the reason and Meta's answer.
+Whoever may run a past day again may send it (the `reconcile` tick: admin,
+manager, payroll admin today). Calls: `rpcResendDayMessage`,
+`rpcGetWhatsAppMessages`.
+
 ## How it works
 
 ```mermaid
@@ -167,6 +208,11 @@ Then, in order of likelihood:
 | `template-guard` | the Apps Script templating contract the pages rely on |
 
 ## History
+
+- **Dec 14, 2026:** Meta's delivery reports kept per message (webhook, signed;
+  migration 0033), shown in *Check WhatsApp setup* and as a warning on
+  Reconcile; a day's close message can be sent again with a reason (not live).
+  [ADR-0055](../adr/0055-whatsapp-delivery-is-reported-by-meta.md).
 
 - **Dec 13, 2026:** one open message a day, once both tills are open, with both
   names (Operations app; not live). The old app's one-per-till cases were

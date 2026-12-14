@@ -34,6 +34,7 @@ import type { Db } from "../db/client";
 import * as audit from "../lib/audit";
 import { maybeSecret, type Config } from "../lib/config";
 import type { ConfigKey } from "../lib/config-keys";
+import * as status from "./whatsapp-status";
 
 export interface NotifierDeps {
   /** The settings snapshot for this call. */
@@ -42,7 +43,7 @@ export interface NotifierDeps {
   env: Readonly<Record<string, unknown>>;
   /** Outbound HTTP. Never the global `fetch`. */
   fetch: typeof fetch;
-  /** Only `notify` uses it (the audit row). */
+  /** The audit row (`notify`), and each accepted message kept for its delivery reports (whatsapp-status.ts). */
   db: Db;
   /** The clock for the audit row. */
   now: Date;
@@ -192,21 +193,22 @@ async function dispatch(deps: NotifierDeps, buildPayload: (to: string) => unknow
   let sentCount = 0;
   const results: SendRow[] = [];
   for (const recipient of to) {
+    const payload = buildPayload(recipient) as { template?: { name?: unknown } };
+    let resp: { code: number; text: string };
     try {
-      const resp = await request(
-        deps,
-        url,
-        { method: "POST", headers: { Authorization: "Bearer " + secret, "Content-Type": "application/json" }, body: JSON.stringify(buildPayload(recipient)) },
-        (code) => !(code >= 200 && code < 300),
-      );
-      if (resp.code >= 200 && resp.code < 300) {
-        sentCount++;
-        results.push({ to: recipient, sent: true });
-      } else {
-        results.push({ to: recipient, sent: false, reason: "http_" + resp.code, detail: scrub(apiError(resp.text), secret) });
-      }
+      // The body is read on success too: it holds Meta's id for the message, kept for its delivery reports (Dec 14).
+      resp = await request(deps, url, { method: "POST", headers: { Authorization: "Bearer " + secret, "Content-Type": "application/json" }, body: JSON.stringify(payload) }, () => true);
     } catch (e) {
       results.push({ to: recipient, sent: false, reason: "exception", detail: messageOf(e, secret) });
+      continue;
+    }
+    if (resp.code >= 200 && resp.code < 300) {
+      sentCount++;
+      results.push({ to: recipient, sent: true });
+      const id = status.messageIdOf(resp.text);
+      if (id) await status.recordAccepted(deps.db, { messageId: id, kind: typeof payload?.template?.name === "string" ? payload.template.name : "text", to: recipient, at: deps.now });
+    } else {
+      results.push({ to: recipient, sent: false, reason: "http_" + resp.code, detail: scrub(apiError(resp.text), secret) });
     }
   }
   return { sent: sentCount > 0, sentCount, total: to.length, results };

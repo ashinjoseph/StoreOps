@@ -3184,6 +3184,12 @@ Save asks why; a label change offers its ticks without applying them silently; l
 you do not hold, or a person who holds what you lack, cannot be changed. In the Operations app the More menu now follows
 each person's own ticks: a manager given Pay sees Payroll.
 
+**Did the WhatsApp message arrive? (Dec 14, not yet live).** Meta's "accepted" is not "delivered". The Operations
+app now keeps each message Meta accepts and Meta's later delivery report: delivered, read, or failed with Meta's reason.
+*Check WhatsApp setup* lists the week's messages; the Reconcile screen warns when one failed. It needs a webhook set up
+once in the Meta app (free; steps on the notifications page). And a day's close message can now be sent again, with a
+reason: Reconcile → *Send a day's message again*.
+
 **One WhatsApp message when the tills open (Dec 13, not yet live).** Instead of a message per till, the Operations app
 sends one once both tills are open: "Cleo Marsh and Dara Vance opened the Cstore and Vape tills", with the time. Nothing
 more is sent that day. A day when only one till opens sends no open message.

@@ -1736,6 +1736,37 @@
       "migration": "0022",
       "why": "One reconciliation of a shift window: written once.",
       "columns": {}
+    },
+    "whatsapp_messages": {
+      "grant": "columns",
+      "migration": "0033",
+      "why": "Each WhatsApp message Meta accepted, and what Meta later reported about it (Dec 14). Never deleted.",
+      "columns": {
+        "status": {
+          "by": [
+            "src/modules/whatsapp-status.ts#apply"
+          ],
+          "why": "Meta's delivery report: sent, delivered, read or failed"
+        },
+        "status_at": {
+          "by": [
+            "src/modules/whatsapp-status.ts#apply"
+          ],
+          "why": "Meta's time for that report"
+        },
+        "error_code": {
+          "by": [
+            "src/modules/whatsapp-status.ts#apply"
+          ],
+          "why": "Meta's code when the message failed"
+        },
+        "error_text": {
+          "by": [
+            "src/modules/whatsapp-status.ts#apply"
+          ],
+          "why": "Meta's words when the message failed"
+        }
+      }
     }
   },
   "builders": [

@@ -52,6 +52,8 @@ const OPS_ONLY: Readonly<Record<string, string>> = {
   till_api_url: "the till's address (card P5-02a)",
   till_key_expires_on: "the day the till key expires (card P5-02a)",
   till_api_key: "the till's key: a Worker secret (card P5-02a)",
+  whatsapp_app_secret: "the Meta app's secret, which signs its delivery reports: a Worker secret (Dec 14)",
+  whatsapp_webhook_verify_token: "the word Meta is given to check the delivery-report address: a Worker secret (Dec 14)",
 };
 /** Secrets whose name does not match the naming rule but whose value is a credential. Empty on purpose. */
 const SECRET_BY_DESCRIPTION: readonly string[] = [];
@@ -131,7 +133,7 @@ describe("registry honesty against src/Setup.gs", () => {
     const secrets = Object.entries(CONFIG_KEYS)
       .filter(([, s]) => s.kind === "secret")
       .map(([n]) => n);
-    expect(secrets.sort()).toEqual(["clover_cstore_token", "clover_vape_token", "till_api_key", "whatsapp_api_token"]);
+    expect(secrets.sort()).toEqual(["clover_cstore_token", "clover_vape_token", "till_api_key", "whatsapp_api_token", "whatsapp_app_secret", "whatsapp_webhook_verify_token"]);
   });
 
   it("secrets have a blank default", () => {

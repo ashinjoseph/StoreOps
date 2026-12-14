@@ -96,6 +96,8 @@ export const LATER_OPS_TABLES: readonly string[] = [
   // card A2, per-person access: labels and ticks (0031_staff_access.sql)
   "access_labels",
   "staff_access",
+  // Meta's delivery reports (0033_whatsapp_messages.sql)
+  "whatsapp_messages",
 ];
 
 /** The column each table's rows are grouped by, per month (America/Toronto). null: the table has no date. */

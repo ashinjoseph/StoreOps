@@ -19,7 +19,7 @@ import { rpcGetBootstrap, rpcGetMyShiftState } from "./handlers/bootstrap";
 import { rpcGetCashHandoverHistory, rpcGetCashOutstandingFor, rpcGetCashPosition, rpcRecordCashHandover, rpcVoidCashHandover } from "./handlers/cash-handling";
 import { rpcCreateCommissionRule, rpcGetCommissionRules, rpcUpdateCommissionRule } from "./handlers/commission-rules";
 import { rpcGetCommissionRuns, rpcRunCommissionEngine } from "./handlers/commissions";
-import { rpcCheckWhatsApp } from "./handlers/notifier";
+import { rpcCheckWhatsApp, rpcGetWhatsAppMessages } from "./handlers/notifier";
 import {
   rpcSearchBuyProducts,
   rpcGetBuyProduct,
@@ -70,7 +70,7 @@ import {
   rpcVoidReceipt,
 } from "./handlers/receipts";
 import { rpcGetReconciliation, rpcReconcileDay } from "./handlers/reconcile";
-import { rpcReconcilePastDay } from "./handlers/reconcile-past";
+import { rpcReconcilePastDay, rpcResendDayMessage } from "./handlers/reconcile-past";
 import { rpcGetSalesByChannel } from "./handlers/sales-channels";
 import { rpcCheckDeliveryId, rpcDecideDeliveryRun, rpcGetDeliveries, rpcGetMyDeliveryRuns, rpcMarkDelivered, rpcMarkDeliveryFailed, rpcRefreshDeliveries, rpcSetDeliveryEta } from "./handlers/deliveries";
 import { rpcGetSalesDashboard } from "./handlers/sales-dashboard";
@@ -101,6 +101,7 @@ export const handlers: RpcHandlers = {
   rpcGetAttendanceDay,
   rpcCorrectAttendance,
   rpcCheckWhatsApp,
+  rpcGetWhatsAppMessages,
   rpcGetProposedBonuses,
   rpcApproveBonus,
   rpcCancelBonus,
@@ -137,6 +138,7 @@ export const handlers: RpcHandlers = {
   rpcReconcileDay,
   rpcGetReconciliation,
   rpcReconcilePastDay,
+  rpcResendDayMessage,
   rpcGetSettings,
   rpcUpdateSetting,
   // per-person access (card B3)

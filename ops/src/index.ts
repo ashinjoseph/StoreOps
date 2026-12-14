@@ -23,6 +23,7 @@
 // Script wraps it in an iframe; this one does not). There is deliberately no
 // script-src policy for the app page yet: it is one large inline script. The
 // public pages carry their own policy (one script, by hash; see secure()).
+import { WHATSAPP_WEBHOOK_PATH, handleWhatsAppWebhook } from "./webhooks/whatsapp";
 import rpcContractJson from "../contracts/rpc.json";
 import rpcOpsJson from "../contracts/rpc-ops.json";
 import { runWeeklyCommissions } from "./cron";
@@ -206,6 +207,9 @@ async function route(request: Request, env: Env): Promise<Response> {
       storage: isBucket(env.RECEIPTS) ? bucketStorage(env.RECEIPTS) : null,
       till: { env: env as unknown as Readonly<Record<string, unknown>>, fetch: (input, init) => fetch(input, init), sleep: tillSleep },
     });
+  }
+  if (pathname === WHATSAPP_WEBHOOK_PATH) {
+    return handleWhatsAppWebhook(request, { openDb: async () => connect(connectionString(env)), env: env as unknown as Readonly<Record<string, unknown>>, log: (entry) => console.error(entry) });
   }
   if (request.method !== "GET" && request.method !== "HEAD") {
     return json({ error: { code: "method_not_allowed", message: "Only GET and HEAD." } }, 405);
