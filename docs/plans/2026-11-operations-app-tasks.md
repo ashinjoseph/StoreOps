@@ -852,7 +852,11 @@ production deploy, nor a safe way to run the import against a hosted database ex
 Also changed by the orchestrator on Dec 10: the staging line reads *Staging: nothing here is kept* (it said
 "invented data", which is false once the rehearsal has imported the real Sheet there).
 **Not proved until the owner's rehearsal:** the provider's real pooler and certificate with these tools; a
-commission run made by the schedule itself (first chance: Monday Dec 14, 09:00, on staging).
+commission run made by the schedule itself (first chance: Monday Dec 14, 09:00, on staging). **Proved Dec 14**
+(checked read-only, counts and times only): the weekly run fired by itself at 09:00:35 Toronto on the live
+database (`commission.run` by `SYSTEM_TRIGGER`, one new run row; no skip, no trigger error). The nightly copy ran
+by itself at about 03:00 Toronto on Dec 11, 12, 13 and 14 (`backup.nightly` by `SYSTEM`); Dec 10 had a copy made
+by hand that evening (the switch day).
 **For the owner, from these cards:** the public pages' frozen line names the day of the last shift on record
 (nothing records when the cell was changed): right? Should *Install Weekly Auto-Trigger* warn while frozen?
 The new address is a `workers.dev` one, which Cloudflare's own page calls meant for projects that are not
