@@ -127,7 +127,7 @@ const DESCRIPTIONS: Readonly<Record<string, string>> = {
   commission_run_hour: "Not used by this app: the run's hour is fixed.",
   timezone: "Not used by this app: every date is worked out in Toronto.",
   till_enabled: "Read the day's sales, people and shifts from the till's own system. No: the link is off. It stays off until the address and the key are set.",
-  till_api_url: "The till's address, such as https://office.scarbromart.ca/ops/v1 (staging: https://staging--scarbromart-office.netlify.app/ops/v1). Blank: the link is off.",
+  till_api_url: "The till's address, such as https://office.scarbromart.ca/ops/v1. Blank: the link is off.",
   till_key_expires_on: "The day the till key in use expires (yyyy-mm-dd). Type it in when a key is installed. Blank: not recorded.",
   assistants_enabled: "Let AI assistants connect with their keys. No: nothing answers an assistant, key or no key.",
   assistant_calls_per_minute: "How many requests one assistant key may make in a minute.",

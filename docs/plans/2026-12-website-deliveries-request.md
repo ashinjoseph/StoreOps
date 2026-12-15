@@ -7,7 +7,8 @@
 > rules the answers must follow. The website team turns it into an addition to
 > the till's contract (`/ops/v1/`, a minor version: nothing renamed or removed)
 > and shares it back; Operations then checks it against the draft it was built
-> on, [`ops/contracts/till-api-deliveries.draft.yaml`](../../ops/contracts/till-api-deliveries.draft.yaml).
+> on, `ops/contracts/till-api-deliveries.draft.yaml` (since retired: the frozen
+> 1.2.0 is in [`ops/contracts/till-api.v1.yaml`](../../ops/contracts/till-api.v1.yaml)).
 > Why: [the delivery spec](2026-11-delivery-runs-spec.md) and
 > [ADR-0052](../adr/0052-deliveries-are-copied-planned-by-an-assistant-and-approved.md).
 > What it is for, as built: [deliveries](../components/deliveries.md).

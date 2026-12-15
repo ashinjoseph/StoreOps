@@ -7,7 +7,7 @@
 //   rpcSetDeliveryEta       the arrival time
 //   rpcMarkDeliveryOut      out for delivery
 //   rpcMarkDelivered        delivered, with what was collected at the door
-//   rpcMarkDeliveryFailed   could not deliver, with the reason
+//   rpcMarkDeliveryFailed   could not deliver, with one of the till's four reasons (and a note)
 import * as deliveries from "../../deliveries/deliveries";
 import type { Session } from "../../auth/types";
 import type { RpcContext, RpcHandler } from "../types";
@@ -55,5 +55,5 @@ export const rpcMarkDelivered: RpcHandler = async (ctx, input) => {
 
 export const rpcMarkDeliveryFailed: RpcHandler = async (ctx, input) => {
   const i = obj(input);
-  return deliveries.markFailed(ctx.db, { deliveryId: i["deliveryId"], reason: i["reason"] }, actor(who(ctx)), ctx.now);
+  return deliveries.markFailed(ctx.db, { deliveryId: i["deliveryId"], reason: i["reason"], note: i["note"] }, actor(who(ctx)), ctx.now);
 };

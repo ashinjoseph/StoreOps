@@ -49,6 +49,8 @@ describe("every normal answer validates against the contract", () => {
       ["/sales/daily", await ask(till, "/sales/daily", { ...store, from: "2026-11-20", to: "2026-11-27" })],
       ["/sales/daily", await ask(till, "/sales/daily", { ...store, from: "2026-11-27", to: "2026-11-27" })],
       ["/sales/daily", await ask(till, "/sales/daily", { ...store, from: "2026-08-27", to: "2026-11-26" })],
+      ["/deliveries", await ask(till, "/deliveries", { ...store, from: "2026-11-26", to: "2026-12-04" })],
+      ["/deliveries", await ask(till, "/deliveries", { ...store, from: "2026-12-10", to: "2026-12-10" })],
     ];
     for (const day of ["2026-11-21", ...Object.values(FAKE_DAYS), "2026-11-27"]) answers.push(["/shifts", await ask(till, "/shifts", { ...store, day })]);
     for (const [name, a] of answers) {
@@ -65,6 +67,8 @@ describe("every normal answer validates against the contract", () => {
     for (const r of till.state.data.sales) expect(contract.validate("DailyRow", r)).toEqual([]);
     for (const p of till.state.data.products) expect(contract.validate("Product", p)).toEqual([]);
     for (const p of till.state.data.orders) expect(contract.validate("PurchaseOrder", p)).toEqual([]);
+    expect(till.state.data.deliveries.length).toBeGreaterThanOrEqual(4);
+    for (const d of till.state.data.deliveries) expect(contract.validate("Delivery", d)).toEqual([]);
   });
 
   it("a field the contract does not have IS noticed (the check has teeth)", async () => {
@@ -79,9 +83,10 @@ describe("every normal answer validates against the contract", () => {
     const doc = (await import("yaml")).parse(readFileSync(new URL("../contracts/till-api.v1.yaml", import.meta.url), "utf8")) as { paths: Record<string, { get?: unknown }> };
     const till = createFakeTill();
     const gets = Object.entries(doc.paths).filter(([, v]) => v.get !== undefined).map(([p]) => p);
-    expect(gets.sort()).toEqual(["/orders", "/products", "/proposals/{proposal_id}", "/sales/daily", "/shifts", "/staff", "/stores", "/suppliers"]);
+    expect(gets.sort()).toEqual(["/deliveries", "/orders", "/products", "/proposals/{proposal_id}", "/sales/daily", "/shifts", "/staff", "/stores", "/suppliers"]);
     for (const p of gets.filter((g) => !g.includes("{"))) {
-      const q = p === "/shifts" ? { ...store, day: "2026-11-25" } : p === "/sales/daily" ? { ...store, from: "2026-11-25", to: "2026-11-25" } : p === "/stores" ? {} : store;
+      const q =
+        p === "/shifts" ? { ...store, day: "2026-11-25" } : p === "/sales/daily" || p === "/deliveries" ? { ...store, from: "2026-11-25", to: "2026-11-25" } : p === "/stores" ? {} : store;
       expect((await ask(till, p, q)).status, p).toBe(200);
     }
     const proposal = await ask(till, "/proposals/6b0a1c52-7d3e-4c1f-9a10-0a1b2c3d4e77");

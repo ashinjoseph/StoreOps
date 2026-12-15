@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Scarbro Mart till, Operations API
-  version: 1.1.0
+  version: 1.2.0
   description: |
     What the till gives the Store Operations app. Agreed with the owner on 2026-11-21, from Operations' request
     "What Operations needs from the till, API v1". The covering note (OPS-API.md) lists what changed from that request and why.
@@ -9,6 +9,9 @@ info:
     picked, not typed; any Operations key of the company reads a proposal an earlier one made, and idempotency keys hold
     across a key change; `ReceiptPayload` requires
     `order` or `vendor` in the schema; descriptions quoted so the file lints clean. Nothing renamed or removed.
+    1.2.0 (2026-12-15, from Operations' request and reply on deliveries): `GET /deliveries`, the store's website delivery
+    orders for the driver, with the customer's name and phone and the address (owner, 2026-12-15). Read only. Nothing
+    renamed or removed.
 
     **Ground rules**
     - **Key.** One key per Operations environment, sent as `Authorization: Bearer <key>`. The owner makes it in the Office
@@ -16,7 +19,11 @@ info:
       **90 days**, and can be revoked at any time. Make the next key before the old one expires; both work until then.
       An Operations key can do nothing but this API, and no AI key can call it.
     - **Reach.** Read-only, apart from `POST /proposals`. No customers, no order details, no loyalty, no card numbers, and
-      no supplier prices or costs (a receipt takes them from the invoice).
+      no supplier prices or costs (a receipt takes them from the invoice). The one exception is `GET /deliveries` (1.2.0):
+      a delivery's customer name, phone and address, for the driver.
+    - **Customers' details (`GET /deliveries`).** They are for the Deliveries screen and the people allowed to see it,
+      and go nowhere else: not to an AI service, not to a third party, not into logs or audit records, and the customer is
+      never messaged from them. Operations deletes them 7 days after a delivery ended, and the till stops giving them then.
     - **Logging.** Every call is recorded by the till: the key, the endpoint, its parameters, whether it succeeded, the time taken.
     - **Rate.** 60 requests a minute per key; more is `429` with `Retry-After`.
     - **Store.** Every request except `GET /stores` and `GET /proposals/{id}` names a `store_id` the key may see (`GET /stores`).
@@ -31,8 +38,8 @@ info:
 servers:
   - url: https://office.scarbromart.ca/ops/v1
     description: production
-  - url: https://staging--scarbromart-office.netlify.app/ops/v1
-    description: staging (invented data; its own key)
+  # There is no hosted staging since 2026-12-04: the till side's staging is a stack on its own laptop. Test against the
+  # recorded answers in samples/ (invented data).
 security:
   - bearer: []
 
@@ -205,6 +212,46 @@ paths:
                 properties:
                   store_id: { type: string, format: uuid }
                   orders: { type: array, items: { $ref: '#/components/schemas/PurchaseOrder' } }
+        default: { $ref: '#/components/responses/Error' }
+
+  /deliveries:
+    get:
+      summary: A store's website delivery orders, for the driver
+      description: |
+        Every website delivery order of the store whose day is in the range, whatever its state: waiting to be accepted,
+        accepted, out, delivered, could not be delivered, cancelled. A delivery's day (`business_day`) is the Toronto day of
+        its arrival time (`eta`); one with no arrival time yet is in the day it was placed. An order the shop changed to a
+        pickup is no delivery any more and is not listed. Ordered by day, then arrival time, then when it was placed.
+
+        At most 14 days per request, both ends counted. `to` may be after today: a delivery can be due up to 7 days ahead.
+        A range with nothing in it is `200` with an empty list.
+
+        This is the one answer with customers' details: see the ground rule above. Nothing is written by this call.
+      operationId: listDeliveries
+      parameters:
+        - $ref: '#/components/parameters/StoreId'
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date }
+          description: 'Inclusive. At most 13 days after `from`.'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [store_id, from, to, deliveries]
+                properties:
+                  store_id: { type: string, format: uuid }
+                  from: { type: string, format: date }
+                  to: { type: string, format: date }
+                  deliveries: { type: array, items: { $ref: '#/components/schemas/Delivery' } }
         default: { $ref: '#/components/responses/Error' }
 
   /proposals:
@@ -575,3 +622,55 @@ components:
               pieces: { type: integer, description: Pieces in a carton. }
               ordered_pieces: { type: integer, description: cartons x pieces. }
               their_code: { type: [string, 'null'] }
+
+    Delivery:
+      type: object
+      description: |
+        A website delivery order. `order` is its id: the order code, unique in the company, never changed and never used
+        again. The personal fields (`customer_name`, `customer_phone`, `street`, `unit`, `city`, `note`) are given while the
+        delivery is still to do and for 7 days after it ended (delivered, could not be delivered, or cancelled); after
+        that they are null, and so is `postal_code` once the shop removes the order's personal details (12 months, or when
+        the customer asks).
+      required: [order, state, business_day, eta, placed_at, out_at, delivered_at, failed_at, failed_reason, cancelled_at,
+                 customer_name, customer_phone, street, unit, city, postal_code, note, paid, to_collect, items]
+      properties:
+        order: { type: string, pattern: '^R[0-9]{6}-[A-Z0-9]{4}$', description: 'The order code, e.g. R261215-7K2M.' }
+        state:
+          type: string
+          enum: [waiting, accepted, out, delivered, failed, cancelled]
+          description: |
+            `waiting`: placed, not yet accepted by the shop (no arrival time). `accepted`: accepted, with an arrival time.
+            `out`: with the driver. `delivered`: handed over, ID checked. `failed`: could not be delivered (`failed_reason`);
+            the order is back at the store. `cancelled`: the order was cancelled, at any point.
+        business_day: { type: string, format: date, description: 'The Toronto day of `eta`, or of `placed_at` while there is no `eta`.' }
+        eta:
+          type: [string, 'null']
+          format: date-time
+          description: |
+            The arrival time: when the delivery is now expected at the door, as last set in the Office or at the till. It is
+            also the time the customer was told: each change emails the customer, so there is one time, not two. Null until
+            the shop accepts the order.
+        placed_at: { type: string, format: date-time }
+        out_at: { type: [string, 'null'], format: date-time, description: When it left with the driver. }
+        delivered_at: { type: [string, 'null'], format: date-time }
+        failed_at: { type: [string, 'null'], format: date-time }
+        failed_reason: { type: [string, 'null'], enum: [nobody_home, no_id, name_mismatch, other, null] }
+        cancelled_at: { type: [string, 'null'], format: date-time }
+        customer_name: { type: [string, 'null'], description: 'The name on the order, as the customer typed it. The driver hands the order only to this person.' }
+        customer_phone: { type: [string, 'null'], description: 'As the customer typed it.' }
+        street: { type: [string, 'null'] }
+        unit: { type: [string, 'null'] }
+        city: { type: [string, 'null'] }
+        postal_code: { type: [string, 'null'], description: 'As A1A 1A1.' }
+        note: { type: [string, 'null'], description: 'The customer''s note for the driver, as typed.' }
+        paid: { type: boolean, description: 'Paid already (online, or at the door once delivered).' }
+        to_collect:
+          description: 'What the driver takes at the door: the order''s total, HST included. Null when nothing is to be collected (paid online, already paid, or cancelled).'
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [amount, method]
+              properties:
+                amount: { type: number }
+                method: { type: string, enum: [cash, card] }
+        items: { type: integer, description: 'Units in the bag: 2 of one flavour and 1 of another is 3.' }

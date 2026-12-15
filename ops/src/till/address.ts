@@ -17,8 +17,12 @@ export interface TillServer {
 
 export const TILL_SERVERS: readonly TillServer[] = [
   { host: "office.scarbromart.ca", basePath: "/ops/v1", description: "production" },
-  { host: "staging--scarbromart-office.netlify.app", basePath: "/ops/v1", description: "staging (invented data; its own key)" },
+  // Contract 1.2.0 dropped this server (no hosted staging since 2026-12-04). The fake till still answers on it in
+  // tests, so it stays allowed until the fake moves; nothing real answers there.
+  { host: "staging--scarbromart-office.netlify.app", basePath: "/ops/v1", description: "retired staging (the fake till in tests)" },
 ];
+/** The hosts the contract no longer lists but this app still allows (see above). */
+export const RETIRED_TILL_HOSTS: readonly string[] = ["staging--scarbromart-office.netlify.app"];
 
 /**
  * `https://<one of the till's hosts><that server's base path>…`, nothing else: https only, no user

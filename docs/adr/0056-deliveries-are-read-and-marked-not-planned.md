@@ -1,4 +1,4 @@
-# 0056. Deliveries are read and marked, not planned; no customer names, no ID tick
+# 0056. Deliveries are read and marked, not planned; the customer's name and phone for the driver only
 
 - **Status:** Accepted (supersedes the planning, the ETA message and the ID check of ADR-0052)
 - **Date:** 2026-12
@@ -49,3 +49,24 @@ ID check is not done in Operations.
 - The customer gets no ETA message from Operations; the Office or the till
   handles the customer.
 - Until the till offers the marks, the back office is marked in the Office too.
+
+## Amended the same day: the customer's name and phone
+
+The owner then asked for the customer's name and phone after all, so the driver
+can check at the door that the order goes to the person who ordered it, and call
+when needed. The till side agreed and froze them in 1.2.0
+(`ops/contracts/till-api.v1.yaml`), with Operations' five rules as a ground rule
+of the contract: shown only on the Deliveries screen to people with the
+*Deliveries* tick; never sent to an AI service or a third party; not in logs or
+audit rows; the customer never messaged from them; wiped 7 days after the
+delivery ended (the till also stops giving them then). Everything else above
+stands: no planning here, no ETA message, no location.
+
+The frozen answer also settled three things: the arrival time is one time (the
+one the customer was told); the count is units; a delivery's id is its order
+code. The marks follow the till's rules (accepted or out only; delivered at the
+order's total; four reasons for could not deliver).
+
+**Still open:** in the till, *Delivered* means "delivered, ID checked". The owner
+decides what a Delivered mark sent from Operations may say about the ID check
+before the marks are sent to the till; until then the marks stay in Operations.

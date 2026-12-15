@@ -16,7 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
 import { Config } from "../src/lib/config";
 import { CONFIG_KEYS } from "../src/lib/config-keys";
-import { TILL_SERVERS, isTillUrl, tillBaseUrl } from "../src/till/address";
+import { RETIRED_TILL_HOSTS, TILL_SERVERS, isTillUrl, tillBaseUrl } from "../src/till/address";
 import { DEFAULT_MAX_WAIT_MS, DEFAULT_TIMEOUT_MS, MAX_RETRIES, MAX_SPAN_DAYS, SHAPES, createTillClient, retryAfterSeconds, type TillClient, type TillClientOptions } from "../src/till/client";
 import { FAKE_DAYS, FAKE_HIDDEN_STORE_ID, FAKE_KEY, FAKE_STORE_ID, createFakeClock, createFakeTill, type FakeTill } from "../src/till/fake";
 import { tillClientFor } from "../src/till/index";
@@ -67,8 +67,10 @@ const BASE = "https://staging--scarbromart-office.netlify.app/ops/v1";
 describe("isTillUrl: the key goes only to the till's own addresses", () => {
   const doc = parse(readFileSync(new URL("../contracts/till-api.v1.yaml", import.meta.url), "utf8")) as { servers: Array<{ url: string }> };
 
-  it("the hosts and base paths are the contract's `servers`, exactly", () => {
-    expect(TILL_SERVERS.map((s) => `https://${s.host}${s.basePath}`).sort()).toEqual(doc.servers.map((s) => s.url).sort());
+  it("the hosts and base paths are the contract's `servers`, exactly, apart from the retired staging the fake till answers on", () => {
+    const current = TILL_SERVERS.filter((s) => !RETIRED_TILL_HOSTS.includes(s.host));
+    expect(current.map((s) => `https://${s.host}${s.basePath}`).sort()).toEqual(doc.servers.map((s) => s.url).sort());
+    expect(RETIRED_TILL_HOSTS).toEqual(["staging--scarbromart-office.netlify.app"]);
   });
 
   it("accepts each server, its base path and anything under it, in any letter case", () => {

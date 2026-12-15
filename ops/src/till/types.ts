@@ -190,30 +190,41 @@ export interface OrdersAnswer {
   orders: PurchaseOrder[];
 }
 
-// ── Deliveries: the DRAFT addition (ops/contracts/till-api-deliveries.draft.yaml), not in 1.1.0 ──
+// ── Deliveries: GET /deliveries, added in 1.2.0 ──
 
-export type DeliveryState = "waiting" | "out" | "delivered" | "failed" | "cancelled";
+export type DeliveryState = "waiting" | "accepted" | "out" | "delivered" | "failed" | "cancelled";
+export type DeliveryFailedReason = "nobody_home" | "no_id" | "name_mismatch" | "other";
 
-/** Operations' reading of the till side's 1.2.0 field list (Dec 15): no customer name, phone, email or location. */
+/**
+ * A website delivery order (contract 1.2.0, `Delivery`). `order` is its id: unique in the company, never changed,
+ * never used again. The personal fields are given while the delivery is to do and for 7 days after it ended, then null.
+ */
 export interface Delivery {
-  delivery_id: Uuid;
-  order_code: string;
+  order: string;
   state: DeliveryState;
-  /** The Toronto day it is to be delivered. */
+  /** The Toronto day of `eta`, or of `placed_at` while there is no `eta`. */
   business_day: Day;
-  /** The time it is now expected at the door, as last set in the Office or the till; null when none. */
-  arrival_at: Moment | null;
+  /** When it is now expected at the door (also the time the customer was told); null until the shop accepts it. */
+  eta: Moment | null;
   placed_at: Moment;
-  street: string;
+  out_at: Moment | null;
+  delivered_at: Moment | null;
+  failed_at: Moment | null;
+  failed_reason: DeliveryFailedReason | null;
+  cancelled_at: Moment | null;
+  customer_name: string | null;
+  customer_phone: string | null;
+  street: string | null;
   unit: string | null;
-  city: string;
-  postal_code: string;
+  city: string | null;
+  postal_code: string | null;
   note: string | null;
-  /** Paid online. */
+  /** Paid already (online, or at the door once delivered). */
   paid: boolean;
-  to_collect: { amount: Money; method: "none" | "cash" | "card" };
-  /** How many items are in the bag; null when not given. */
-  item_count: number | null;
+  /** What the driver takes at the door, HST included; null when nothing is to be collected. */
+  to_collect: { amount: Money; method: "cash" | "card" } | null;
+  /** Units in the bag. */
+  items: number;
 }
 
 export interface DeliveriesAnswer {

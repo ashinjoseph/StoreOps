@@ -3184,6 +3184,14 @@ Save asks why; a label change offers its ticks without applying them silently; l
 you do not hold, or a person who holds what you lack, cannot be changed. In the Operations app the More menu now follows
 each person's own ticks: a manager given Pay sees Payroll.
 
+**Deliveries: the customer's name and phone for the driver (Dec 15, not yet live).** The till side froze its
+deliveries call (1.2.0) with the customer's name and phone, as the owner asked. Each delivery now shows whom to hand it
+to, the phone with a **Call** button, the address and what to collect. The marks follow the till's rules: only for an
+order the shop accepted or that is out; Delivered asks only cash or card (the amount is the order's total), and nothing
+for one already paid; Could not deliver takes one of four reasons. An order the shop changed to a pickup shows as no
+longer a delivery. The name and phone are never sent anywhere or written to the audit log, and are wiped with the
+address 7 days after the delivery ended.
+
 **Deliveries: read and mark (Dec 15, not yet live).** After the till side's answer, Operations reads the day's
 deliveries from the till (address, note, what to collect, how many items, the expected time) and marks them: arrival
 time, out for delivery, delivered with what was collected, could not deliver. No assistant planning, no customer name or

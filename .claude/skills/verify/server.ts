@@ -35,8 +35,6 @@ const CONFIG: Record<string, string> = {
   till_key_expires_on: "2027-03-01",
   assistants_enabled: "true",
   whatsapp_api_url: "https://graph.facebook.com/v21.0/109876543210987/messages",
-  whatsapp_template_delivery_eta: "delivery_eta",
-  delivery_start_address: "100 Example Rd, Toronto ON",
 };
 for (const [k, v] of Object.entries(CONFIG)) await owner.query("insert into ops.config (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value", [k, v]);
 await owner.query("insert into ops.till_stores (store_id, till_store_id, till_name, matched_by, matched_at) values ('store_main', $1, 'Fictional Vape', 'S_001', now() - interval '1 day')", [FAKE_STORE_ID]);

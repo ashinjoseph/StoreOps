@@ -474,6 +474,12 @@
           ],
           "why": "rpcMarkDeliveryFailed: why it could not be delivered"
         },
+        "failed_note": {
+          "by": [
+            "src/deliveries/deliveries.ts#markFailed"
+          ],
+          "why": "rpcMarkDeliveryFailed: the staff's note on why it could not be delivered"
+        },
         "collected_amount": {
           "by": [
             "src/deliveries/deliveries.ts#markDelivered"
@@ -491,19 +497,21 @@
     "delivery_customers": {
       "grant": "columns",
       "migration": "0034",
-      "why": "A delivery's address and note, wiped 7 days after it is done (no name or phone since 0034).",
+      "why": "A delivery's customer name, phone, address and note (for the driver, contract 1.2.0), wiped 7 days after it ended.",
       "columns": {
         "name": {
           "by": [
+            "src/deliveries/deliveries.ts#refresh",
             "src/deliveries/deliveries.ts#wipeOld"
           ],
-          "why": "blanked by the 7-day wipe on rows read before 0034 (none is written since)"
+          "why": "refreshed from the till until wiped; blanked by the 7-day wipe"
         },
         "phone": {
           "by": [
+            "src/deliveries/deliveries.ts#refresh",
             "src/deliveries/deliveries.ts#wipeOld"
           ],
-          "why": "blanked by the 7-day wipe on rows read before 0034 (none is written since)"
+          "why": "refreshed from the till until wiped; blanked by the 7-day wipe"
         },
         "address_line": {
           "by": [

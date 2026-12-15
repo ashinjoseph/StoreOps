@@ -1,8 +1,8 @@
 # Operations' answer on deliveries — API 1.2.0 and the marks after it
 
-> **Status: written Dec 15, 2026, for the owner to send to the till side; revised the same day: the owner
-> asks for the customer's name and phone after all (section 2).** It
-> answers the till side's reply of the same day (the owner's decision) to
+> **Status: sent Dec 15, 2026, and answered the same day: the till side agreed to the
+> customer's name and phone and froze 1.2.0 (`ops/contracts/till-api.v1.yaml`); see the end.**
+> It answers the till side's reply of the same day (the owner's decision) to
 > [the request](2026-12-website-deliveries-request.md). Operations changes its own
 > deliveries to match: [ADR-0056](../adr/0056-deliveries-are-read-and-marked-not-planned.md).
 
@@ -102,3 +102,29 @@ reader and its fake to match.
 Agreed. Operations will replace its fake's deliveries with your recorded sample
 answers (a filled range, an empty range, each refusal, a wrong key) and run its
 tests against them. The first read against production waits for the owner's go.
+
+## The till side's answer (Dec 15, 2026)
+
+- **Name and phone: yes**, in the frozen 1.2.0, with our five rules as a ground
+  rule of the contract. The till stops giving the personal fields 7 days after a
+  delivery ended.
+- **Arrival time:** one time (`eta`), the one the customer was told; a delivery
+  moves day when it does.
+- **Count:** units in the bag (`items`).
+- **Id:** the order code (`order`), unique in the company, never reused; there is
+  no `delivery_id`. An unpaid order changed to a pickup leaves the list: treat it
+  as "no longer a delivery", not an error.
+- **Marks** (next minor version): the till's own rules: arrival time only for
+  accepted or out, now to 7 days ahead; out from accepted (an e-Transfer order
+  paid first); delivered from accepted or out, cash or card at the order's total
+  (a different amount is refused); could not deliver with one of four reasons
+  (nobody home, no ID, name mismatch, other). Each step emails the customer from
+  the till.
+- **Their question back, for the owner:** in the till, *Delivered* records that
+  government photo ID was checked at the door. What may a Delivered mark from
+  Operations say about the ID check? Open; the marks are not sent until it is
+  answered.
+
+Operations now reads exactly this shape (the fake till's answers are checked
+against the frozen file). The first read against production waits for the
+owner's go-ahead.

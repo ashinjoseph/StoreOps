@@ -256,29 +256,31 @@ function defaultSuppliers(): Supplier[] {
 
 /** The fake's invented addresses (no person's name: the till's 1.2.0 answer has none). */
 export const FAKE_ADDRESSES = {
-  rowan: { street: "12 Example Street", unit: null, city: "Toronto", postal_code: "M1B 0A1", note: "Side door, please" },
-  ilse: { street: "480 Placeholder Avenue", unit: "1203", city: "Toronto", postal_code: "M1E 0B2", note: null },
-  theo: { street: "7 Demo Crescent", unit: null, city: "Toronto", postal_code: "M1C 0C3", note: null },
+  rowan: { customer_name: "Rowan Example", customer_phone: "416-555-0141", street: "12 Example Street", unit: null, city: "Toronto", postal_code: "M1B 0A1", note: "Side door, please" },
+  ilse: { customer_name: "Ilse Sample", customer_phone: "647-555-0142", street: "480 Placeholder Avenue", unit: "1203", city: "Toronto", postal_code: "M1E 0B2", note: null },
+  theo: { customer_name: "Theo Demo", customer_phone: "437-555-0139", street: "7 Demo Crescent", unit: null, city: "Toronto", postal_code: "M1C 0C3", note: null },
 } as const;
-/** The fake's delivery ids, so a test can name one. */
-export const FAKE_DELIVERY_IDS = {
-  rowanToday: "33333333-cccc-4ccc-8ccc-000000000001",
-  ilseToday: "33333333-cccc-4ccc-8ccc-000000000002",
-  theoDelivered: "33333333-cccc-4ccc-8ccc-000000000003",
-  rowanTomorrow: "33333333-cccc-4ccc-8ccc-000000000004",
+/** The fake's order codes (a delivery's id in 1.2.0), so a test can name one. */
+export const FAKE_ORDERS = {
+  rowanToday: "R261127-7K2M",
+  ilseToday: "R261127-8P3Q",
+  theoDelivered: "R261127-5B1X",
+  rowanTomorrow: "R261127-9C4D",
 } as const;
+
+const NOT_YET = { out_at: null, delivered_at: null, failed_at: null, failed_reason: null, cancelled_at: null } as const;
 
 function defaultDeliveries(): Delivery[] {
   const today = "2026-11-27";
   return [
-    { delivery_id: FAKE_DELIVERY_IDS.rowanToday, order_code: "W-1041", state: "waiting", business_day: today, arrival_at: "2026-11-27T23:30:00.000Z", placed_at: "2026-11-27T14:10:00.000Z",
-      ...FAKE_ADDRESSES.rowan, paid: false, to_collect: { amount: 44.07, method: "cash" }, item_count: 3 },
-    { delivery_id: FAKE_DELIVERY_IDS.ilseToday, order_code: "W-1042", state: "waiting", business_day: today, arrival_at: null, placed_at: "2026-11-27T15:30:00.000Z",
-      ...FAKE_ADDRESSES.ilse, paid: true, to_collect: { amount: 0, method: "none" }, item_count: 3 },
-    { delivery_id: FAKE_DELIVERY_IDS.theoDelivered, order_code: "W-1039", state: "delivered", business_day: today, arrival_at: "2026-11-27T14:40:00.000Z", placed_at: "2026-11-27T13:00:00.000Z",
-      ...FAKE_ADDRESSES.theo, paid: true, to_collect: { amount: 0, method: "none" }, item_count: 1 },
-    { delivery_id: FAKE_DELIVERY_IDS.rowanTomorrow, order_code: "W-1043", state: "waiting", business_day: "2026-11-28", arrival_at: null, placed_at: "2026-11-27T16:00:00.000Z",
-      ...FAKE_ADDRESSES.rowan, paid: false, to_collect: { amount: 22.03, method: "card" }, item_count: null },
+    { order: FAKE_ORDERS.rowanToday, state: "accepted", business_day: today, eta: "2026-11-27T23:30:00Z", placed_at: "2026-11-27T14:10:00Z", ...NOT_YET,
+      ...FAKE_ADDRESSES.rowan, paid: false, to_collect: { amount: 44.07, method: "cash" }, items: 3 },
+    { order: FAKE_ORDERS.ilseToday, state: "waiting", business_day: today, eta: null, placed_at: "2026-11-27T15:30:00Z", ...NOT_YET,
+      ...FAKE_ADDRESSES.ilse, paid: true, to_collect: null, items: 3 },
+    { order: FAKE_ORDERS.theoDelivered, state: "delivered", business_day: today, eta: "2026-11-27T14:40:00Z", placed_at: "2026-11-27T13:00:00Z", ...NOT_YET,
+      out_at: "2026-11-27T14:20:00Z", delivered_at: "2026-11-27T14:38:00Z", ...FAKE_ADDRESSES.theo, paid: true, to_collect: null, items: 1 },
+    { order: FAKE_ORDERS.rowanTomorrow, state: "accepted", business_day: "2026-11-28", eta: "2026-11-28T22:00:00Z", placed_at: "2026-11-27T16:00:00Z", ...NOT_YET,
+      ...FAKE_ADDRESSES.rowan, paid: false, to_collect: { amount: 22.03, method: "card" }, items: 1 },
   ];
 }
 
@@ -433,7 +435,7 @@ export interface FakeData {
   products: Product[];
   suppliers: Supplier[];
   orders: PurchaseOrder[];
-  /** DRAFT endpoint GET /deliveries (till-api-deliveries.draft.yaml): website delivery orders, invented. */
+  /** GET /deliveries (1.2.0): website delivery orders, invented. */
   deliveries: Delivery[];
 }
 

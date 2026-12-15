@@ -87,7 +87,7 @@ export interface TillClient {
   listSuppliers(storeId: string): Promise<TillResult<SuppliersAnswer>>;
   /** Purchase orders sent or arrived and not yet received. `open` is the only status in v1. */
   listOrders(storeId: string, status?: "open"): Promise<TillResult<OrdersAnswer>>;
-  /** DRAFT endpoint (till-api-deliveries.draft.yaml): the website's delivery orders, `from` to `to`, at most 14 days. */
+  /** GET /deliveries (1.2.0): the store's website delivery orders, `from` to `to`, at most 14 days, with the customer's name and phone. */
   listDeliveries(input: { storeId: string; from: string; to: string }): Promise<TillResult<DeliveriesAnswer>>;
 }
 
