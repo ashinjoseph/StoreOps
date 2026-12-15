@@ -189,6 +189,9 @@ describe("2. the marks, under the till's own rules", () => {
     const done = await ok("rpcMarkDelivered", "tok-manager", { deliveryId: R, collectedAmount: 44.07, collectedMethod: "cash" });
     expect(done.outcome).toEqual({ kind: "delivered", at: NOW.toISOString(), by: "S_002", reason: null, note: null, collected: { amount: 44.07, method: "cash" } });
     expect(done.sentToTill).toBe(false);
+    // Delivered means "delivered, ID checked" (the till's meaning; the owner, Dec 15): recorded with who and when.
+    expect(await delivery(RO)).toMatchObject({ id_checked_by: "S_002" });
+    expect(new Date((await delivery(RO)).id_checked_at).toISOString()).toBe(NOW.toISOString());
     const rows = await db.query<any>("select action, actor_id from ops.audit_log where target_id = $1 order by seq", [R]);
     expect(rows.map((r: any) => [r.action, r.actor_id])).toEqual([["delivery.eta", "S_002"], ["delivery.out", "S_002"], ["delivery.delivered", "S_002"]]);
     expect(outbound).toEqual([]);

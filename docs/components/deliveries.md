@@ -32,7 +32,9 @@ manager on day one; a driver given the tick too):
   - **Set arrival time**: in 10, 20, 30 or 45 minutes, or a time (Toronto); from
     now to 7 days ahead.
   - **Out for delivery**, from accepted.
-  - **Delivered**, from accepted or out. It says whom to hand it to. For an order
+  - **Delivered**, from accepted or out. It says whom to hand it to, and that it
+    records the photo-ID check (in the till, Delivered means "delivered, ID
+    checked"; the owner decided a mark here means the same). For an order
     paid at the door it shows the amount (the order's total, as the till gave it)
     and asks only cash or card; for one already paid, nothing is collected.
   - **Could not deliver**: one of the till's four reasons (nobody home, no ID,
@@ -54,6 +56,9 @@ card says *Marked here; not sent to the till yet: mark it in the Office too.*
   words. *Gone* is an order the till no longer lists for its day (the shop
   changed it to a pickup): not an error, and it comes back if listed again. A
   read with a row it could not use calls nothing gone.
+- **Delivered means ID checked**, with no extra tick: it records who checked and
+  when. A driver who could not check uses *Could not deliver* (no ID, name did not
+  match).
 - **Delivered:** cash or card at exactly the amount to collect (a different
   amount is refused, not recorded), or nothing for an order already paid
   (recorded as $0, the one place a zero is a real answer: nothing was taken).
@@ -141,3 +146,4 @@ waits for the owner's go-ahead.
   listed is *gone* (changed to a pickup). The marks follow the till's rules:
   accepted or out only, delivered at the order's total, four reasons for could
   not deliver. The name and phone are wiped with the address after 7 days.
+  Delivered records the photo-ID check (the owner: Delivered implies ID checked).

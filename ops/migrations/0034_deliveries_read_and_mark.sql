@@ -8,7 +8,8 @@
 -- door, whether it is paid, and how many units are in the bag. A state of `accepted` is new; `gone` is ours: an order
 -- no longer in the till's list for its day (the shop changed it to a pickup).
 -- The marks Operations keeps: the arrival time (the eta_* columns), out for delivery, delivered with what was
--- collected, could not deliver with one of the till's four reasons. Runs and their stops (0029) are no longer
+-- collected (which also records the photo-ID check: in the till, Delivered means "delivered, ID checked", and the
+-- owner decided a mark from here means the same), could not deliver with one of the till's four reasons. Runs and their stops (0029) are no longer
 -- written; their rows stay, never deleted.
 --
 -- Idempotent: add column if not exists, drop not null (a no-op when already dropped), drop-then-add a check,
@@ -46,7 +47,8 @@ end $$;
 -- ── Grants: exactly the columns the app now writes ─────────────
 revoke update on ops.deliveries from ops_app;
 grant update (website_state, collect_amount, collect_method, postal_code, business_day, last_seen_at, arrival_at, item_count, paid,
-              eta_at, eta_set_by, eta_set_at, out_by, out_at, outcome, outcome_by, outcome_at, failed_reason, failed_note, collected_amount, collected_method)
+              eta_at, eta_set_by, eta_set_at, out_by, out_at, outcome, outcome_by, outcome_at, failed_reason, failed_note, collected_amount, collected_method,
+              id_checked_by, id_checked_at)
   on ops.deliveries to ops_app;
 revoke update on ops.delivery_customers from ops_app;
 grant update (name, phone, address_line, unit, city, note, wiped_at) on ops.delivery_customers to ops_app;

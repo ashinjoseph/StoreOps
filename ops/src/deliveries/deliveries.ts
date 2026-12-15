@@ -315,7 +315,8 @@ export async function markOut(db: Tx, input: { deliveryId: unknown }, actor: Act
 }
 
 /**
- * Delivered: from accepted or out (the till's rule). For an order paid at the door, cash or card, and the amount is
+ * Delivered: from accepted or out (the till's rule), and it records that the driver checked the customer's government
+ * photo ID and the name matched (the till's meaning of Delivered; the owner, Dec 15). For an order paid at the door, cash or card, and the amount is
  * the order's total as the till gave it: a different amount is refused, not recorded. Nothing is collected for one
  * already paid.
  */
@@ -332,7 +333,8 @@ export async function markDelivered(db: Tx, input: { deliveryId: unknown; collec
       throw new Error(`The amount to collect is the order's total, ${amount.toFixed(2)}. A different amount is not recorded; check with the shop.`);
     }
   }
-  await db.query("update ops.deliveries set outcome = 'delivered', outcome_by = $2, outcome_at = $3, collected_amount = $4, collected_method = $5 where delivery_id = $1", [
+  // In the till, Delivered means "delivered, ID checked"; the owner decided a mark from here means the same (Dec 15).
+  await db.query("update ops.deliveries set outcome = 'delivered', outcome_by = $2, outcome_at = $3, collected_amount = $4, collected_method = $5, id_checked_by = $2, id_checked_at = $3 where delivery_id = $1", [
     d.id,
     actor.staffId,
     now,

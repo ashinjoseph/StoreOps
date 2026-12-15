@@ -67,6 +67,10 @@ one the customer was told); the count is units; a delivery's id is its order
 code. The marks follow the till's rules (accepted or out only; delivered at the
 order's total; four reasons for could not deliver).
 
-**Still open:** in the till, *Delivered* means "delivered, ID checked". The owner
-decides what a Delivered mark sent from Operations may say about the ID check
-before the marks are sent to the till; until then the marks stay in Operations.
+**The ID check (the owner, Dec 15):** in the till, *Delivered* means "delivered,
+ID checked" (government photo ID). A Delivered mark from Operations means the
+same, with no extra tick: the Delivered sheet says *This records that you checked
+their government photo ID and the name matches*, and the mark records who and
+when (`id_checked_by`, `id_checked_at`). A driver who could not check uses
+*Could not deliver* with *No ID* or *Name did not match*. This replaces "no ID
+tick" above only in that the check is now recorded, as part of Delivered.

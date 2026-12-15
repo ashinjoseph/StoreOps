@@ -491,6 +491,18 @@
             "src/deliveries/deliveries.ts#markDelivered"
           ],
           "why": "rpcMarkDelivered: what was collected at the door"
+        },
+        "id_checked_by": {
+          "by": [
+            "src/deliveries/deliveries.ts#markDelivered"
+          ],
+          "why": "rpcMarkDelivered: Delivered records the photo-ID check (the till's meaning)"
+        },
+        "id_checked_at": {
+          "by": [
+            "src/deliveries/deliveries.ts#markDelivered"
+          ],
+          "why": "rpcMarkDelivered: Delivered records the photo-ID check (the till's meaning)"
         }
       }
     },

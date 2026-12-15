@@ -122,8 +122,11 @@ tests against them. The first read against production waits for the owner's go.
   the till.
 - **Their question back, for the owner:** in the till, *Delivered* records that
   government photo ID was checked at the door. What may a Delivered mark from
-  Operations say about the ID check? Open; the marks are not sent until it is
-  answered.
+  Operations say about the ID check? **The owner's answer (Dec 15): Delivered
+  implies ID checked**, as in the till. Operations' Delivered sheet says so, and
+  a driver who could not check uses *Could not deliver* (no ID, name mismatch).
+  To tell the till side: a Delivered mark from Operations may record the ID as
+  checked.
 
 Operations now reads exactly this shape (the fake till's answers are checked
 against the frozen file). The first read against production waits for the

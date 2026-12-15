@@ -132,6 +132,7 @@ H.uiScripts().forEach(([label, js]) => {
     // Delivered on the first: the sheet asks what was collected, with the amount to collect filled in.
     v.wired['[data-dl-done]'][0].onclick();
     const sheet = w.sheets[w.sheets.length - 1];
+    t.ok(label + ': Delivered says it records the photo-ID check (the till\'s meaning), with no extra tick', /This records that you checked their government photo ID and the name matches\./.test(sheet.bodyHTML) && !/type="checkbox"/.test(sheet.bodyHTML));
     t.ok(label + ': Delivered names whom to hand it to, the amount to collect, and asks only cash or card', /Hand it only to <strong>Rowan Example<\/strong>/.test(sheet.bodyHTML) && /Collect \$44\.07/.test(sheet.bodyHTML) && /data-dl-how="cash"/.test(sheet.bodyHTML) && /data-dl-how="card"/.test(sheet.bodyHTML) && !/data-dl-how="none"/.test(sheet.bodyHTML) && !/dlAmount/.test(sheet.bodyHTML));
     w.fields.dlCollectErr = { textContent: '' };
     w.sheetEls['[data-dl-how]'].find(x => x.dataset.dlHow === 'card').onclick();

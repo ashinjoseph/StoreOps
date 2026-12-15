@@ -3188,7 +3188,8 @@ each person's own ticks: a manager given Pay sees Payroll.
 deliveries call (1.2.0) with the customer's name and phone, as the owner asked. Each delivery now shows whom to hand it
 to, the phone with a **Call** button, the address and what to collect. The marks follow the till's rules: only for an
 order the shop accepted or that is out; Delivered asks only cash or card (the amount is the order's total), and nothing
-for one already paid; Could not deliver takes one of four reasons. An order the shop changed to a pickup shows as no
+for one already paid, and Delivered records that the driver checked the customer's photo ID (as Delivered means in
+the till); Could not deliver takes one of four reasons. An order the shop changed to a pickup shows as no
 longer a delivery. The name and phone are never sent anywhere or written to the audit log, and are wiped with the
 address 7 days after the delivery ended.
 
