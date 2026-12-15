@@ -78,7 +78,7 @@ describe("the router decides by ticks", () => {
     await give("S_002", "deliveries");
     await give("S_002", "sales.view");
     await takeAway("S_002", "deliveries");
-    expect((await call("rpcGetDeliveries", "S_002", {})).message).toMatch(/^FORBIDDEN: Bram Hale does not hold "Plan deliveries and act on any run"/);
+    expect((await call("rpcGetDeliveries", "S_002", {})).message).toMatch(/^FORBIDDEN: Bram Hale does not hold "See the day's deliveries and mark them"/);
     const sd = await call("rpcGetSalesDashboard", "S_002", { startDate: "2026-12-01", endDate: "2026-12-12" }); expect(sd.ok, sd.message).toBe(true);
   });
 

@@ -24,7 +24,7 @@ The field list works for Operations' screen. It can do without:
 - **an "ID required" flag**: the owner decided the ID check is not done in
   Operations (Dec 15). Nothing in Operations will refuse *Delivered* for it.
 
-Two questions before it is frozen:
+Three questions before it is frozen:
 
 1. **"arrival time":** we read it as the time the delivery is now expected at
    the door, as last set in the Office or the till (null when none is set),
@@ -33,6 +33,10 @@ Two questions before it is frozen:
 2. **"number of items":** the number of units in the bag (2 of one product and
    1 of another is 3), or the number of lines (2)? Operations shows it as
    "*N items*" and does not need the lines themselves.
+3. **A stable id per delivery:** the list has the order code but no id. The
+   marks of the next minor version must name the delivery; is the order code
+   stable for the life of the order and unique per store, or will there be a
+   `delivery_id`? Operations' draft assumes a `delivery_id` (a uuid).
 
 What Operations keeps: the street, unit, city, postal code and note, until 7
 days after the delivery is done, then blanked by its nightly job (the order

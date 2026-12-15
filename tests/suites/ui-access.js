@@ -16,7 +16,7 @@ const NEEDED = ['esc', 'plainRpcMessage_', 'rpcCodeOf_', 'accessGroups_', 'acces
 const ABILITIES = [
   { id: 'sales.view', group: 'Sales and reconcile', label: 'See sales and download the files' },
   { id: 'pay', group: 'Pay', label: "See and pay everyone's wages and bonuses, undo a payment" },
-  { id: 'deliveries', group: 'Deliveries', label: 'Plan deliveries and act on any run' },
+  { id: 'deliveries', group: 'Deliveries', label: 'See the day\'s deliveries and mark them' },
   { id: 'access', group: 'People', label: 'Access: tick what each person may do' },
 ];
 const DATA = {

@@ -254,11 +254,11 @@ function defaultSuppliers(): Supplier[] {
   ];
 }
 
-/** The fake's delivery customers: invented, marked "(fictional)", with 555-01xx numbers and example streets. */
-export const FAKE_CUSTOMERS = {
-  rowan: { name: "Rowan Example (fictional)", phone: "+1 416 555 0142", address_line: "12 Example Street", unit: null, city: "Toronto", postal_code: "M1B 0A1", note: "Side door, please" },
-  ilse: { name: "Ilse Sample (fictional)", phone: "416-555-0187", address_line: "480 Placeholder Avenue", unit: "1203", city: "Toronto", postal_code: "M1E 0B2", note: null },
-  theo: { name: "Theo Testcase (fictional)", phone: "(647) 555-0119", address_line: "7 Demo Crescent", unit: null, city: "Toronto", postal_code: "M1C 0C3", note: null },
+/** The fake's invented addresses (no person's name: the till's 1.2.0 answer has none). */
+export const FAKE_ADDRESSES = {
+  rowan: { street: "12 Example Street", unit: null, city: "Toronto", postal_code: "M1B 0A1", note: "Side door, please" },
+  ilse: { street: "480 Placeholder Avenue", unit: "1203", city: "Toronto", postal_code: "M1E 0B2", note: null },
+  theo: { street: "7 Demo Crescent", unit: null, city: "Toronto", postal_code: "M1C 0C3", note: null },
 } as const;
 /** The fake's delivery ids, so a test can name one. */
 export const FAKE_DELIVERY_IDS = {
@@ -270,20 +270,15 @@ export const FAKE_DELIVERY_IDS = {
 
 function defaultDeliveries(): Delivery[] {
   const today = "2026-11-27";
-  const base = { delivered_at: null, failed_reason: null } as const;
   return [
-    { ...base, delivery_id: FAKE_DELIVERY_IDS.rowanToday, order_number: "W-1041", business_day: today, placed_at: "2026-11-27T14:10:00.000Z", window: { from: "2026-11-27T23:00:00.000Z", to: "2026-11-28T01:00:00.000Z" }, state: "waiting",
-      items: [{ name: "Mango Ice 10ml", quantity: 2, barcode: "0628504000017" }, { name: "Cool Mint 10ml", quantity: 1, barcode: null }], order_total: 44.07, to_collect: { amount: 44.07, method: "cash" }, id_required: true,
-      customer: { ...FAKE_CUSTOMERS.rowan }, location: { lat: 43.8061, lng: -79.2142 } },
-    { ...base, delivery_id: FAKE_DELIVERY_IDS.ilseToday, order_number: "W-1042", business_day: today, placed_at: "2026-11-27T15:30:00.000Z", window: null, state: "waiting",
-      items: [{ name: "Berry Blast 10ml", quantity: 3, barcode: null }], order_total: 52.91, to_collect: { amount: 0, method: "none" }, id_required: true,
-      customer: { ...FAKE_CUSTOMERS.ilse }, location: { lat: 43.7765, lng: -79.2318 } },
-    { ...base, delivery_id: FAKE_DELIVERY_IDS.theoDelivered, order_number: "W-1039", business_day: today, placed_at: "2026-11-27T13:00:00.000Z", window: null, state: "delivered",
-      items: [{ name: "Cool Mint 10ml", quantity: 1, barcode: null }], order_total: 18.07, to_collect: { amount: 0, method: "none" }, id_required: true,
-      customer: { ...FAKE_CUSTOMERS.theo }, location: null, delivered_at: "2026-11-27T14:45:00.000Z" },
-    { ...base, delivery_id: FAKE_DELIVERY_IDS.rowanTomorrow, order_number: "W-1043", business_day: "2026-11-28", placed_at: "2026-11-27T16:00:00.000Z", window: null, state: "waiting",
-      items: [{ name: "Mango Ice 10ml", quantity: 1, barcode: null }], order_total: 22.03, to_collect: { amount: 22.03, method: "card" }, id_required: true,
-      customer: { ...FAKE_CUSTOMERS.rowan }, location: { lat: 43.8061, lng: -79.2142 } },
+    { delivery_id: FAKE_DELIVERY_IDS.rowanToday, order_code: "W-1041", state: "waiting", business_day: today, arrival_at: "2026-11-27T23:30:00.000Z", placed_at: "2026-11-27T14:10:00.000Z",
+      ...FAKE_ADDRESSES.rowan, paid: false, to_collect: { amount: 44.07, method: "cash" }, item_count: 3 },
+    { delivery_id: FAKE_DELIVERY_IDS.ilseToday, order_code: "W-1042", state: "waiting", business_day: today, arrival_at: null, placed_at: "2026-11-27T15:30:00.000Z",
+      ...FAKE_ADDRESSES.ilse, paid: true, to_collect: { amount: 0, method: "none" }, item_count: 3 },
+    { delivery_id: FAKE_DELIVERY_IDS.theoDelivered, order_code: "W-1039", state: "delivered", business_day: today, arrival_at: "2026-11-27T14:40:00.000Z", placed_at: "2026-11-27T13:00:00.000Z",
+      ...FAKE_ADDRESSES.theo, paid: true, to_collect: { amount: 0, method: "none" }, item_count: 1 },
+    { delivery_id: FAKE_DELIVERY_IDS.rowanTomorrow, order_code: "W-1043", state: "waiting", business_day: "2026-11-28", arrival_at: null, placed_at: "2026-11-27T16:00:00.000Z",
+      ...FAKE_ADDRESSES.rowan, paid: false, to_collect: { amount: 22.03, method: "card" }, item_count: null },
   ];
 }
 

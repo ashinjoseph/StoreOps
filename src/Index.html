@@ -1555,7 +1555,6 @@
     <div class="view" id="view-costs"></div>
     <div class="view" id="view-buy"></div>
     <div class="view" id="view-deliveries"></div>
-    <div class="view" id="view-myrun"></div>
     <div class="view" id="view-access"></div>
     <div class="view" id="view-setup"></div>
     <div class="view" id="view-shopping"></div>
@@ -2629,7 +2628,7 @@
 
   // Tabs accessed only via the "More" drawer (no direct bottom-bar button).
   // Every role gets the More drawer; History/Shopping/Suppliers live there for all.
-  const DRAWER_TABS = ['shopping', 'suppliers', 'products', 'history', 'payroll', 'sales', 'commissions', 'rules', 'cash', 'recon', 'settings', 'staff', 'assistants', 'audit', 'receipts', 'businesses', 'costs', 'buy', 'deliveries', 'myrun', 'access', 'setup'];
+  const DRAWER_TABS = ['shopping', 'suppliers', 'products', 'history', 'payroll', 'sales', 'commissions', 'rules', 'cash', 'recon', 'settings', 'staff', 'assistants', 'audit', 'receipts', 'businesses', 'costs', 'buy', 'deliveries', 'access', 'setup'];
 
   // Items shown in the "More" drawer, with role visibility.
   const ALL_ROLES = ['admin', 'manager', 'payroll_admin', 'employee'];
@@ -2652,8 +2651,7 @@
     { tab: 'businesses', setup: true,  icon: '🏢', label: 'Businesses',       meta: 'Legal names, HST numbers, signs',  roles: ['admin', 'manager', 'payroll_admin'], ability: 'businesses', opsOnly: true },
     { tab: 'costs',       icon: '💲', label: 'Costs',            meta: 'What items cost, and price rises', roles: ['admin', 'manager', 'payroll_admin'], ability: 'receipts.view', opsOnly: true },
     { tab: 'buy',         icon: '🏷️', label: 'Check a price',    meta: 'Good buy or skip, against what we paid', roles: ['admin', 'manager'], ability: 'prices', opsOnly: true },
-    { tab: 'deliveries',  icon: '🗺️', label: 'Deliveries',       meta: 'Website orders and the plan to approve', roles: ['admin', 'manager'], ability: 'deliveries', opsOnly: true },
-    { tab: 'myrun',       icon: '🚗', label: 'My deliveries',    meta: 'Your run: stops, ETA, ID check',  roles: ALL_ROLES, opsOnly: true },
+    { tab: 'deliveries',  icon: '🗺️', label: 'Deliveries',       meta: 'The day\'s orders: arrival time, out, delivered', roles: ['admin', 'manager'], ability: 'deliveries', opsOnly: true },
     { tab: 'reportlink', go: 'settings', anchor: 'report', icon: '🔗', label: 'Report link', meta: 'The 7-day report and sales page links', roles: ['admin'], ability: 'settings', opsOnly: true },
     { tab: 'access', setup: true,      icon: '🔐', label: 'Access',           meta: 'Who may do what: labels and ticks', roles: ['admin'], ability: 'access', opsOnly: true },
   ];
@@ -2770,7 +2768,7 @@
     return {
       shift: loadShiftTab, schedule: loadScheduleTab, mypay: loadMyPayTab,
       payroll: loadPayrollTab, sales: loadSalesTab, history: loadHistoryTab,
-      commissions: loadCommissionsTab, rules: loadRulesTab, access: loadAccessTab, setup: loadSetupTab, settings: loadSettingsTab, staff: loadStaffAdminTab, assistants: loadAssistantsTab, audit: loadAuditLogTab, receipts: loadReceiptsTab, businesses: loadBusinessesTab, costs: loadCostsTab, buy: loadBuyTab, deliveries: loadDeliveriesTab, myrun: loadMyRunTab, more: loadMoreTab,
+      commissions: loadCommissionsTab, rules: loadRulesTab, access: loadAccessTab, setup: loadSetupTab, settings: loadSettingsTab, staff: loadStaffAdminTab, assistants: loadAssistantsTab, audit: loadAuditLogTab, receipts: loadReceiptsTab, businesses: loadBusinessesTab, costs: loadCostsTab, buy: loadBuyTab, deliveries: loadDeliveriesTab, more: loadMoreTab,
       shopping: loadShoppingTab, suppliers: loadSuppliersTab,
       products: loadProductsTab, cash: loadCashTab, recon: loadReconTab,
     };
@@ -2788,7 +2786,7 @@
     const titles = {
       shift: 'My Shift', schedule: 'Schedule', mypay: 'My Pay',
       payroll: 'Payroll', sales: 'Sales', history: 'History',
-      commissions: 'Commissions', rules: 'Commission Rules', access: 'Access', setup: 'Setup', settings: 'Settings', staff: 'Staff', assistants: 'Assistants', audit: 'Audit log', receipts: 'Receipts', businesses: 'Businesses', costs: 'Costs', buy: 'Check a price', deliveries: 'Deliveries', myrun: 'My deliveries', more: 'More',
+      commissions: 'Commissions', rules: 'Commission Rules', access: 'Access', setup: 'Setup', settings: 'Settings', staff: 'Staff', assistants: 'Assistants', audit: 'Audit log', receipts: 'Receipts', businesses: 'Businesses', costs: 'Costs', buy: 'Check a price', deliveries: 'Deliveries', more: 'More',
       shopping: 'Shopping List', suppliers: 'Suppliers',
       products: 'Product Master', cash: 'Cash Handling', recon: 'Reconcile',
     };
@@ -13817,31 +13815,32 @@
   // ============================================================
   //  ░░  DELIVERIES (card P5-07)  ░░  Operations app only
   // ============================================================
-  //  Deliveries (admin, manager): the website's orders of a day, read in on Refresh; the runs an assistant
-  //  proposed, to approve or reject. My deliveries (anyone): the runs where I am the driver; a proposal I may
-  //  approve, and each stop with its items, address, phone, what to collect and the ID check, with ETA,
-  //  Delivered and Could not deliver. Nothing is kept on the phone.
+  //  Deliveries (whoever holds the Deliveries tick; ADR-0056): the till's delivery orders of a day, read in on
+  //  "Read the till's deliveries now", each with its address, note, what to collect and how many items, and the
+  //  four marks: arrival time, out for delivery, delivered (with what was collected), could not deliver. The marks
+  //  are kept in Operations; they reach the till once it offers them. No customer name or phone, no route planning.
   const deliveryState_ = { day: null, data: null };
   function deliveryTime_(iso) { return iso ? new Date(iso).toLocaleTimeString('en-CA', { timeZone: 'America/Toronto', hour: 'numeric', minute: '2-digit' }) : ''; }
-  function deliveryCollect_(c) { return !c || c.method === 'none' || !c.amount ? 'Paid online' : 'Collect ' + money(c.amount) + (c.method === 'card' ? ' by card' : ' in cash'); }
+  function deliveryCollect_(d) {
+    const c = d.collect || {};
+    if (d.paid === true || c.method === 'none' || !c.amount) return d.paid === true ? 'Paid online' : 'Nothing to collect';
+    return 'Collect ' + money(c.amount) + (c.method === 'card' ? ' by card' : ' in cash');
+  }
   function deliveryStatus_(d) {
     if (d.outcome) return d.outcome.kind === 'delivered' ? '✓ Delivered ' + deliveryTime_(d.outcome.at) : '✗ Could not deliver: ' + (d.outcome.reason || '');
-    if (d.websiteState === 'cancelled') return 'Cancelled on the website';
-    if (d.websiteState === 'delivered') return 'Delivered (the website says)';
-    if (d.eta) return 'ETA ' + deliveryTime_(d.eta.at);
-    return d.runId ? 'In an approved run' : 'To plan';
+    if (d.websiteState === 'cancelled') return 'Cancelled on the till';
+    if (d.websiteState === 'delivered') return 'Delivered (the till says)';
+    const when = d.eta ? 'arriving about ' + deliveryTime_(d.eta.at) : d.arrivalAt ? 'expected ' + deliveryTime_(d.arrivalAt) : '';
+    if (d.out) return 'Out for delivery' + (when ? ', ' + when : '');
+    return when ? when.charAt(0).toUpperCase() + when.slice(1) : 'Waiting';
   }
-  function deliveryAddress_(c) { return c ? [c.address, c.unit ? 'unit ' + c.unit : '', c.city].filter(Boolean).join(', ') : 'Customer details wiped'; }
-  function deliveryPlace_(d) { return d.location ? d.location.lat + ',' + d.location.lng : [d.customer && d.customer.address, d.customer && d.customer.city, d.postalCode].filter(Boolean).join(', '); }
-  function deliveryMapsUrl_(d) { return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(deliveryPlace_(d)); }
-  // The phone's own maps with every stop still to do, in order: a plain link, no key, nothing kept.
-  function deliveryRouteUrl_(stops) {
-    const places = stops.filter(s => !s.delivery.outcome && s.delivery.websiteState !== 'cancelled').map(s => deliveryPlace_(s.delivery)).filter(Boolean);
-    if (!places.length) return null;
-    const way = places.slice(0, -1);
-    return 'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' + encodeURIComponent(places[places.length - 1]) + (way.length ? '&waypoints=' + encodeURIComponent(way.join('|')) : '');
+  function deliveryAddress_(a) { return a ? [a.street, a.unit ? 'unit ' + a.unit : '', a.city].filter(Boolean).join(', ') : 'Address wiped'; }
+  function deliveryMapsUrl_(d) {
+    const a = d.address;
+    const place = [a && a.street, a && a.city, d.postalCode].filter(Boolean).join(', ');
+    return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(place);
   }
-  // A time typed for the ETA ("18:20") is the store's time in Toronto, whatever clock the phone keeps: today, or
+  // A time typed for the arrival ("18:20") is the store's time in Toronto, whatever clock the phone keeps: today, or
   // tomorrow when it is already more than 5 minutes past. Null when it is not a time.
   function deliveryEtaAt_(hhmm, nowMs) {
     const m = /^(\d{2}):(\d{2})$/.exec(String(hhmm || ''));
@@ -13860,57 +13859,33 @@
     return new Date(t);
   }
   function deliveryErr_(e) { return plainRpcMessage_(e && e.message ? e.message : String(e)); }
-  function deliveryRunHTML_(r, mode) {
-    const by = r.proposedBy && r.proposedBy.byAssistant ? 'an assistant' : 'a person';
-    let h = '<div class="payroll-card card-pad" style="margin-bottom:10px" data-dl-run="' + esc(r.id) + '">' +
-      '<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><strong>' + esc(r.driver.name) + '</strong><span style="font-size:12px;color:#6a6e79">' +
-      esc(r.status === 'proposed' ? 'Proposed by ' + by : r.status === 'approved' ? 'Approved' : r.status) + '</span></div>' +
-      (r.note ? '<div style="font-size:12px;color:#4a4e59;margin-top:4px;overflow-wrap:anywhere">' + esc(r.note) + '</div>' : '') +
-      '<ol style="margin:8px 0 0;padding-left:20px;font-size:13px">' + r.stops.map(s => {
-        const d = s.delivery;
-        return '<li style="margin-bottom:4px;overflow-wrap:anywhere"><strong>' + esc(d.orderNumber) + '</strong> · ' + esc(d.customer && d.customer.name ? d.customer.name : d.postalCode) +
-          '<br><span style="color:#6a6e79">' + esc(deliveryAddress_(d.customer)) + (s.plannedEta ? ' · plan ' + esc(deliveryTime_(s.plannedEta)) : '') + (d.window ? ' · window ' + esc(deliveryTime_(d.window.from)) + '–' + esc(deliveryTime_(d.window.to)) : '') + '</span>' +
-          (mode === 'manage' && r.status === 'approved' ? '<br><span style="font-size:12px">' + esc(deliveryStatus_(d)) + '</span>' : '') + '</li>';
-      }).join('') + '</ol>';
-    if (r.status === 'proposed' && mode !== 'view') {
-      h += '<div style="display:flex;gap:8px;margin-top:8px"><button class="payroll-btn payroll-btn-secondary" data-dl-reject="' + esc(r.id) + '" style="flex:1">Reject</button>' +
-        '<button class="payroll-btn payroll-btn-primary" data-dl-approve="' + esc(r.id) + '" style="flex:1">Approve</button></div>';
-    }
-    return h + '</div>';
-  }
-  function deliveryStopHTML_(s) {
-    const d = s.delivery;
-    const c = d.customer;
+  function deliveryCardHTML_(d) {
+    const a = d.address;
     const done = !!d.outcome;
-    const needId = d.idRequired && !d.idChecked;
     const cancelled = d.websiteState === 'cancelled';
     const siteDone = d.websiteState === 'delivered';
     let h = '<div class="payroll-card card-pad" style="margin-bottom:10px" data-dl-stop="' + esc(d.id) + '">' +
-      '<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><strong>' + esc(s.position + '. ' + d.orderNumber) + '</strong><span style="font-size:12px;color:#6a6e79">' + esc(deliveryStatus_(d)) + '</span></div>' +
-      '<div style="margin-top:6px;font-size:14px;font-weight:600;overflow-wrap:anywhere">' + esc(c && c.name ? c.name : 'Customer details wiped') + '</div>' +
-      '<div style="font-size:13px;overflow-wrap:anywhere">' + esc(deliveryAddress_(c)) + '</div>' +
-      (c && c.note ? '<div style="font-size:12px;color:#92400e;margin-top:2px;overflow-wrap:anywhere">Note: ' + esc(c.note) + '</div>' : '') +
-      (d.window ? '<div style="font-size:12px;color:#6a6e79">Window ' + esc(deliveryTime_(d.window.from)) + '–' + esc(deliveryTime_(d.window.to)) + '</div>' : '') +
-      '<div style="font-size:13px;margin-top:6px">' + d.items.map(i => esc((i.quantity == null ? 'Quantity not given: ' : i.quantity + ' × ') + i.name)).join('<br>') + '</div>' +
-      '<div style="font-size:13px;font-weight:700;margin-top:6px">' + esc(deliveryCollect_(d.collect)) + (d.idRequired ? ' · <span style="color:#b91c1c">ID required</span>' : '') + '</div>' +
-      (!d.eta && s.plannedEta && !done ? '<div style="font-size:12px;color:#6a6e79;margin-top:2px">Planned for about ' + esc(deliveryTime_(s.plannedEta)) + '</div>' : '') +
-      (d.eta && d.eta.message ? '<div style="font-size:12px;color:#6a6e79;margin-top:2px">' + esc(d.eta.message) + '</div>' : '') +
-      (cancelled && !done ? '<div style="font-size:12px;font-weight:700;color:#b91c1c;margin-top:4px">Cancelled on the website: check with the shop before going.</div>' : '') +
+      '<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><strong>' + esc(d.orderCode) + '</strong><span style="font-size:12px;color:#6a6e79;text-align:right">' + esc(deliveryStatus_(d)) + '</span></div>' +
+      '<div style="margin-top:6px;font-size:14px;overflow-wrap:anywhere">' + esc(deliveryAddress_(a)) + '</div>' +
+      (a && a.note ? '<div style="font-size:12px;color:#92400e;margin-top:2px;overflow-wrap:anywhere">Note: ' + esc(a.note) + '</div>' : '') +
+      '<div style="font-size:13px;font-weight:700;margin-top:6px">' + esc(deliveryCollect_(d)) + ' · ' + esc(d.itemCount == null ? 'items not given' : d.itemCount + (d.itemCount === 1 ? ' item' : ' items')) + '</div>' +
+      (d.outcome && d.outcome.collected && d.outcome.collected.method !== 'none' ? '<div style="font-size:12px;color:#6a6e79">Collected ' + esc(money(d.outcome.collected.amount)) + (d.outcome.collected.method === 'card' ? ' by card' : ' in cash') + '</div>' : '') +
+      (cancelled && !done ? '<div style="font-size:12px;font-weight:700;color:#b91c1c;margin-top:4px">Cancelled on the till: check with the shop before going.</div>' : '') +
       '<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">' +
-        '<a class="payroll-btn payroll-btn-secondary" style="flex:1;text-align:center;text-decoration:none" target="_blank" rel="noopener" href="' + esc(deliveryMapsUrl_(d)) + '">Open in Maps</a>' +
-        (c && c.phone ? '<a class="payroll-btn payroll-btn-secondary" style="flex:1;text-align:center;text-decoration:none" href="tel:' + esc(String(c.phone).replace(/[^0-9+]/g, '')) + '">Call</a>' : '') +
+        (a ? '<a class="payroll-btn payroll-btn-secondary" style="flex:1;text-align:center;text-decoration:none" target="_blank" rel="noopener" href="' + esc(deliveryMapsUrl_(d)) + '">Open in Maps</a>' : '') +
       '</div>';
     if (!done) {
-      // The server refuses these on an order the website cancelled (all three) or delivered (the ETA): offer only what can be done.
-      const eta = !cancelled && !siteDone ? '<button class="payroll-btn payroll-btn-secondary" data-dl-eta="' + esc(d.id) + '" style="flex:1">' + (d.eta ? 'Change ETA' : 'Set ETA') + '</button>' : '';
-      const idBtn = needId && !cancelled ? '<button class="payroll-btn payroll-btn-secondary" data-dl-id="' + esc(d.id) + '" style="flex:1">ID checked</button>' : '';
-      if (eta || idBtn) h += '<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">' + eta + idBtn + '</div>';
+      // The server refuses all but "could not deliver" on an order the till cancelled: offer only what can be done.
+      const row = [];
+      if (!cancelled && !siteDone) row.push('<button class="payroll-btn payroll-btn-secondary" data-dl-eta="' + esc(d.id) + '" style="flex:1">' + (d.eta ? 'Change arrival time' : 'Set arrival time') + '</button>');
+      if (!cancelled && !d.out) row.push('<button class="payroll-btn payroll-btn-primary" data-dl-out="' + esc(d.id) + '" style="flex:1">Out for delivery</button>');
+      if (row.length) h += '<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">' + row.join('') + '</div>';
       h += '<div style="display:flex;gap:8px;margin-top:8px">' +
         '<button class="payroll-btn payroll-btn-secondary" data-dl-fail="' + esc(d.id) + '" style="flex:1">Could not deliver</button>' +
-        (!cancelled ? '<button class="payroll-btn payroll-btn-primary" data-dl-done="' + esc(d.id) + '" style="flex:1"' + (needId ? ' disabled title="Check the ID first"' : '') + '>Delivered</button>' : '') +
-        '</div>' +
-        (needId && !cancelled ? '<div style="font-size:12px;color:#6a6e79;margin-top:4px">Delivered unlocks once the ID is checked.</div>' : '');
+        (!cancelled && d.out ? '<button class="payroll-btn payroll-btn-primary" data-dl-done="' + esc(d.id) + '" style="flex:1">Delivered</button>' : '') +
+        '</div>';
     }
+    if (d.eta || d.out || d.outcome) h += '<div style="font-size:11px;color:#6a6e79;margin-top:6px">Marked here; not sent to the till yet: mark it in the Office too.</div>';
     return h + '</div>';
   }
   function deliveryDayNavHTML_(day) {
@@ -13932,20 +13907,14 @@
       return;
     }
     st.day = data.day;
-    const proposed = data.runs.filter(r => r.status === 'proposed');
-    const approved = data.runs.filter(r => r.status === 'approved');
-    let h = moreBack() + deliveryDayNavHTML_(data.day) +
-      '<button class="payroll-btn payroll-btn-secondary" id="dlRefresh" style="width:100%;margin-bottom:12px">↻ Read the website\'s deliveries now</button>' +
-      '<div style="font-size:13px;font-weight:700;margin-bottom:6px">Plans to approve (' + proposed.length + ')</div>' +
-      (proposed.length ? proposed.map(r => deliveryRunHTML_(r, 'manage')).join('') : '<div style="font-size:12px;color:#6a6e79;margin-bottom:12px">None. Ask your assistant to plan the run: it reads the deliveries and proposes the order.</div>') +
-      (approved.length ? '<div style="font-size:13px;font-weight:700;margin:12px 0 6px">Approved runs</div>' + approved.map(r => deliveryRunHTML_(r, 'manage')).join('') : '') +
-      '<div style="font-size:13px;font-weight:700;margin:12px 0 6px">Deliveries (' + data.deliveries.length + ')</div>' +
-      (data.deliveries.length ? data.deliveries.map(d => '<div class="payroll-card card-pad" style="margin-bottom:8px;font-size:13px"><div style="display:flex;justify-content:space-between;gap:8px"><strong>' + esc(d.orderNumber) + '</strong><span style="color:#6a6e79">' + esc(deliveryStatus_(d)) + '</span></div>' +
-        '<div style="overflow-wrap:anywhere">' + esc(d.customer && d.customer.name ? d.customer.name : '') + ' · ' + esc(d.postalCode) + (d.window ? ' · window ' + esc(deliveryTime_(d.window.from)) + '–' + esc(deliveryTime_(d.window.to)) : '') + '</div>' +
-        '<div style="color:#6a6e79">' + esc(d.items.reduce((n, i) => n + (Number(i.quantity) || 0), 0)) + ' item(s) · ' + esc(deliveryCollect_(d.collect)) + (d.idRequired ? ' · ID required' : '') + '</div></div>').join('')
-        : '<div style="font-size:12px;color:#6a6e79">No deliveries read for this day. Tap "Read the website\'s deliveries now".</div>');
+    st.data = data;
+    const h = moreBack() + deliveryDayNavHTML_(data.day) +
+      '<button class="payroll-btn payroll-btn-secondary" id="dlRefresh" style="width:100%;margin-bottom:12px">↻ Read the till\'s deliveries now</button>' +
+      '<div style="font-size:13px;font-weight:700;margin-bottom:6px">Deliveries (' + data.deliveries.length + ')</div>' +
+      (data.deliveries.length ? data.deliveries.map(deliveryCardHTML_).join('')
+        : '<div style="font-size:12px;color:#6a6e79">No deliveries read for this day. Tap "Read the till\'s deliveries now".</div>');
     view.innerHTML = h;
-    wireDeliveries_(view, loadDeliveriesTab);
+    wireDeliveries_(view, loadDeliveriesTab, data.deliveries);
     $('dlRefresh').onclick = async () => {
       haptic();
       const b = $('dlRefresh');
@@ -13961,37 +13930,12 @@
       loadDeliveriesTab(true);
     };
   }
-  async function loadMyRunTab(force) {
-    const view = $('view-myrun');
-    if (!view) return;
-    view.innerHTML = moreBack() + '<div class="loading"><div class="spinner"></div>Loading your run…</div>';
-    let data;
-    try {
-      data = await call('rpcGetMyDeliveryRuns', state.token, {});
-    } catch (e) {
-      if (e.message && e.message.indexOf('NOT_LOGGED_IN') !== -1) { handleRpcError(e); return; }
-      view.innerHTML = moreBack() + '<div class="empty">' + esc(deliveryErr_(e)) + '</div>';
-      return;
-    }
-    const proposed = data.runs.filter(r => r.status === 'proposed');
-    const approved = data.runs.filter(r => r.status === 'approved');
-    let h = moreBack() + '<div style="font-size:13px;font-weight:700;margin-bottom:8px">Your deliveries, ' + esc(data.day) + '</div>';
-    if (!data.runs.length) h += '<div class="empty">No run for you today. When a plan names you as the driver, it shows here.</div>';
-    if (proposed.length) h += '<div style="font-size:13px;font-weight:700;margin-bottom:6px">A plan for you to approve</div>' + proposed.map(r => deliveryRunHTML_(r, 'driver')).join('');
-    approved.forEach(r => {
-      const route = deliveryRouteUrl_(r.stops);
-      h += (route ? '<a class="btn-primary" style="display:block;text-align:center;text-decoration:none;margin:4px 0 12px" target="_blank" rel="noopener" href="' + esc(route) + '">Open the route (' + (n => n + (n === 1 ? ' stop' : ' stops'))(r.stops.filter(s => !s.delivery.outcome && s.delivery.websiteState !== 'cancelled').length) + ')</a>' : '<div style="font-size:12px;color:#15803d;margin-bottom:10px">Every stop of this run is done.</div>') +
-        r.stops.map(deliveryStopHTML_).join('');
-    });
-    view.innerHTML = h;
-    wireDeliveries_(view, loadMyRunTab, approved);
-  }
-  function wireDeliveries_(view, reload, runs) {
-    const stopOf = id => { for (const r of runs || []) for (const s of r.stops) if (s.delivery.id === id) return s.delivery; return null; };
+  function wireDeliveries_(view, reload, list) {
+    const byId = id => (list || []).find(d => d.id === id) || null;
     const act = async (method, input, words) => {
       try {
-        const r = await call(method, state.token, input);
-        if (words) toast(typeof words === 'function' ? words(r) : words, 'success');
+        await call(method, state.token, input);
+        if (words) toast(words, 'success');
       } catch (e) {
         if (e.message && e.message.indexOf('NOT_LOGGED_IN') !== -1) { handleRpcError(e); return; }
         toast(deliveryErr_(e), 'error');
@@ -13999,12 +13943,10 @@
       reload(true);
     };
     view.querySelectorAll('[data-dl-day]').forEach(b => { b.onclick = () => { haptic(); deliveryState_.day = deliveryShiftDay_(deliveryState_.day, Number(b.dataset.dlDay)); reload(true); }; });
-    view.querySelectorAll('[data-dl-approve]').forEach(b => { b.onclick = () => { haptic(); act('rpcDecideDeliveryRun', { runId: b.dataset.dlApprove, approve: true }, view.id === 'view-myrun' ? 'Run approved: it is your run.' : 'Run approved: the driver sees it in My deliveries.'); }; });
-    view.querySelectorAll('[data-dl-reject]').forEach(b => { b.onclick = () => { haptic(); openDeliveryReason_('Reject this plan', 'Why? (3 to 300 characters)', reason => act('rpcDecideDeliveryRun', { runId: b.dataset.dlReject, approve: false, reason }, 'Plan rejected.')); }; });
-    view.querySelectorAll('[data-dl-id]').forEach(b => { b.onclick = () => { haptic(); act('rpcCheckDeliveryId', { deliveryId: b.dataset.dlId }, 'ID checked.'); }; });
-    view.querySelectorAll('[data-dl-done]').forEach(b => { b.onclick = () => { haptic(); act('rpcMarkDelivered', { deliveryId: b.dataset.dlDone }, 'Delivered.'); }; });
+    view.querySelectorAll('[data-dl-out]').forEach(b => { b.onclick = () => { haptic(); act('rpcMarkDeliveryOut', { deliveryId: b.dataset.dlOut }, 'Out for delivery.'); }; });
+    view.querySelectorAll('[data-dl-done]').forEach(b => { b.onclick = () => { haptic(); openDeliveryCollected_(byId(b.dataset.dlDone), got => act('rpcMarkDelivered', Object.assign({ deliveryId: b.dataset.dlDone }, got), 'Delivered.')); }; });
     view.querySelectorAll('[data-dl-fail]').forEach(b => { b.onclick = () => { haptic(); openDeliveryReason_('Could not deliver', 'What happened? (3 to 300 characters)', reason => act('rpcMarkDeliveryFailed', { deliveryId: b.dataset.dlFail, reason }, 'Recorded as not delivered.')); }; });
-    view.querySelectorAll('[data-dl-eta]').forEach(b => { b.onclick = () => { haptic(); openDeliveryEta_(stopOf(b.dataset.dlEta), (eta) => act('rpcSetDeliveryEta', { deliveryId: b.dataset.dlEta, eta }, r => (r && r.eta && r.eta.message) || 'ETA set.')); }; });
+    view.querySelectorAll('[data-dl-eta]').forEach(b => { b.onclick = () => { haptic(); openDeliveryEta_(byId(b.dataset.dlEta), (eta) => act('rpcSetDeliveryEta', { deliveryId: b.dataset.dlEta, eta }, 'Arrival time set.')); }; });
   }
   // ── Access (card C1; docs/plans/2026-12-access-per-person.md): who may do what, per person ──
   // Each person: a label from a drop-down (the four built-ins and the admin's own) and ticks by group. A tick you
@@ -14143,15 +14085,13 @@
       done(reason);
     };
   }
-  // The ETA: a few taps from now, or a time typed; the customer is messaged by the server when a template is set.
+  // The arrival time: a few taps from now, or a time typed (Toronto).
   function openDeliveryEta_(d, done) {
-    const label = d ? d.orderNumber + (d.customer && d.customer.name ? ' · ' + d.customer.name : '') : '';
     openSheet({
-      title: 'Set the ETA',
-      subtitle: label,
+      title: 'Set the arrival time',
+      subtitle: d ? d.orderCode : '',
       bodyHTML: '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">' + [10, 20, 30, 45].map(m => '<button class="payroll-btn payroll-btn-secondary" data-dl-in="' + m + '" style="flex:1">In ' + m + ' min</button>').join('') + '</div>' +
-        '<div class="sheet-field"><label>Or a time</label><input type="time" id="dlEtaTime"></div>' +
-        '<div style="font-size:12px;color:#6a6e79">The customer is sent the time on WhatsApp when the message is set up (Settings, Deliveries).</div><div id="dlEtaErr" style="color:#b91c1c;font-size:13px"></div>',
+        '<div class="sheet-field"><label>Or a time</label><input type="time" id="dlEtaTime"></div><div id="dlEtaErr" style="color:#b91c1c;font-size:13px"></div>',
       actionsHTML: '<button class="sheet-cancel" onclick="closeSheet()">Cancel</button><button class="btn-primary" id="dlEtaGo">Set this time</button>',
     });
     const send = (when) => { closeSheet(); done(when.toISOString()); };
@@ -14160,6 +14100,38 @@
       const when = deliveryEtaAt_(String($('dlEtaTime').value || ''), Date.now());
       if (!when) { $('dlEtaErr').textContent = 'Pick a time, or tap one of the buttons above.'; return; }
       send(when);
+    };
+  }
+  // Delivered: what was collected at the door. Cash or card with the amount (the amount to collect filled in), or
+  // nothing collected (paid online).
+  function openDeliveryCollected_(d, done) {
+    const due = d && d.collect && d.collect.method !== 'none' && d.paid !== true ? d.collect.amount : 0;
+    const start = due ? (d.collect.method === 'card' ? 'card' : 'cash') : 'none';
+    openSheet({
+      title: 'Delivered',
+      subtitle: d ? d.orderCode + ' · ' + deliveryCollect_(d) : '',
+      bodyHTML: '<div style="font-size:13px;font-weight:600;margin-bottom:6px">What was collected at the door?</div>' +
+        '<div style="display:flex;gap:8px;margin-bottom:10px">' + [['cash', 'Cash'], ['card', 'Card'], ['none', 'Nothing']].map(m => '<button class="payroll-btn ' + (m[0] === start ? 'payroll-btn-primary' : 'payroll-btn-secondary') + '" data-dl-how="' + m[0] + '" style="flex:1">' + m[1] + '</button>').join('') + '</div>' +
+        '<div class="sheet-field" id="dlAmountField"' + (start === 'none' ? ' style="display:none"' : '') + '><label>Amount ($)</label>' + moneyInput('dlAmount', due ? String(due) : '', '') + '</div>' +
+        '<div id="dlCollectErr" style="color:#b91c1c;font-size:13px"></div>',
+      actionsHTML: '<button class="sheet-cancel" onclick="closeSheet()">Cancel</button><button class="btn-primary" id="dlCollectGo">Delivered</button>',
+    });
+    wireMoneyInputs([{ id: 'dlAmount', rest: '' }]);
+    let how = start;
+    document.querySelectorAll('[data-dl-how]').forEach(b => {
+      b.onclick = () => {
+        haptic();
+        how = b.dataset.dlHow;
+        document.querySelectorAll('[data-dl-how]').forEach(x => { x.className = 'payroll-btn ' + (x.dataset.dlHow === how ? 'payroll-btn-primary' : 'payroll-btn-secondary'); });
+        $('dlAmountField').style.display = how === 'none' ? 'none' : '';
+      };
+    });
+    $('dlCollectGo').onclick = () => {
+      if (how === 'none') { closeSheet(); done({ collectedMethod: 'none', collectedAmount: 0 }); return; }
+      const amount = parseFloat($('dlAmount').value);
+      if (isNaN(amount) || amount <= 0) { $('dlCollectErr').textContent = 'Enter the amount collected, or choose Nothing.'; return; }
+      closeSheet();
+      done({ collectedMethod: how, collectedAmount: Math.round(amount * 100) / 100 });
     };
   }
 

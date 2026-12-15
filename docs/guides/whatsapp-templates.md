@@ -372,26 +372,10 @@ returns `{sent:false, reason:'http_400'}`, so nothing throws and the
 reconciliation itself still runs and still writes its row. You lose the
 message for that day, not the data.
 
-# `delivery_eta` — 3 parameters
+# `delivery_eta` — removed (Dec 15, 2026)
 
-Card P5-07 ([deliveries](../components/deliveries.md)). Sent to the
-**customer's** number, not the store's, when the driver sets an ETA. Category:
-Utility. Config: `whatsapp_template_delivery_eta` = the approved template's
-name (blank: no message; the driver is told).
-
-## Body
-
-```
-Hi {{1}}, your Scarbro Mart order {{2}} is on its way. Our driver expects to arrive at about {{3}}.
-```
-
-| Parameter | Value | Example |
-|---|---|---|
-| `{{1}}` | the customer's first name as on the order | Rowan |
-| `{{2}}` | the website's order number | W-1041 |
-| `{{3}}` | the ETA, Toronto time | 6:40 p.m. |
-
-The count is the template's: three, always (ADR-0007). A send that fails is
-recorded on the delivery ("Customer NOT messaged (http_400)…") and shown to
-the driver; the ETA is kept either way.
-
+Operations no longer messages the customer an ETA: the till side's answer has no
+customer phone, and the owner decided Operations does not contact customers
+about deliveries ([ADR-0056](../adr/0056-deliveries-are-read-and-marked-not-planned.md)).
+The setting `whatsapp_template_delivery_eta` is gone. If a `delivery_eta`
+template was submitted to Meta, it can be left unused or deleted there.

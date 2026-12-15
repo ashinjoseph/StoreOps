@@ -32,7 +32,7 @@ Server code is `src/*.gs` (one module object per file, one global scope); the UI
 - [Cash handling](docs/components/cash-handling.md): Track every dollar a cashier walks out with until it reaches the cash manager, shift by shift, with a record of who said it moved
 - [Commissions](docs/components/commissions.md): Rules say who earns what. Each Monday the engine works out the week and proposes bonuses; a person approves them before anything is paid.
 - [Costs and price rises](docs/components/costs.md): What each item costs from each supplier, kept from the receipts on the books, and a flag when a cost rises, so a manager can decide whether to raise a selling price
-- [Deliveries and the driver's run](docs/components/deliveries.md): The website's delivery orders, a plan for the driver that an assistant proposes and a person approves, and the driver's screen at each door
+- [Deliveries](docs/components/deliveries.md): The till's delivery orders of a day, with the address and what to collect, and four marks
 - [Notifications](docs/components/notifications.md): The owner and manager get a WhatsApp message when a till opens, when the day is reconciled, and when the shopping list is sent
 - [Payroll](docs/components/payroll.md): Pay people for the days they worked, oldest first, and let each person check the arithmetic for themselves
 - [Product master](docs/components/product-master.md): One catalogue of everything the store sells, with cost, price and margin worked out from the inputs each kind of product actually has

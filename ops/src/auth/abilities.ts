@@ -39,7 +39,7 @@ export const ABILITIES: readonly Ability[] = Object.freeze([
   A("receipts.change", "Purchases", "Add, confirm, correct and void receipts and purchases", AM),
   A("businesses", "Purchases", "Edit the businesses, their signs, and earlier costs", ADMIN),
   A("prices", "Purchases", "Check a price and link supplier items to products", AM),
-  A("deliveries", "Deliveries", "Plan deliveries and act on any run", AM),
+  A("deliveries", "Deliveries", "See the day's deliveries and mark them", AM),
   A("staff.manage", "People", "Staff list, add an employee, allow sign-in", AM),
   A("staff.admin", "People", "Rates, PINs and roles; the staff change log", ADMIN),
   A("access", "People", "Access: tick what each person may do", ADMIN),

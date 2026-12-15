@@ -194,22 +194,26 @@ export interface OrdersAnswer {
 
 export type DeliveryState = "waiting" | "out" | "delivered" | "failed" | "cancelled";
 
+/** Operations' reading of the till side's 1.2.0 field list (Dec 15): no customer name, phone, email or location. */
 export interface Delivery {
   delivery_id: Uuid;
-  order_number: string;
+  order_code: string;
+  state: DeliveryState;
   /** The Toronto day it is to be delivered. */
   business_day: Day;
+  /** The time it is now expected at the door, as last set in the Office or the till; null when none. */
+  arrival_at: Moment | null;
   placed_at: Moment;
-  window: { from: Moment; to: Moment } | null;
-  state: DeliveryState;
-  items: Array<{ name: string; quantity: number; barcode?: string | null }>;
-  order_total: Money;
+  street: string;
+  unit: string | null;
+  city: string;
+  postal_code: string;
+  note: string | null;
+  /** Paid online. */
+  paid: boolean;
   to_collect: { amount: Money; method: "none" | "cash" | "card" };
-  id_required: boolean;
-  customer: { name: string; phone: string; address_line: string; unit: string | null; city: string; postal_code: string; note: string | null };
-  location: { lat: number; lng: number } | null;
-  delivered_at: Moment | null;
-  failed_reason: string | null;
+  /** How many items are in the bag; null when not given. */
+  item_count: number | null;
 }
 
 export interface DeliveriesAnswer {

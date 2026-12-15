@@ -3184,6 +3184,11 @@ Save asks why; a label change offers its ticks without applying them silently; l
 you do not hold, or a person who holds what you lack, cannot be changed. In the Operations app the More menu now follows
 each person's own ticks: a manager given Pay sees Payroll.
 
+**Deliveries: read and mark (Dec 15, not yet live).** After the till side's answer, Operations reads the day's
+deliveries from the till (address, note, what to collect, how many items, the expected time) and marks them: arrival
+time, out for delivery, delivered with what was collected, could not deliver. No assistant planning, no customer name or
+phone, no ETA message, no ID tick; My deliveries is gone. The marks stay in Operations until the till offers them.
+
 **Did the WhatsApp message arrive? (Dec 14, not yet live).** Meta's "accepted" is not "delivered". The Operations
 app now keeps each message Meta accepts and Meta's later delivery report: delivered, read, or failed with Meta's reason.
 *Check WhatsApp setup* lists the week's messages; the Reconcile screen warns when one failed. It needs a webhook set up

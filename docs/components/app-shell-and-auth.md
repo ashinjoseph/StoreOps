@@ -34,12 +34,12 @@
   only the everyday screens; the ones opened once in a while are one row,
   **Setup** ([ADR-0054](../adr/0054-setup-is-a-screen-of-its-own.md)):
   - **More, admin:** Cash Handling, Sales, Reconcile, Payroll, Commissions,
-    Receipts, Costs, Check a price, Deliveries, My deliveries, Report link
+    Receipts, Costs, Check a price, Deliveries, Report link
     (opens Settings at the report link), Setup.
   - **Setup, admin:** Commission Rules, Settings, Staff, Assistants, Audit log,
     Businesses, Access. A manager's Setup holds Staff; a payroll admin's,
     Commission Rules. The Setup row shows only if something is in it (an
-    employee has none: Cash Handling, Receipts, My deliveries).
+    employee has none: Cash Handling, Receipts; My deliveries went on Dec 15, ADR-0056).
   - **History** (payment records) opens from the foot of **My Pay**;
     **Commission Rules** also from the top of Commissions; **Businesses**
     follows the "edit the businesses" tick.

@@ -50,7 +50,7 @@ const READ = new Set([
   // the one-tap vape open: the till's open shift, nothing written
   "rpcGetTillOpen",
   // card P5-07: deliveries, read
-  "rpcGetDeliveries", "rpcGetMyDeliveryRuns",
+  "rpcGetDeliveries",
   // per-person access (card B3), read
   "rpcGetAccess", "rpcGetMyAccess",
   // the corrections notice: reads the audit log
@@ -93,8 +93,8 @@ const COVERED: Record<string, string> = {
   // sending a day's close message again: one audit row, through the router as ops_app
   rpcResendDayMessage: "test/resend-close.test.ts",
   // Card P5-07: deliveries and the driver's run, their own tables (0029), through the router as ops_app.
-  rpcRefreshDeliveries: "test/deliveries.test.ts", rpcDecideDeliveryRun: "test/deliveries.test.ts", rpcSetDeliveryEta: "test/deliveries.test.ts",
-  rpcCheckDeliveryId: "test/deliveries.test.ts", rpcMarkDelivered: "test/deliveries.test.ts", rpcMarkDeliveryFailed: "test/deliveries.test.ts",
+  rpcRefreshDeliveries: "test/deliveries.test.ts", rpcSetDeliveryEta: "test/deliveries.test.ts", rpcMarkDeliveryOut: "test/deliveries.test.ts",
+  rpcMarkDelivered: "test/deliveries.test.ts", rpcMarkDeliveryFailed: "test/deliveries.test.ts",
   // Card R6: cancels and proposes bonuses (bonuses.status and notes, inserts): no grant changed for it.
   rpcRecalculateCommissionWeek: "test/commission-recalc.test.ts",
   rpcEnterReceiptDraft: "test/receipt-drafts.test.ts", rpcSaveReceiptCorrection: "test/receipt-review.test.ts", rpcConfirmReceipt: "test/receipt-review.test.ts",

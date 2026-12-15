@@ -27,18 +27,18 @@ const takeAway = (staffId: string, ability: string) =>
   w.owner.query("update ops.staff_access set revoked_by = 'S_001', revoked_at = $3 where staff_id = $1 and ability = $2 and revoked_at is null", [staffId, ability, NOW]);
 
 describe("a key follows its person's ticks", () => {
-  it("a manager's key loses the delivery tools on its next call once Deliveries is taken away; a call to one is refused in plain words", async () => {
-    await give(MANAGER, "deliveries");
+  it("a manager's key loses the price tools on its next call once Check a price is taken away; a call to one is refused in plain words", async () => {
     await give(MANAGER, "prices");
+    await give(MANAGER, "receipts.view");
     const { key } = await makeKey(w, { staffId: MANAGER, right: "propose" });
     const c = await sdkClient(w, key);
-    expect((await c.listTools()).tools.map((t) => t.name)).toContain("deliveries_to_plan");
-    await takeAway(MANAGER, "deliveries");
+    expect((await c.listTools()).tools.map((t) => t.name)).toContain("check_price");
+    await takeAway(MANAGER, "prices");
     const names = (await c.listTools()).tools.map((t) => t.name);
-    expect(names).not.toContain("deliveries_to_plan");
-    expect(names).toContain("check_price");
-    const r = await c.callTool({ name: "deliveries_to_plan", arguments: {} });
-    expect([r.isError, textOf(r)]).toEqual([true, expect.stringMatching(/^deliveries_to_plan answers what the app shows only to some people, and Bram Hale cannot see it in the app, so this key cannot either/)]);
+    expect(names).not.toContain("check_price");
+    expect(names).toContain("receipts_on_file");
+    const r = await c.callTool({ name: "check_price", arguments: { product_id: "bp" + "0".repeat(20), price: "1.00" } });
+    expect([r.isError, textOf(r)]).toEqual([true, expect.stringMatching(/^check_price answers what the app shows only to some people, and Bram Hale cannot see it in the app, so this key cannot/)]);
     await c.close();
   });
 

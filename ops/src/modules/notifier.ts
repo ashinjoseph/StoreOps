@@ -257,34 +257,6 @@ export async function sendTemplate(deps: NotifierDeps, templateName: string, par
 }
 
 /**
- * Card P5-07: an approved template to ONE number that is not the store's own (a delivery customer's ETA). The
- * same Meta-only address, token and switch as every other send; `phone` is digits with its country code
- * (customerPhone() below). The template's parameter count is its own (ADR-0007): `params` is built for it.
- */
-export async function sendTemplateTo(deps: NotifierDeps, phone: string, templateName: string, params: readonly unknown[]): Promise<SendResult> {
-  if (!templateName) return { sent: false, reason: "no_template" };
-  if (!/^[1-9][0-9]{9,14}$/.test(phone)) return { sent: false, reason: "bad_number" };
-  const lang = deps.config.value("whatsapp_template_lang", "en") || "en";
-  const parameters = (params || []).map((p) => {
-    const t = flattenForTemplate(p);
-    return { type: "text", text: t === "" ? "—" : t };
-  });
-  return dispatch(
-    deps,
-    (to) => ({ messaging_product: "whatsapp", to, type: "template", template: { name: templateName, language: { code: lang }, components: parameters.length ? [{ type: "body", parameters }] : [] } }),
-    phone,
-  );
-}
-
-/** A phone number as typed on a website order, as the digits WhatsApp wants: a 10-digit North American number gets its 1. Null when it is not a number. */
-export function customerPhone(raw: unknown): string | null {
-  const digits = String(raw ?? "").replace(/[^0-9]/g, "");
-  if (digits.length === 10) return "1" + digits;
-  if (digits.length === 11 && digits.startsWith("1")) return digits;
-  return /^[1-9][0-9]{9,14}$/.test(digits) ? digits : null;
-}
-
-/**
  * The operation-aware send. Looks up `whatsapp_template_<opKey>`: if it is set, sends that template
  * with `params`; otherwise falls back to `sendWhatsApp(plain)` (the generic template, else plain text).
  *

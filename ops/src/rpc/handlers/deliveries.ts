@@ -1,13 +1,13 @@
-// Deliveries and the driver's run (card P5-07): the Operations app's own calls (ops/contracts/rpc-ops.json).
-// Identity and role are the session's, never an argument. The router applies the contract's roles; the module
-// checks the rest (a run's driver may decide on it and act on its stops; a manager or admin may act on any).
+// Deliveries, read and marked (card P5-07; ADR-0056): the Operations app's own calls (ops/contracts/rpc-ops.json).
+// Identity and ticks are the session's, never an argument. Every call needs the Deliveries tick (the router checks
+// it; the module checks it again for the marks).
 //
-//   rpcGetDeliveries        admin, manager   a day's deliveries, its runs and the people who can drive
-//   rpcRefreshDeliveries    admin, manager   copy the website's deliveries in now
-//   rpcGetMyDeliveryRuns    anyone           my runs of a day: proposed (to approve) and approved (to drive)
-//   rpcDecideDeliveryRun    anyone           approve or reject a proposed run (its driver, a manager, an admin)
-//   rpcSetDeliveryEta, rpcCheckDeliveryId, rpcMarkDelivered, rpcMarkDeliveryFailed
-//                           anyone           a stop of an approved run (its driver, a manager, an admin)
+//   rpcGetDeliveries        a day's deliveries, as last read, with the marks made here
+//   rpcRefreshDeliveries    read the till's deliveries now
+//   rpcSetDeliveryEta       the arrival time
+//   rpcMarkDeliveryOut      out for delivery
+//   rpcMarkDelivered        delivered, with what was collected at the door
+//   rpcMarkDeliveryFailed   could not deliver, with the reason
 import * as deliveries from "../../deliveries/deliveries";
 import type { Session } from "../../auth/types";
 import type { RpcContext, RpcHandler } from "../types";
@@ -33,7 +33,7 @@ const actor = (s: Session): deliveries.Actor => ({ staffId: s.staffId, role: s.r
 export const rpcGetDeliveries: RpcHandler = async (ctx, input) => {
   who(ctx);
   const day = dayOf(ctx, input);
-  return { day, deliveries: await deliveries.deliveriesOn(ctx.db, day), runs: await deliveries.runsOn(ctx.db, day), drivers: await deliveries.drivers(ctx.db) };
+  return { day, deliveries: await deliveries.deliveriesOn(ctx.db, day) };
 };
 
 export const rpcRefreshDeliveries: RpcHandler = async (ctx) => {
@@ -41,27 +41,17 @@ export const rpcRefreshDeliveries: RpcHandler = async (ctx) => {
   return deliveries.refresh(ctx.db, await tillDeps(ctx));
 };
 
-export const rpcGetMyDeliveryRuns: RpcHandler = async (ctx, input) => {
-  const s = who(ctx);
-  const day = dayOf(ctx, input);
-  return { day, runs: await deliveries.runsOn(ctx.db, day, { driverStaffId: s.staffId, statuses: ["proposed", "approved"] }) };
-};
-
-export const rpcDecideDeliveryRun: RpcHandler = async (ctx, input) => {
-  const s = who(ctx);
-  const i = obj(input);
-  return deliveries.decide(ctx.db, { runId: i["runId"], approve: i["approve"], reason: i["reason"] }, actor(s), ctx.now);
-};
-
 export const rpcSetDeliveryEta: RpcHandler = async (ctx, input) => {
-  const s = who(ctx);
   const i = obj(input);
-  return deliveries.setEta(ctx.db, { deliveryId: i["deliveryId"], eta: i["eta"] }, actor(s), ctx.now, { config: await ctx.config(), env: ctx.env, fetch: ctx.fetch });
+  return deliveries.setEta(ctx.db, { deliveryId: i["deliveryId"], eta: i["eta"] }, actor(who(ctx)), ctx.now);
 };
 
-export const rpcCheckDeliveryId: RpcHandler = async (ctx, input) => deliveries.checkId(ctx.db, { deliveryId: obj(input)["deliveryId"] }, actor(who(ctx)), ctx.now);
+export const rpcMarkDeliveryOut: RpcHandler = async (ctx, input) => deliveries.markOut(ctx.db, { deliveryId: obj(input)["deliveryId"] }, actor(who(ctx)), ctx.now);
 
-export const rpcMarkDelivered: RpcHandler = async (ctx, input) => deliveries.markDelivered(ctx.db, { deliveryId: obj(input)["deliveryId"] }, actor(who(ctx)), ctx.now);
+export const rpcMarkDelivered: RpcHandler = async (ctx, input) => {
+  const i = obj(input);
+  return deliveries.markDelivered(ctx.db, { deliveryId: i["deliveryId"], collectedAmount: i["collectedAmount"], collectedMethod: i["collectedMethod"] }, actor(who(ctx)), ctx.now);
+};
 
 export const rpcMarkDeliveryFailed: RpcHandler = async (ctx, input) => {
   const i = obj(input);

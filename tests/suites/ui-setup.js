@@ -6,7 +6,7 @@
 //  screens and, last, one Setup row (only for someone who would see something in it); Setup lists Settings,
 //  Staff, Access, Businesses, Commission Rules, Assistants and the Audit log. Report link is a row of its own
 //  (it opens Settings at the report link); History moves into My Pay; Commissions links to its rules;
-//  Businesses follows the "edit the businesses" tick; Deliveries and My deliveries stay (the owner). Back from a
+//  Businesses follows the "edit the businesses" tick; Deliveries stays (the owner; My deliveries went with ADR-0056). Back from a
 //  Setup screen returns to Setup, from History to My Pay. Inside Apps Script the drawer is exactly as before.
 // ============================================================
 const vm = require('vm');
@@ -47,13 +47,13 @@ H.uiScripts().forEach(([label, js]) => {
   const setup = (role, abilities) => { const w = world(role, true, abilities || TICKS[role]); vm.runInContext('renderSetupTab', w)(); return titles(w.els['view-setup'].innerHTML); };
 
   t.eq(label + ': admin, More: the everyday screens, then Report link and Setup last',
-    more('admin'), ['Cash Handling', 'Sales', 'Reconcile', 'Payroll', 'Commissions', 'Receipts', 'Costs', 'Check a price', 'Deliveries', 'My deliveries', 'Report link', 'Setup']);
+    more('admin'), ['Cash Handling', 'Sales', 'Reconcile', 'Payroll', 'Commissions', 'Receipts', 'Costs', 'Check a price', 'Deliveries', 'Report link', 'Setup']);
   t.eq(label + ': admin, Setup: the seven', setup('admin'), ['Commission Rules', 'Settings', 'Staff', 'Assistants', 'Audit log', 'Businesses', 'Access']);
-  t.eq(label + ': manager, More', more('manager'), ['Cash Handling', 'Sales', 'Reconcile', 'Receipts', 'Costs', 'Check a price', 'Deliveries', 'My deliveries', 'Setup']);
+  t.eq(label + ': manager, More', more('manager'), ['Cash Handling', 'Sales', 'Reconcile', 'Receipts', 'Costs', 'Check a price', 'Deliveries', 'Setup']);
   t.eq(label + ': manager, Setup: Staff only (Businesses follows its own tick now)', setup('manager'), ['Staff']);
-  t.eq(label + ': payroll admin, More', more('payroll_admin'), ['Cash Handling', 'Sales', 'Reconcile', 'Payroll', 'Commissions', 'Receipts', 'Costs', 'My deliveries', 'Setup']);
+  t.eq(label + ': payroll admin, More', more('payroll_admin'), ['Cash Handling', 'Sales', 'Reconcile', 'Payroll', 'Commissions', 'Receipts', 'Costs', 'Setup']);
   t.eq(label + ': payroll admin, Setup', setup('payroll_admin'), ['Commission Rules']);
-  t.eq(label + ': employee: no Setup row, and History has moved into My Pay', more('employee'), ['Cash Handling', 'Receipts', 'My deliveries']);
+  t.eq(label + ': employee: no Setup row, and History has moved into My Pay', more('employee'), ['Cash Handling', 'Receipts']);
   t.eq(label + ': a manager whose Staff tick was taken away has nothing in Setup, so no Setup row', (() => { const w = world('manager', true, TICKS.manager.filter(a => a !== 'staff.manage')); vm.runInContext('renderMoreTab', w)(); return titles(w.els['view-more'].innerHTML).indexOf('Setup'); })(), -1);
   t.ok(label + ': the Setup row opens Setup; Report link opens Settings at the report link', (() => {
     const w = world('admin', true, TICKS.admin); vm.runInContext('renderMoreTab', w)();

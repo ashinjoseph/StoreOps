@@ -1,20 +1,22 @@
 # DRAFT, not part of the agreed contract (till-api.v1.yaml 1.1.0 is unchanged).
-# What Operations asks the website/till side to add for deliveries (docs/plans/2026-11-delivery-runs-spec.md,
-# card P5-07; the owner, Dec 12). Operations is built and tested against a fake that answers exactly this.
-# One read, the same key and store as the rest of the API. Customer details are in it: the key that reads it
-# must be one the owner allowed to see them (the Operations key is).
+# Operations' reading of the till side's reply of Dec 15, 2026 (the owner's decision) on GET /deliveries for 1.2.0:
+# docs/plans/2026-12-website-deliveries-answer.md. The frozen contract is the till side's
+# (docs/ops-api/till-api.v1.yaml there); when it arrives, this file, the reader (src/till/types.ts, client.ts) and
+# the fake (src/till/fake.ts) are checked against it field for field. Field names here are Operations' guesses
+# from the reply's list. No customer name, phone, email or location; a phone or email typed into the address or
+# note is blanked by the till side. Operations' key only.
 openapi: 3.1.0
 info:
-  title: Till API, deliveries (draft for 1.2.0)
-  version: 1.2.0-draft
+  title: Till API, deliveries (draft for 1.2.0, after the till side's reply)
+  version: 1.2.0-draft.2
 paths:
   /deliveries:
     get:
-      summary: The store's website delivery orders for a few days, with the customer's details and the items
+      summary: The store's delivery orders for a few days, with the address and what to collect
       description: |
-        A delivery belongs to the day it is to be delivered (Toronto). Every delivery of those days whatever its state.
-        At most 14 days per request. `location` is where the address is (the website prices delivery by distance, so
-        it already knows); null when it does not.
+        A delivery belongs to the day it is to be delivered (Toronto). Every delivery of those days, whatever its
+        state; cancelled ones stay in their day. At most 14 days per request, both ends counted; a range with none
+        answers 200 with an empty list. Errors, limits and logging as 1.1.0.
       operationId: listDeliveries
       parameters:
         - { name: store_id, in: query, required: true, schema: { type: string, format: uuid } }
@@ -37,42 +39,24 @@ components:
   schemas:
     Delivery:
       type: object
-      required: [delivery_id, order_number, business_day, placed_at, window, state, items, order_total, to_collect, id_required, customer, location, delivered_at, failed_reason]
+      required: [delivery_id, order_code, state, business_day, arrival_at, placed_at, street, unit, city, postal_code, note, paid, to_collect, item_count]
       properties:
-        delivery_id: { type: string, format: uuid }
-        order_number: { type: string }
-        business_day: { type: string, format: date, description: The Toronto day it is to be delivered. }
-        placed_at: { type: string, format: date-time }
-        window:
-          oneOf:
-            - { type: 'null' }
-            - { type: object, required: [from, to], properties: { from: { type: string, format: date-time }, to: { type: string, format: date-time } } }
+        delivery_id: { type: string, format: uuid, description: 'Stable for the life of the order; the marks of the next minor version name it. Asked for in the answer.' }
+        order_code: { type: string, description: What the customer and the back office see. }
         state: { type: string, enum: [waiting, out, delivered, failed, cancelled] }
-        items:
-          type: array
-          items: { type: object, required: [name, quantity], properties: { name: { type: string }, quantity: { type: integer, minimum: 1 }, barcode: { type: [string, 'null'] } } }
-        order_total: { type: number, description: What the customer pays in all, HST and the fee included. }
+        business_day: { type: string, format: date, description: The Toronto day it is to be delivered. }
+        arrival_at: { type: [string, 'null'], format: date-time, description: 'The time it is now expected at the door, as last set in the Office or the till; null when none (asked in the answer).' }
+        placed_at: { type: string, format: date-time }
+        street: { type: string }
+        unit: { type: [string, 'null'] }
+        city: { type: string }
+        postal_code: { type: string }
+        note: { type: [string, 'null'], description: "The customer's note for the driver (a phone or email typed into it is blanked)." }
+        paid: { type: boolean, description: Paid online. }
         to_collect:
           type: object
           required: [amount, method]
           properties:
             amount: { type: number, description: 0 when paid online. }
             method: { type: string, enum: [none, cash, card] }
-        id_required: { type: boolean }
-        customer:
-          type: object
-          required: [name, phone, address_line, unit, city, postal_code, note]
-          properties:
-            name: { type: string }
-            phone: { type: string }
-            address_line: { type: string }
-            unit: { type: [string, 'null'] }
-            city: { type: string }
-            postal_code: { type: string }
-            note: { type: [string, 'null'], description: The customer's note for the driver. }
-        location:
-          oneOf:
-            - { type: 'null' }
-            - { type: object, required: [lat, lng], properties: { lat: { type: number }, lng: { type: number } } }
-        delivered_at: { type: [string, 'null'], format: date-time }
-        failed_reason: { type: [string, 'null'] }
+        item_count: { type: [integer, 'null'], minimum: 0, description: 'The number of items in the bag (units or lines: asked in the answer).' }
