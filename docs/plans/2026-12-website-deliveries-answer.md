@@ -1,6 +1,7 @@
 # Operations' answer on deliveries — API 1.2.0 and the marks after it
 
-> **Status: written Dec 15, 2026, for the owner to send to the till side.** It
+> **Status: written Dec 15, 2026, for the owner to send to the till side; revised the same day: the owner
+> asks for the customer's name and phone after all (section 2).** It
 > answers the till side's reply of the same day (the owner's decision) to
 > [the request](2026-12-website-deliveries-request.md). Operations changes its own
 > deliveries to match: [ADR-0056](../adr/0056-deliveries-are-read-and-marked-not-planned.md).
@@ -14,12 +15,33 @@ party. Route planning stays in the Office. Operations removes what it had built
 for planning (the assistant's two delivery tools, runs proposed and approved)
 and the WhatsApp ETA message to the customer.
 
-## 2. Reading (1.2.0): agreed, with two questions
+## 2. Reading (1.2.0): agreed, with one addition and three questions
 
-The field list works for Operations' screen. It can do without:
+**One addition, asked by the owner: the customer's name and phone.** The driver
+checks at the door that they are handing the order to the person who ordered it,
+and calls when they can't find the address or nobody answers. For that the
+driver needs, on each delivery, the **customer's name** and **phone number**, as
+well as the address (street, unit, city, postal code) already in the list. Email
+is not needed.
 
-- **the customer's name, phone and email**: the driver uses the Office for
-  anything about the customer;
+How Operations would treat them, so the change stays small:
+
+- Sent only to the Operations key, as the rest of the call; no other key gets them.
+- Shown only on the Deliveries screen, to whoever holds the *Deliveries* tick
+  (the admin, the manager, a driver given it). The phone is a *Call* button.
+- **Never sent anywhere**: not to an AI service, not to a third party, not
+  messaged (Operations sends the customer nothing).
+- **Kept 7 days after the delivery is done**, then blanked by Operations'
+  nightly job with the address and note; only the order code, postal code and
+  outcome stay.
+- Not written to Operations' logs or audit rows.
+
+If the till side would rather not send them, Operations keeps working without
+them, and the driver uses the Office for the customer's details.
+
+Operations can do without:
+
+- **email**;
 - **`location`**: the stop opens in Maps from its address;
 - **an "ID required" flag**: the owner decided the ID check is not done in
   Operations (Dec 15). Nothing in Operations will refuse *Delivered* for it.
