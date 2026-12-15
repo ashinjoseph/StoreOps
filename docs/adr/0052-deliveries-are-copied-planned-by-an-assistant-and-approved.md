@@ -1,6 +1,6 @@
 # 0052. Deliveries are copied in, planned by an assistant, approved by a person
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [ADR-0056](0056-deliveries-are-read-and-marked-not-planned.md) (Dec 15): no planning by an assistant, no ETA message, no ID check
 - **Date:** 2026-12
 - **Components:** [deliveries](../components/deliveries.md)
 

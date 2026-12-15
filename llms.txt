@@ -107,6 +107,7 @@ Server code is `src/*.gs` (one module object per file, one global scope); the UI
 - [0053. Access is ticked per person; the role is a label](docs/adr/0053-access-is-ticked-per-person-and-the-role-is-a-label.md)
 - [0054. Setup is a screen of its own, not headings in More](docs/adr/0054-setup-is-a-screen-of-its-own.md)
 - [0055. What became of a WhatsApp message is Meta's report, kept by message; a day's message can be sent again](docs/adr/0055-whatsapp-delivery-is-reported-by-meta.md)
+- [0056. Deliveries are read and marked, not planned; no customer names, no ID tick](docs/adr/0056-deliveries-are-read-and-marked-not-planned.md)
 
 ## Guides
 
@@ -142,5 +143,6 @@ Server code is `src/*.gs` (one module object per file, one global scope); the UI
 - [The Shopping Helper: is this a good buy?](docs/plans/2026-12-shopping-helper.md): Status: step 1 and cards SH-2 to SH-6 built (Dec 11): see Check a price and ADR-0049. SH-7 (offline) and SH-8 (insight) not started; barcode scanning with the camera (part of…
 - [UI review findings (Dec 11, 2026)](docs/plans/2026-12-ui-review-findings.md): The six design reviewers' notes, kept as they wrote them so the handover plan's sources survive
 - [UI review handover: what the six reviewers recommended, as cards](docs/plans/2026-12-ui-review-handover.md): Written Dec 11, 2026, at c2aedbb, for the owner and for the session that will brief one builder per card
-- [What Operations needs from the website for deliveries — API 1.2](docs/plans/2026-12-website-deliveries-request.md): Status: sent to the website/till side (2026-12-12); not yet answered. It is the request: what Operations will ask, what it needs back, and the rules the answers must follow.…
+- [Operations' answer on deliveries — API 1.2.0 and the marks after it](docs/plans/2026-12-website-deliveries-answer.md): Status: written Dec 15, 2026, for the owner to send to the till side. It answers the till side's reply of the same day (the owner's decision) to the request. Operations changes…
+- [What Operations needs from the website for deliveries — API 1.2](docs/plans/2026-12-website-deliveries-request.md): Status: sent to the website/till side (2026-12-12); answered Dec 15 (read and mark only; no names, phones, location; no AI route). Operations' answer:…
 - [Changelog](CHANGELOG.md): every batch of work since v1, with the reasoning

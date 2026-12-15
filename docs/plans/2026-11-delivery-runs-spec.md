@@ -236,3 +236,15 @@ Built: P5-07a to P5-07d in this shape. Waiting on the website side: its
 `GET /deliveries` (the draft), then a call to mark a delivery delivered from
 here (P5-07e), and the driver's cash handover (P5-07f).
 
+
+## The till side's answer and the owner's decision (Dec 15)
+
+The till side answered (the owner's decision): Operations reads a store's
+deliveries and marks a delivery's progress, nothing else; it is not a route to an
+AI assistant (route planning stays in the Office), and the answer has no
+customer name, phone, email or location. The owner chose Operations to **read and
+mark** (not read only, not removed) and **no ID tick** in Operations. What was
+built for planning, runs, the ETA message and the ID check above is removed:
+[ADR-0056](../adr/0056-deliveries-are-read-and-marked-not-planned.md).
+Operations' answer, with the four marks it needs and who presses them:
+[2026-12-website-deliveries-answer.md](2026-12-website-deliveries-answer.md).

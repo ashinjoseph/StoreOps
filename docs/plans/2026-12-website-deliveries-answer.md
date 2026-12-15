@@ -1,0 +1,78 @@
+# Operations' answer on deliveries — API 1.2.0 and the marks after it
+
+> **Status: written Dec 15, 2026, for the owner to send to the till side.** It
+> answers the till side's reply of the same day (the owner's decision) to
+> [the request](2026-12-website-deliveries-request.md). Operations changes its own
+> deliveries to match: [ADR-0056](../adr/0056-deliveries-are-read-and-marked-not-planned.md).
+
+## 1. Scope: agreed
+
+Operations uses the till API for deliveries in two ways only: reading a store's
+deliveries, and marking a delivery's progress. It is not a route to an AI
+assistant, and it never sends delivery details to an AI service or any third
+party. Route planning stays in the Office. Operations removes what it had built
+for planning (the assistant's two delivery tools, runs proposed and approved)
+and the WhatsApp ETA message to the customer.
+
+## 2. Reading (1.2.0): agreed, with two questions
+
+The field list works for Operations' screen. It can do without:
+
+- **the customer's name, phone and email**: the driver uses the Office for
+  anything about the customer;
+- **`location`**: the stop opens in Maps from its address;
+- **an "ID required" flag**: the owner decided the ID check is not done in
+  Operations (Dec 15). Nothing in Operations will refuse *Delivered* for it.
+
+Two questions before it is frozen:
+
+1. **"arrival time":** we read it as the time the delivery is now expected at
+   the door, as last set in the Office or the till (null when none is set),
+   not the time the customer was promised. If it is the promised time, is there
+   a field for the time the driver set?
+2. **"number of items":** the number of units in the bag (2 of one product and
+   1 of another is 3), or the number of lines (2)? Operations shows it as
+   "*N items*" and does not need the lines themselves.
+
+What Operations keeps: the street, unit, city, postal code and note, until 7
+days after the delivery is done, then blanked by its nightly job (the order
+code, the postal code and the outcome stay). Your blanking of a phone number or
+email typed into the address or note is welcome; Operations does not rely on it.
+
+## 3. Marking (the next minor version): the four marks Operations needs
+
+The same steps and rules as the Office's Deliveries screen and the till:
+
+| Mark | Sent with | Pressed by |
+|---|---|---|
+| **Arrival time** | the time (a moment), set or changed | the driver, or a manager or admin for them |
+| **Out for delivery** | nothing else | the same |
+| **Delivered** | what was collected at the door: the amount, and cash or card (nothing when paid online) | the same |
+| **Could not deliver** | the reason, in words | the same |
+
+- **Who presses, in Operations:** whoever holds the *Deliveries* tick there
+  (today the admin and the manager; a person given the tick, such as a driver,
+  too). Each call names the till login matched to that person (Staff, *Till
+  logins*, the id from `/staff`). A person with no match cannot mark, and is
+  told why.
+- **One idempotency key per tap.** On a timeout Operations sends the same key
+  again, never a new one.
+- **A step out of order** (delivered before out, a mark on a cancelled order)
+  is refused with the 1.1.0 error shape, and Operations shows your words.
+- Operations never edits the address, the customer or the order's lines.
+
+Until the marks exist, a mark made in Operations is kept there (with who and
+when, in its audit log) and is marked "not sent to the till yet"; the back office
+is marked in the Office as today.
+
+## 4. Contract
+
+Agreed: the frozen contract is yours (`docs/ops-api/till-api.v1.yaml`, 1.2.0).
+Operations will check its draft against it, field for field, and change its
+reader and its fake to match.
+
+## 5. Testing
+
+Agreed. Operations will replace its fake's deliveries with your recorded sample
+answers (a filled range, an empty range, each refusal, a wrong key) and run its
+tests against them. The first read against production waits for the owner's go.

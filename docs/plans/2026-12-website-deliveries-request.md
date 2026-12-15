@@ -1,6 +1,8 @@
 # What Operations needs from the website for deliveries — API 1.2
 
-> **Status: sent to the website/till side (2026-12-12); not yet answered.**
+> **Status: sent to the website/till side (2026-12-12); answered Dec 15 (read and mark only; no names, phones,
+> location; no AI route). Operations' answer: [2026-12-website-deliveries-answer.md](2026-12-website-deliveries-answer.md).**
+> The rest of this page is the request as sent.
 > It is the request: what Operations will ask, what it needs back, and the
 > rules the answers must follow. The website team turns it into an addition to
 > the till's contract (`/ops/v1/`, a minor version: nothing renamed or removed)

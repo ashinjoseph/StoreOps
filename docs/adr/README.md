@@ -64,10 +64,11 @@ requests and the code. Their dates are when the decision took effect.
 | [0049](0049-a-product-groups-supplier-items.md) | A product groups supplier items, with the units in each pack; the benchmark and the verdict are per unit, against the last price paid (median and best ride along); links are replaced, never changed; an assistant proposes a link and a person approves it | Accepted | 2026-12 |
 | [0050](0050-pdf-pages-are-drawn-by-the-page.md) | A PDF original's pages are drawn by the page, with pdf.js from the app's own files; anything that fails puts the browser's frame back | Accepted | 2026-12 |
 | [0051](0051-the-vape-close-reads-the-tills-own-close.md) | The vape close reads the till's own close: the cash is counted once, on the till; one tap records the till's figures to the cent; anything else is typed by hand | Accepted | 2026-12 |
-| [0052](0052-deliveries-are-copied-planned-by-an-assistant-and-approved.md) | Deliveries are copied in from the website, planned by an assistant and approved by the driver, a manager or an admin; customer details wiped 7 days after; Delivered needs the ID check | Accepted | 2026-12 |
+| [0052](0052-deliveries-are-copied-planned-by-an-assistant-and-approved.md) | Deliveries are copied in from the website, planned by an assistant and approved by the driver, a manager or an admin; customer details wiped 7 days after; Delivered needs the ID check | Superseded in part by 0056 | 2026-12 |
 | [0053](0053-access-is-ticked-per-person-and-the-role-is-a-label.md) | Access is ticked per person (twenty abilities, rows never deleted, rails); the role is a label; the router, every inside check and assistant keys ask the ticks | Accepted |
 | [0054](0054-setup-is-a-screen-of-its-own.md) | Setup is a screen of its own: the screens opened once in a while leave More for one Setup row; Report link, History in My Pay, Back to Setup | Accepted |
 | [0055](0055-whatsapp-delivery-is-reported-by-meta.md) | What became of a WhatsApp message is Meta's report, kept by message (webhook, signed); a day's close message can be sent again, with a reason | Accepted |
+| [0056](0056-deliveries-are-read-and-marked-not-planned.md) | Deliveries are read and marked, not planned: no assistant route, no customer names or phones, no ID tick (the till side's answer, Dec 15) | Accepted | 2026-12 |
 
 ## When to write one
 
