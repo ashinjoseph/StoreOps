@@ -7,7 +7,7 @@
 // through the handshake; another CA, or the right CA for the wrong host name, is refused by Node.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { createServer, type AddressInfo, type Server } from "node:net";
+import { createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TLSSocket } from "node:tls";
@@ -89,6 +89,7 @@ let dir: string;
 let caPem: string;
 let otherCaPem: string;
 let server: Server;
+const sockets = new Set<Socket>();
 let port: number;
 let handshakes = 0;
 
@@ -113,6 +114,8 @@ beforeAll(() => {
   const key = readFileSync(join(dir, "srv.key"));
   const cert = readFileSync(join(dir, "srv.crt"));
   server = createServer((socket) => {
+    sockets.add(socket);
+    socket.on("close", () => sockets.delete(socket));
     socket.on("error", () => undefined);
     socket.once("data", () => {
       // The client's SSLRequest: say yes, then speak TLS. After the handshake, hang up (no real Postgres here).
@@ -132,7 +135,15 @@ beforeAll(() => {
     });
   });
 });
-afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+// A refused handshake can leave a socket half open, and close() waits for every socket: destroy them first,
+// or the teardown hangs until the hook times out (CI, Dec 19).
+afterAll(
+  () =>
+    new Promise<void>((resolve) => {
+      for (const s of sockets) s.destroy();
+      server.close(() => resolve());
+    }),
+);
 
 /** The error the migration runner meets against the TLS server, as `host`, with `caCert`. */
 async function migrateAgainst(host: string, caCert: string | undefined): Promise<Error & { code?: string }> {
