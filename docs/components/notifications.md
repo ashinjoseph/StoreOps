@@ -95,6 +95,12 @@ words (e.g. *131042 Business eligibility payment issue*)
      `https://<the app's address>/webhooks/whatsapp`, verify token the same
      word. Verify and save.
   3. Under Webhook fields, subscribe to **messages**.
+  4. Subscribe the WhatsApp Business Account to the app (Graph API Explorer,
+     this app, a token with `whatsapp_business_management`): `GET
+     <account id>/subscribed_apps` should list the app; if the list is empty,
+     `POST` the same path. Use the account ID shown in WhatsApp → API Setup.
+     Without this, Meta's **Test** button reaches the app (200) but real
+     messages never report (found Dec 19, 2026: the list was empty).
   Until then every message shows as *accepted by Meta (no report yet)*, and the
   screen says the reports are not set up.
 
