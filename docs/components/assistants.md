@@ -21,13 +21,15 @@ The owner's how-to is [Connect an assistant](../guides/connect-an-assistant.md).
 
 **The screen.** **More → Assistants** (admins only, and only in the Operations
 app). It says whether the door is open (it is switched in Settings), lists
-every key (label, person, read only or read and propose, whether it may see
+every key (label, person, read only, read and propose, or delivery planning only, whether it may see
 customers' personal details, *expires in N days*, last used, calls today;
 withdrawn, expired and stopped keys greyed), and has two actions:
 
 - **Make a key**: a person (active staff), a label ("Priya's Muse", 1 to 60
-  characters, unique among that person's working keys), read only or read and
-  propose, personal details yes/no (default no; no tool uses it yet, later
+  characters, unique among that person's working keys), read only, read and
+  propose, or **delivery planning only** (a key that sees exactly the two planning
+  tools below and nothing else, never personal details; contract 1.3.0,
+  [ADR-0057](../adr/0057-delivery-plans-and-marks-go-to-the-till.md)), personal details yes/no (default no; no tool uses it yet, later
   delivery tools will), and days until it expires (1 to 365, default 90). The
   new key is then shown **once**, in a sheet, in a box that can be selected and
   copied, with the address to give the assistant (`<this site>/mcp`) and a
@@ -55,6 +57,8 @@ withdrawn, expired and stopped keys greyed), and has two actions:
 | `check_price` | read | `{ product_id, price, units? }`: GOOD BUY, NEUTRAL, SKIP or no history, with the working and a sentence; kept as a check made through the key (`rpcCheckPrice`) |
 | `unlinked_items` | read | `{ business, q?, limit? }`: supplier lines with a cost and no product, a pending proposal first (`rpcGetBuyProductItems`) |
 | `product_link_propose` | **propose** | `{ item_id, product_id or new_product { name, unit }, units_per_pack, note? }`: a link a person approves on Check a price; refused for a linked item or the other store's product (`rpcLinkItem`) |
+| `deliveries_to_plan` | **plan** | Contract 1.3.0, [deliveries](deliveries.md). Input (strict) `{ store_id? }`. Today's accepted and out stops for planning the run: order, state, street, unit, city, postal code, note (any email and phone number blanked), arrival time (Toronto HH:MM), placed at, paid, items with name, flavour and quantity, what to collect; where the run starts, the store's delivery times, how many wait to be accepted, and this key's newest plan. Never a name, phone, price or bill. Refused with the till's reason while the owner has not switched AI route planning on. Screen `rpcGetDeliveries`. |
+| `delivery_plan_propose` | **plan** | Input (strict) `{ stops: [ { order, eta: "HH:MM" } ], why }`: the stops in route order (1 to 50, each a stop listed now, each once; times today, later than now) and one line why (3 to 300). Stored as order codes, times and postal prefixes only; replaces this key's waiting plan. Nothing changes until the driver uses the plan on the Deliveries screen. Counted as a proposal. |
 | `receipt_email_done` | **propose** | Card P5-13. Input (strict) `{ message_id, from, date, subject?, outcome: "filed" \| "nothing_to_file" \| "could_not_read" \| "already_on_file", note? }`. Records that this assistant has finished with one email, whatever came of it, so the next scan skips it and a person sees it under **Receipts → Emails checked**. `filed`: one or more originals came from it (refused: *No receipt original from that message id is on file…* when none is). `nothing_to_file`: looked at, not an invoice or a receipt (refused when originals from it are on file). `could_not_read`: an attachment could not be fetched or opened (allowed either way); the next scan looks at it once more, and recorded so a second time it **waits for a person**: every record of it is then refused until a person lets an assistant try once more, and an email a person has dealt with can never be recorded again (card P5-19). `already_on_file`: the email's file came back as already on file from another email (the PUT answered duplicate), so nothing changes; refused unless that happened, or when originals from it are on file; the answer's `same_as` names the original (card P5-18). The count of originals is what is on file, counted by the app, never taken from the assistant. Recording the same email again updates the outcome, count, note and who recorded it and keeps the time it was first seen; every recording is an audit row (`receipt_email.record`, `receipt_email.update`: ids, outcome, count and key, never the sender, subject or note). Answers `{ message_id, outcome, originals, note, first_seen_at, recorded_at, created }`. Counted against the daily proposal cap. Nothing is ever removed |
 
 Every answer is one text block: a one-line summary, then the JSON; and
@@ -441,3 +445,7 @@ nothing.
   propose rights, limits, a record of every call, the Assistants screen, and
   the first three read tools
   ([ADR-0025](../adr/0025-assistants-come-in-through-mcp-and-only-propose.md)).
+- **Dec 30, 2026: a key for delivery planning only** (contract 1.3.0, not live):
+  a third right, `plan`, that sees exactly `deliveries_to_plan` and
+  `delivery_plan_propose`; read and propose keys never see them, and a planning
+  key never sees personal details. [ADR-0057](../adr/0057-delivery-plans-and-marks-go-to-the-till.md).

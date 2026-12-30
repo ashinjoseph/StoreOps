@@ -14,12 +14,14 @@ const t = H.suite('Deliveries: the till\'s orders of a day, with the arrival tim
 
 const HOSTILE = '<img src=x onerror="alert(1)">';
 const NEEDED = ['esc', 'money', 'plainRpcMessage_', 'rpcCodeOf_', 'deliveryTime_', 'deliveryCollect_', 'deliveryStatus_', 'deliveryAddress_', 'deliveryMapsUrl_', 'deliveryEtaAt_',
-  'deliveryErr_', 'deliveryTel_', 'deliveryCardHTML_', 'deliveryDayNavHTML_', 'deliveryShiftDay_', 'loadDeliveriesTab', 'wireDeliveries_', 'openDeliveryFailed_', 'openDeliveryEta_', 'openDeliveryCollected_'];
+  'deliveryErr_', 'deliveryTel_', 'deliveryBagHTML_', 'deliveryPlanHTML_', 'deliveryPlanResultWords_', 'deliveryTapKey_', 'deliveryCardHTML_', 'deliveryDayNavHTML_', 'deliveryShiftDay_', 'loadDeliveriesTab', 'wireDeliveries_', 'openDeliveryFailed_', 'openDeliveryEta_', 'openDeliveryCollected_'];
 const ID = '33333333-cccc-4ccc-8ccc-000000000001';
 const dl = (o) => Object.assign({
   id: ID, orderCode: 'R261127-7K2M', day: '2026-11-27', placedAt: '2026-11-27T14:10:00.000Z', arrivalAt: '2026-11-27T23:30:00.000Z', websiteState: 'accepted',
   itemCount: 3, paid: false, collect: { amount: 44.07, method: 'cash' }, postalCode: 'M1B 0A1',
   customer: { name: 'Rowan Example', phone: '416-555-0141' },
+  contents: [{ line: 0, name: 'Fictional Juice 10ml', flavour: 'Mango Ice', qty: 2, unitPrice: 9.99, lineTotal: 19.98 }, { line: 1, name: 'Fictional Pod', flavour: null, qty: 1, unitPrice: 19, lineTotal: 19 }],
+  bill: { subtotal: 38.98, discount: 3.98, delivery_fee: 4, hst: 5.07, total: 44.07, payment: 'cash_door', paid: false },
   address: { street: '12 Example Street', unit: null, city: 'Toronto', note: 'Side door, please' },
   eta: null, out: null, outcome: null, sentToTill: false,
 }, o || {});
@@ -74,7 +76,8 @@ H.uiScripts().forEach(([label, js]) => {
       views, fields,
     };
     vm.createContext(w);
-    vm.runInContext(lifted + '\nconst deliveryState_ = { day: null, data: null };\n' + /const DELIVERY_FAILED_WORDS_ = \{[^\n]*\};/.exec(js)[0], w);
+    const consts = ['DELIVERY_FAILED_WORDS_', 'DELIVERY_PAYMENT_WORDS_', 'DELIVERY_PLAN_STATE_WORDS_'].map(n => new RegExp('const ' + n + ' = \\{[^\\n]*\\};').exec(js)[0]).join('\n');
+    vm.runInContext(lifted + '\nconst deliveryState_ = { day: null, data: null };\n' + consts, w);
     return w;
   }
   const fn = (w, n) => vm.runInContext(n, w);
@@ -97,7 +100,7 @@ H.uiScripts().forEach(([label, js]) => {
     t.eq(label + ': a phone keeps only digits and a leading +; too few digits, no Call', [fn(w, 'deliveryTel_')('+1 (416) 555-0141'), fn(w, 'deliveryTel_')('call me'), fn(w, 'deliveryTel_')('javascript:alert(1)')], ['tel:+14165550141', null, null]);
     t.ok(label + ': accepted: arrival time, Out, Could not deliver and Delivered (the till allows Delivered from accepted); no route', /data-dl-eta=/.test(h) && /data-dl-out=/.test(h) && /data-dl-fail=/.test(h) && /data-dl-done=/.test(h) && !/route/i.test(h));
     const out = fn(w, 'deliveryCardHTML_')(dl({ out: { at: '2026-11-27T23:00:00.000Z', by: 'S_002' }, eta: { at: '2026-11-27T23:20:00.000Z', by: 'S_002' } }));
-    t.ok(label + ': out: Out is gone; the status says out and the arrival time; "not sent to the till yet"', /data-dl-done=/.test(out) && !/data-dl-out=/.test(out) && /Out for delivery, arriving about 6:20/.test(out) && /not sent to the till yet/.test(out));
+    t.ok(label + ': out: Out is gone; the status says out and the arrival time; no "mark it in the Office too" any more', /data-dl-done=/.test(out) && !/data-dl-out=/.test(out) && /Out for delivery, arriving about 6:20/.test(out) && !/not sent to the till yet|in the Office too/.test(out));
     const tillOut = fn(w, 'deliveryCardHTML_')(dl({ websiteState: 'out' }));
     t.ok(label + ': out on the till (marked in the Office): no Out button either', !/data-dl-out=/.test(tillOut) && /data-dl-done=/.test(tillOut));
     const paid = fn(w, 'deliveryCardHTML_')(dl({ paid: true, collect: { amount: 0, method: 'none' }, itemCount: null }));
@@ -116,6 +119,54 @@ H.uiScripts().forEach(([label, js]) => {
     t.ok(label + ': wiped details say so; no Call, no Maps', /Customer details wiped/.test(wiped) && /Address wiped/.test(wiped) && !/tel:|google\.com\/maps/.test(wiped));
   }
 
+  // ── What is in the bag, and a plan waiting for the driver (1.3.0) ──
+  {
+    const w = world({});
+    const bag = fn(w, 'deliveryBagHTML_')(dl());
+    t.ok(label + ': the bag: each line with its quantity, flavour and the till\'s line total; the bill as the till gave it',
+      /2 × Fictional Juice 10ml \(Mango Ice\)<\/span><span[^>]*>\$19\.98/.test(bag) && /1 × Fictional Pod<\/span><span[^>]*>\$19\.00/.test(bag) &&
+      /Discount<\/span><span[^>]*>−\$3\.98/.test(bag) && /Delivery<\/span><span[^>]*>\$4\.00/.test(bag) && /HST<\/span><span[^>]*>\$5\.07/.test(bag) && /Total · cash at the door<\/span><span[^>]*>\$44\.07/.test(bag));
+    t.eq(label + ': no contents and no bill (a 1.2.0 till, or wiped): nothing drawn', fn(w, 'deliveryBagHTML_')(dl({ contents: null, bill: null })), '');
+    const hostile = fn(w, 'deliveryBagHTML_')(dl({ contents: [{ line: 0, name: HOSTILE, flavour: HOSTILE, qty: 1, unitPrice: 1, lineTotal: 1 }] }));
+    t.ok(label + ': a line\'s name and flavour are escaped', hostile.indexOf('<img') === -1);
+    const plan = { id: 'pl-1', state: 'waiting', madeBy: { kind: 'assistant', label: 'Route planner', staffId: 'S_002' }, why: 'Closest first', stops: [{ order: 'R261127-7K2M', had: '2026-11-27T23:30:00.000Z', eta: '2026-11-27T23:45:00.000Z', postalPrefix: 'M1B' }], decided: null, result: null };
+    const card = fn(w, 'deliveryPlanHTML_')([plan, { id: 'pl-0', state: 'approved', madeBy: plan.madeBy, why: null, stops: [], decided: { by: 'S_002', at: '2026-11-27T21:05:00.000Z', note: null }, result: { set: 2, unchanged: 1, skipped: [{ order: 'R261127-5B1X', why: 'no longer to deliver (delivered)' }] } }], [dl()]);
+    t.ok(label + ': a waiting plan: each stop with whom, its time now and its new time; Use this plan and Dismiss; it says the till emails',
+      /A plan for today's run · Route planner/.test(card) && /Closest first/.test(card) && /Rowan Example · R261127-7K2M: 6:30 p\.m\. → <strong>6:45 p\.m\.<\/strong>/.test(card) &&
+      /data-dl-plan-use="pl-1"/.test(card) && /data-dl-plan-dismiss="pl-1"/.test(card) && /emails each customer whose time changes/.test(card));
+    t.ok(label + ': the last plan in words: used, how many set, already right and skipped', /Last plan: used at 4:05 p\.m\. · 2 times set, 1 already right, 1 skipped \(R261127-5B1X: no longer to deliver \(delivered\)\)/.test(card));
+    t.eq(label + ': no plans: nothing drawn', fn(w, 'deliveryPlanHTML_')([], [dl()]), '');
+    t.ok(label + ': a tap key is long enough for the till (8 to 100) and differs each time', /^tap-[0-9a-f]{20}$/.test(fn(w, 'deliveryTapKey_')()) && fn(w, 'deliveryTapKey_')() !== fn(w, 'deliveryTapKey_')());
+  }
+
+  const planFlow = async () => {
+    const plan = { id: 'pl-1', state: 'waiting', madeBy: { kind: 'assistant', label: 'Route planner', staffId: 'S_002' }, why: null, stops: [{ order: 'R261127-7K2M', had: null, eta: '2026-11-27T23:45:00.000Z', postalPrefix: 'M1B' }], decided: null, result: null };
+    const answers = {
+      rpcGetDeliveries: { day: '2026-11-27', deliveries: [dl()], plans: [plan] },
+      rpcDecideDeliveryPlan: (a) => (a[1].use ? { plan: Object.assign({}, plan, { state: 'approved' }), result: { set: 1, unchanged: 0, skipped: [] }, refused: null } : { plan: Object.assign({}, plan, { state: 'declined' }), result: null, refused: null }),
+    };
+    const w = world(answers);
+    await fn(w, 'loadDeliveriesTab')();
+    const v = w.views['view-deliveries'];
+    v.wired['[data-dl-plan-use]'][0].onclick();
+    await tick();
+    t.eq(label + ': Use this plan sends the decision, and says what the till did', [w.calls.filter(c => c[0] === 'rpcDecideDeliveryPlan').map(c => c[2]), w.toasts.slice(-1)[0]], [[{ planId: 'pl-1', use: true }], ['Plan used: 1 time set.', 'success']]);
+    await fn(w, 'loadDeliveriesTab')();
+    w.views['view-deliveries'].wired['[data-dl-plan-dismiss]'][0].onclick();
+    await tick();
+    t.eq(label + ': Dismiss sends use false and says nothing was sent', [w.calls.filter(c => c[0] === 'rpcDecideDeliveryPlan').map(c => c[2]).slice(-1)[0], w.toasts.slice(-1)[0]], [{ planId: 'pl-1', use: false }, ['Plan dismissed: nothing was sent.', 'success']]);
+    // The arrival time carries one key per sheet.
+    await fn(w, 'loadDeliveriesTab')();
+    w.views['view-deliveries'].wired['[data-dl-eta]'][0].onclick();
+    w.fields.dlEtaTime = { value: '23:30' };
+    w.fields.dlEtaErr = { textContent: '' };
+    w.fields.dlEtaGo.onclick();
+    await tick();
+    const eta = w.calls.filter(c => c[0] === 'rpcSetDeliveryEta').map(c => c[2])[0];
+    t.ok(label + ': Set the arrival time sends the time and a tap key', eta && eta.deliveryId === ID && typeof eta.eta === 'string' && /^tap-[0-9a-f]{20}$/.test(eta.tapKey));
+  };
+  t.pending = (t.pending || []).concat([planFlow()]);
+
   // ── The screen and the marks ──
   const flow = async () => {
     const answers = {
@@ -132,7 +183,7 @@ H.uiScripts().forEach(([label, js]) => {
     // Delivered on the first: the sheet asks what was collected, with the amount to collect filled in.
     v.wired['[data-dl-done]'][0].onclick();
     const sheet = w.sheets[w.sheets.length - 1];
-    t.ok(label + ': Delivered says it records the photo-ID check (the till\'s meaning), with no extra tick', /This records that you checked their government photo ID and the name matches\./.test(sheet.bodyHTML) && !/type="checkbox"/.test(sheet.bodyHTML));
+    t.ok(label + ': Delivered says it records the photo-ID check (the till\'s meaning), with no extra tick', /This records that you checked their government photo ID \(19 or older\) and the name matches\./.test(sheet.bodyHTML) && !/type="checkbox"/.test(sheet.bodyHTML));
     t.ok(label + ': Delivered names whom to hand it to, the amount to collect, and asks only cash or card', /Hand it only to <strong>Rowan Example<\/strong>/.test(sheet.bodyHTML) && /Collect \$44\.07/.test(sheet.bodyHTML) && /data-dl-how="cash"/.test(sheet.bodyHTML) && /data-dl-how="card"/.test(sheet.bodyHTML) && !/data-dl-how="none"/.test(sheet.bodyHTML) && !/dlAmount/.test(sheet.bodyHTML));
     w.fields.dlCollectErr = { textContent: '' };
     w.sheetEls['[data-dl-how]'].find(x => x.dataset.dlHow === 'card').onclick();
@@ -158,7 +209,7 @@ H.uiScripts().forEach(([label, js]) => {
     const sent = w.calls.filter(c => !['rpcGetDeliveries'].includes(c[0])).map(c => [c[0], c[2]]);
     t.eq(label + ': each tap sends its mark, nothing else', sent, [
       ['rpcMarkDeliveryOut', { deliveryId: '33333333-cccc-4ccc-8ccc-000000000002' }],
-      ['rpcMarkDelivered', { deliveryId: ID, collectedMethod: 'card' }],
+      ['rpcMarkDelivered', { deliveryId: ID, paidMethod: 'card' }],
       ['rpcMarkDeliveryFailed', { deliveryId: '33333333-cccc-4ccc-8ccc-000000000002', reason: 'nobody_home' }],
     ]);
     await fn(w, 'loadDeliveriesTab')();

@@ -131,3 +131,44 @@ tests against them. The first read against production waits for the owner's go.
 Operations now reads exactly this shape (the fake till's answers are checked
 against the frozen file). The first read against production waits for the
 owner's go-ahead.
+
+## Operations' answer to contract 1.3.0 (Dec 30, 2026)
+
+**Built** against `till-api.v1.yaml` 1.3.0 and the three sample files, sections
+2, 3 and 4.1 to 4.3 of the note *The AI delivery plan moves to Store Operations*.
+Not live: it waits for the till's release of 1.3.0.
+
+- **Reading:** `contents`, `bill` and `planning` are read when given; a till still
+  answering 1.2.0 is read too (then no assistant may plan, and a mark says to use
+  the Office).
+- **The gate (3.1):** both tools refuse with `planning.reason` while
+  `ai_planning` is false, read with the deliveries on every call.
+- **The tools (3.2, 3.3):** the shapes and refusal words of the note. The
+  blanking uses the note's two patterns, email first. A plan stores order codes,
+  times and postal prefixes only; its one line why is blanked of phones, emails
+  and the day's streets, and cleared after 7 days.
+- **The key (3.6):** a key made in Operations for delivery planning only; it
+  calls the two tools and nothing else, and never holds personal details. It is
+  never the Store Operations key.
+- **Approval (3.4, 3.5):** *Use this plan* sends one `POST /delivery-plans` with
+  `idempotency_key` = `ops-plan-<plan id>` (one per plan, so a repeated tap sends
+  the same key); an arrival time set by hand is a plan of one stop with
+  `ops-eta-tap-<random>`, one per sheet. Neither is ever used for a proposal.
+  After a plan the deliveries are read again.
+- **The marks (4.3):** one request each, no idempotency key, `by.staff_id` the
+  person's matched till login. The answer's `delivery` is written in; `null` reads
+  as no longer a delivery.
+
+**One check we do not meet, on purpose: check 11's ID tick.** The owner decided
+(Dec 15, and again Dec 29) that *Delivered* implies the ID check, with no extra
+tick. The Delivered sheet says: *This records that you checked their government
+photo ID (19 or older) and the name matches. If you could not, use Could not
+deliver.* So a `delivered` mark from Operations does mean "delivered, ID checked".
+The cash-or-card choice of check 11 is met.
+
+**Section 4.4 (a change at the door):** not built, as asked; its four questions
+are with the owner.
+
+**For the switchover:** tell us the day 1.3.0 is released. On the evening the
+first run is planned and driven through Operations, the owner revokes the
+Office's AI delivery key ("never both on the same day").

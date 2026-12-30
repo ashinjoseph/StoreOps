@@ -62,7 +62,11 @@ to call `fetch` for itself.
   `new Date()`, timer, `process` or randomness.
 - **GET only.** The client has no code path that can send anything. Sending a
   proposal (a supplier receipt) is a later card, and will add its own function
-  and its own tests.
+  and its own tests. *Changed Dec 30, 2026* (contract 1.3.0,
+  [ADR-0057](0057-delivery-plans-and-marks-go-to-the-till.md)): two writes, each a
+  button a person presses, `POST /delivery-plans` and
+  `POST /deliveries/{order}/mark`; every read is still a GET, and a test pins the
+  two paths.
 - **A fake till built from the contract** (`ops/src/till/fake.ts`) serves the
   GET endpoints from fictional data, with switches for every failure, so no
   test ever calls the real till.

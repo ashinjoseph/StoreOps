@@ -68,7 +68,8 @@ requests and the code. Their dates are when the decision took effect.
 | [0053](0053-access-is-ticked-per-person-and-the-role-is-a-label.md) | Access is ticked per person (twenty abilities, rows never deleted, rails); the role is a label; the router, every inside check and assistant keys ask the ticks | Accepted |
 | [0054](0054-setup-is-a-screen-of-its-own.md) | Setup is a screen of its own: the screens opened once in a while leave More for one Setup row; Report link, History in My Pay, Back to Setup | Accepted |
 | [0055](0055-whatsapp-delivery-is-reported-by-meta.md) | What became of a WhatsApp message is Meta's report, kept by message (webhook, signed); a day's close message can be sent again, with a reason | Accepted |
-| [0056](0056-deliveries-are-read-and-marked-not-planned.md) | Deliveries are read and marked, not planned: no assistant route, no customer names or phones, no ID tick (the till side's answer, Dec 15) | Accepted | 2026-12 |
+| [0056](0056-deliveries-are-read-and-marked-not-planned.md) | Deliveries are read and marked, not planned: no assistant route, no customer names or phones, no ID tick (the till side's answer, Dec 15) | Superseded in part by 0057 | 2026-12 |
+| [0057](0057-delivery-plans-and-marks-go-to-the-till.md) | Deliveries are worked in Operations: marks and plans are sent to the till, which emails the customer; AI route planning with a planning-only key and the driver's approval; Delivered means ID checked (contract 1.3.0, Dec 29) | Accepted | 2026-12 |
 
 ## When to write one
 

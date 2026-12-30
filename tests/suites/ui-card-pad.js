@@ -60,12 +60,13 @@ H.uiScripts().forEach(([label, js]) => {
   // each with card-pad: 26 → 29, 14 → 17. The Shopping Helper's Check a price screen (Dec 11) two: a product, and a
   // supplier line to link: 29 → 31, 17 → 19. Deliveries (card P5-07) three: a run, a driver's stop, a delivery: 31 → 34, 19 → 22. Access (card C1) two: a person, a label: 34 → 36, 22 → 24.
   // Deliveries read and marked (Dec 15, ADR-0056): the run and the driver's stop go, one delivery card stays: 36 → 34, 24 → 22.
-  t.ok(label + ': the page has its cards', all.length === 34);
+  // Contract 1.3.0 (Dec 30, ADR-0057): the plan waiting for the driver, above the run: 34 → 35, 22 → 23.
+  t.ok(label + ': the page has its cards', all.length === 35);
   const direct = all.filter(u => !u.wrapped);
   const bare = direct.filter(u => !/\bcard-pad\b/.test(u.extra));
   t.eq(label + ': every directly filled card carries card-pad', bare.map(u => u.fn).sort(), UNCHANGED_SCREENS);
   t.eq(label + ': a card wrapped in head/body never has card-pad (no doubled margin)', all.filter(u => u.wrapped && /card-pad/.test(u.extra)).length, 0);
-  t.eq(label + ': twenty-two cards carry the class', direct.length - bare.length, 22);
+  t.eq(label + ': twenty-three cards carry the class', direct.length - bare.length, 23);
   t.ok(label + ': the Suppliers card carries it', all.some(u => u.fn === 'renderSuppliersTab' && /\bcard-pad\b/.test(u.extra)));
   t.ok(label + ': the Product Master card is wrapped (its rows are padded) and has no card-pad', all.filter(u => u.fn === 'renderProductsTab').every(u => u.wrapped && !/card-pad/.test(u.extra)));
   t.ok(label + ': no "<?" anywhere in the page script', js.indexOf('<?') === -1);

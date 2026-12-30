@@ -464,7 +464,7 @@ the tests, which is also what keeps the hand-written `types.ts` honest.
   text that leaves the client is scrubbed, including what the till echoes. The
   client logs nothing.
 - **Never throws.** A caller reads `ok`.
-- **GET only.** There is no code path that sends a body or any other method.
+- **Reads are GETs; two writes only** (contract 1.3.0, Dec 30): `POST /delivery-plans` and `POST /deliveries/{order}/mark`, each sent when a person presses a button on the Deliveries screen ([deliveries](deliveries.md)). No other method or path sends a body; a test pins them.
   A proposal is a later card with its own tests.
 - **A redirect is never followed** (`redirect: "manual"`), so the key cannot
   follow one.
@@ -549,3 +549,7 @@ the tests, which is also what keeps the hand-written `types.ts` honest.
   state of the link answered in words, and the key-expiry warning from 14 days
   before on the Staff and Settings screens. The allowlist of callers replaces
   "nobody". Still nothing sent to the till, and still off until configured.
+- **Dec 30, 2026: contract 1.3.0** (not live): the client's first two writes, the
+  driver's plan and marks; `planning`, `contents` and `bill` read when the till
+  gives them, so a till still on 1.2.0 is read too.
+  [ADR-0057](../adr/0057-delivery-plans-and-marks-go-to-the-till.md).

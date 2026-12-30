@@ -1,6 +1,6 @@
 # 0056. Deliveries are read and marked, not planned; the customer's name and phone for the driver only
 
-- **Status:** Accepted (supersedes the planning, the ETA message and the ID check of ADR-0052)
+- **Status:** Superseded in part by [ADR-0057](0057-delivery-plans-and-marks-go-to-the-till.md) (planning moved to Operations, marks sent to the till); it superseded the planning, the ETA message and the ID check of ADR-0052
 - **Date:** 2026-12
 - **Components:** [deliveries](../components/deliveries.md)
 

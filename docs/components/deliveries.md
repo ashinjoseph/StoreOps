@@ -1,8 +1,8 @@
 # Deliveries
 
-> The till's delivery orders of a day, with whom to hand each to (name, phone),
-> the address and what to collect, and four marks under the till's rules: the
-> arrival time, out for delivery, delivered (cash or card), could not deliver.
+> The till's delivery orders of a day, with whom to hand each to, what is in the
+> bag and its bill, and the driver's marks sent to the till. An assistant can plan
+> the run; the driver uses its plan or dismisses it.
 
 <!-- No screenshot: this screen exists only in the Operations app (ADR-0023), and the
      docs runtime (scripts/docs/runtime.js) runs the Apps Script server, which has no
@@ -10,123 +10,155 @@
 
 ## What it does
 
-The till side's answer and the owner's decision (Dec 15, 2026,
-[ADR-0056](../adr/0056-deliveries-are-read-and-marked-not-planned.md)):
-Operations uses the till for deliveries in two ways only, **reading** a store's
-deliveries and **marking** a delivery's progress. It is not a route to an AI
-assistant, and it never sends delivery details to an AI service or anyone else.
-Route planning is the Office's.
+Deliveries are worked in Operations, and the till is their source (contract
+1.3.0, the owner's decision of Dec 29;
+[ADR-0057](../adr/0057-delivery-plans-and-marks-go-to-the-till.md)).
 
 **More → Deliveries** (whoever holds the *Deliveries* tick: the admin and the
 manager on day one; a driver given the tick too):
 
 - **Read the till's deliveries now** reads yesterday to a week ahead.
 - Each delivery of the day shows the **customer's name** (the driver hands the
-  order only to this person), the order code and phone, its state, the address
-  (**Open in Maps**), the customer's note, what to collect at the door (*Collect
-  $44.07 in cash*, *Paid online*), how many items, and the time the till expects
-  it at the door. **Call** dials the customer. There is no item list, email or
-  map position: the till's answer has none.
+  order only to this person), the order code and phone with a **Call** button,
+  its state, the address (**Open in Maps**), the customer's note, what is **in the
+  bag** with the till's prices and the **bill** (subtotal, discount, delivery,
+  HST, total and how it is paid), what to collect at the door, and the time the
+  till expects it at the door. Operations shows the till's numbers and never
+  works them out again.
+- **A plan for today's run**, when an assistant proposed one, sits above the run:
+  each stop in the plan's order with its time now and its new time. **Use this
+  plan** sends it to the till, which sets each time and emails each customer whose
+  time changed, and says how many were set, already right or skipped. **Dismiss**
+  sends nothing.
 - The marks, only for a delivery the shop **accepted** or that is **out** (the
-  till's rule; accepting a waiting order stays in the Office):
-  - **Set arrival time**: in 10, 20, 30 or 45 minutes, or a time (Toronto); from
-    now to 7 days ahead.
-  - **Out for delivery**, from accepted.
+  till's rule; accepting a waiting order stays in the Office), each sent to the
+  till as the person who pressed it (their own till login), and the till emails
+  the customer:
+  - **Set arrival time**: in 10, 20, 30 or 45 minutes, or a time (Toronto), today.
+    It goes to the till as a plan of one stop.
+  - **Out for delivery**, from accepted (an order to be paid by e-Transfer must be
+    paid first: the till says so).
   - **Delivered**, from accepted or out. It says whom to hand it to, and that it
-    records the photo-ID check (in the till, Delivered means "delivered, ID
-    checked"; the owner decided a mark here means the same). For an order
-    paid at the door it shows the amount (the order's total, as the till gave it)
-    and asks only cash or card; for one already paid, nothing is collected.
+    records the photo-ID check (19 or older, the name matches: the till's meaning
+    of Delivered). For an order paid at the door it shows the amount and asks only
+    cash or card; the till records the order's total. Nothing is collected for one
+    already paid.
   - **Could not deliver**: one of the till's four reasons (nobody home, no ID,
-    the name did not match, other), with a note; *Other* needs the note.
+    the name did not match, other), with a note kept in Operations; *Other* needs
+    the note. An unpaid door order then becomes a pickup and leaves the list.
 
-The marks are kept in Operations, each with an audit row. They are **not sent to
-the till yet**: the till offers its marks in its next minor version. Until then a
-card says *Marked here; not sent to the till yet: mark it in the Office too.*
+**AI route planning** (Setup → Assistants → *Make a key* → *Delivery planning
+only*): an assistant with that key sees exactly two tools,
+`deliveries_to_plan` and `delivery_plan_propose`, and nothing else.
 
 ## Rules it must not break
 
-- **The till is the order's record.** Its state (waiting, accepted, out,
-  delivered, failed, cancelled) is shown beside the marks made here. A delivery
-  is named by its **order code** (unique in the company, never reused).
-- **The customer's details go nowhere** (the contract's ground rule): not to an
-  AI service, a third party, a log or an audit row (audit rows name the order
+- **The till is the order's record.** Every mark and every arrival time goes
+  through the till's own steps; Operations keeps one time, the till's, read again
+  after each plan. A delivery is named by its **order code**.
+- **Who:** the *Deliveries* tick, read with the session (`can()`), never a role. A
+  person must be matched to a till login (Setup, Staff, Till logins) to mark or
+  approve; otherwise they are told so and nothing is sent.
+- **Delivered means ID checked**, with no extra tick (the owner, Dec 15 and Dec
+  29). A driver who could not check uses *Could not deliver*.
+- **A door order is collected at its total:** cash or card only, no amount sent.
+- **The customer's details go nowhere** but this screen (the contract's ground
+  rule): not to a third party, a log or an audit row (audit rows name the order
   code only), and the customer is never messaged from Operations.
+- **An assistant is given only** today's accepted and out stops: street, unit,
+  city, postal code and note with any email and phone number blanked (the
+  contract's two patterns, email first), times, paid, what to collect, item names,
+  flavours and quantities. **Never** a name, phone, price, bill or line code.
+- **The gate:** both planning tools refuse with the till's reason while
+  `planning.ai_planning` is false, read with the deliveries on every call and never
+  remembered. A till that does not say (1.2.0) lets no assistant plan.
+- **A plan changes nothing until the driver uses it.** It is stored as order
+  codes, times and postal prefixes only; its one line why is blanked of phones,
+  emails and the day's streets. A newer plan from the same key replaces a waiting
+  one; a plan expires at the end of its day. *Use this plan* sends one request with
+  the plan's own idempotency key, so a repeated tap sets nothing twice.
 - **Waiting, cancelled, done in the Office, or gone:** no mark at all, refused in
-  words. *Gone* is an order the till no longer lists for its day (the shop
-  changed it to a pickup): not an error, and it comes back if listed again. A
-  read with a row it could not use calls nothing gone.
-- **Delivered means ID checked**, with no extra tick: it records who checked and
-  when. A driver who could not check uses *Could not deliver* (no ID, name did not
-  match).
-- **Delivered:** cash or card at exactly the amount to collect (a different
-  amount is refused, not recorded), or nothing for an order already paid
-  (recorded as $0, the one place a zero is a real answer: nothing was taken).
-- **A delivery is marked delivered or could-not-deliver once.**
-- **Blank is not zero:** a count of items or a "paid" the till did not give shows
-  as *items not given*, never 0.
-- **The customer's details are kept 7 days after the delivery ended**, then
-  blanked by the nightly job (after the 3:00 copy): name, phone, street, unit,
-  city and note. The order code, the postal code and the outcome stay. A later
-  read never writes them back (the till also stops giving them after 7 days).
-  "Ended" is our outcome recorded, or its day 7 days past whatever its state.
-- **Who:** the *Deliveries* tick, read with the session (`can()`), never a role.
-- **Every mark is in the audit log** (`delivery.eta`, `delivery.out`,
-  `delivery.delivered` with what was collected, `delivery.failed` with the
-  reason, `delivery.details_wiped`), naming the order code, never the customer.
+  words. *Gone* is an order the till no longer lists for its day (changed to a
+  pickup): not an error, and it comes back if listed again.
+- **Blank is not zero:** a count of items the till did not give shows as *items
+  not given*, never 0.
+- **The customer's details, contents and bill are kept 7 days after the delivery
+  ended**, then blanked by the nightly job (after the 3:00 copy); a plan's line why
+  goes after the same 7 days. The order code, postal code and outcome stay. A later
+  read never writes them back.
 
 ## How it works
 
 ```mermaid
 sequenceDiagram
-    participant T as Till (GET /deliveries, 1.2.0)
+    participant T as Till (contract 1.3.0)
     participant O as Operations app
+    participant A as Assistant (planning-only key)
     participant P as Person with the Deliveries tick
     P->>O: Read the till's deliveries now
-    O->>T: yesterday to a week ahead
-    T-->>O: order code, state, day, eta, name, phone, address, note, paid, to collect, units
-    Note over O: an order no longer listed for its day: gone (changed to a pickup)
-    P->>O: Set arrival time, Out for delivery
-    P->>O: Delivered (cash / card at the total, or nothing) or Could not deliver (one of 4 reasons)
-    Note over O: kept here with an audit row; sent to the till once it offers the marks
-    Note over O: 7 days after it ended: name, phone, address and note blanked
+    O->>T: GET /deliveries (yesterday to a week ahead)
+    T-->>O: deliveries with contents and bill; planning
+    A->>O: deliveries_to_plan
+    O->>T: GET /deliveries (the gate: ai_planning, every time)
+    O-->>A: today's stops, blanked: no name, phone or price
+    A->>O: delivery_plan_propose (order codes and times)
+    Note over O: stored as codes, times, postal prefixes; nothing sent
+    P->>O: Use this plan
+    O->>T: POST /delivery-plans (one request, the plan's idempotency key)
+    T-->>O: set, unchanged, skipped; the till emails each changed customer
+    P->>O: Out / Delivered (cash or card) / Could not deliver (one of 4 reasons)
+    O->>T: POST /deliveries/{order}/mark, as the person
+    T-->>O: the delivery as it now stands
+    Note over O: 7 days after it ended: name, phone, address, note, contents, bill blanked
 ```
 
 ## Data
 
-Migrations 0029 and 0034, Operations only: `deliveries` (the order as last read,
-and the marks: `eta_*`, `out_*`, `outcome_*`, `collected_*`) and
-`delivery_customers` (the name, phone, address and note, wiped, never deleted).
-A delivery read from the till gets its own id and is matched on `order_number`
-(unique). The run tables
-of 0029 (`delivery_runs`, `delivery_run_stops`) stay, no longer written. The app
-may update only the columns `ops/src/db/app-updates.json` lists and may delete
-nothing.
+Migrations 0029, 0034 and 0035, Operations only:
 
-The till's call is frozen in `ops/contracts/till-api.v1.yaml` (1.2.0, Dec 15);
-the fake till's answers are checked against it. It is not in production yet:
-until the till offers the call, *Read* says *The till does not offer its
-deliveries yet*, and the screen is tested against the fake
-(`ops/src/till/fake.ts`, invented customers). The first read against production
-waits for the owner's go-ahead.
+- `deliveries`: the order as last read (matched on `order_number`) and the marks
+  made here (`eta_*`, `out_*`, `outcome_*`, `collected_*`, `id_checked_*`).
+- `delivery_customers`: the name, phone, address, note, contents and bill, wiped,
+  never deleted.
+- `delivery_plans` and `delivery_plan_stops`: plans waiting for the driver, used,
+  dismissed, replaced or refused; stops hold order codes, times and postal
+  prefixes only.
+- The run tables of 0029 (`delivery_runs`, `delivery_run_stops`) stay, no longer
+  written.
+- `assistant_keys.key_right` takes `plan` (delivery planning only, never personal
+  details).
+
+The app may update only the columns `ops/src/db/app-updates.json` lists and may
+delete nothing.
+
+The till's contract is `ops/contracts/till-api.v1.yaml` (1.3.0), with the till
+side's recorded answers in `ops/contracts/samples/`; the fake till's answers are
+checked against both. Until the till answers 1.3.0, a mark says *The till does not
+take this step from Operations yet: mark it in the Office*, and no assistant may
+plan.
 
 ## Code map
 
 | Part | Where |
 |---|---|
-| The module | `ops/src/deliveries/deliveries.ts` |
-| Calls | `ops/src/rpc/handlers/deliveries.ts`: `rpcGetDeliveries`, `rpcRefreshDeliveries`, `rpcSetDeliveryEta`, `rpcMarkDeliveryOut`, `rpcMarkDelivered`, `rpcMarkDeliveryFailed` |
-| The till read | `ops/src/till/client.ts` `listDeliveries` (GET /deliveries, 1.2.0) |
+| Reading and the marks | `ops/src/deliveries/deliveries.ts` (`refresh`, `writeDelivery`, `markOut`, `markDelivered`, `markFailed`, `wipeOld`) |
+| Plans sent to the till | `ops/src/deliveries/plans.ts` (`setArrivalTime`, `sendPlan`, `plansOn`) |
+| AI planning | `ops/src/deliveries/assistant.ts` (`deliveriesToPlan`, `proposePlan`, `decidePlan`, `blank`) |
+| The two tools | `ops/src/mcp/tools.ts`: `deliveries_to_plan`, `delivery_plan_propose` (right `plan`) |
+| Calls | `ops/src/rpc/handlers/deliveries.ts`: `rpcGetDeliveries`, `rpcRefreshDeliveries`, `rpcSetDeliveryEta`, `rpcMarkDeliveryOut`, `rpcMarkDelivered`, `rpcMarkDeliveryFailed`, `rpcDecideDeliveryPlan` |
+| The till client | `ops/src/till/client.ts`: `listDeliveries`, `sendDeliveryPlan`, `markDelivery` |
 | The wipe | `wipeOld`, run by `wipeDeliveryDetails` in `ops/src/index.ts` after the nightly copy |
-| Screen | `src/Index.html`: `loadDeliveriesTab`, `deliveryCardHTML_`, `deliveryTel_`, `openDeliveryEta_`, `openDeliveryCollected_`, `openDeliveryFailed_` |
+| Screen | `src/Index.html`: `loadDeliveriesTab`, `deliveryCardHTML_`, `deliveryBagHTML_`, `deliveryPlanHTML_`, `openDeliveryEta_`, `openDeliveryCollected_`, `openDeliveryFailed_` |
 
 ## Tests
 
 | Suite | Holds down |
 |---|---|
-| `ops/test/deliveries.test.ts` | the read, matched on the order code (written, updated, never duplicated; the customer's name and phone; the call not offered yet, the link off or the till down write nothing; an unreadable row left out; a unit count not given is blank; an order no longer listed is gone, and comes back); the four marks under the till's rules (accepted or out only; delivered at the order's total, cash or card, or nothing when paid; the four reasons; the arrival-time window), with who and when; waiting, cancelled, Office-done and gone refused; the tick, not a role; nothing leaves the app and no audit row holds the customer's details; the 7-day wipe of name, phone, address and note; ops_app may not delete or write a run |
-| `ops/test/till-fake.test.ts` | the fake till's deliveries validate against the frozen contract |
-| `tests/suites/ui-deliveries.js` | the screen: one Deliveries item by the tick and no My deliveries; a card's name, phone (Call, digits only), address, note, what to collect and items, escaped; the buttons each state offers; Delivered names whom to hand it to and asks only cash or card; Could not deliver offers the four reasons; the calls each tap sends |
+| `ops/test/deliveries.test.ts` | the read, matched on the order code (contents and bill as given, no sku; the customer's name and phone; gone and back; unreadable rows left out); the marks sent to the till as the person, one POST each, the till's refusals in its words, Delivered cash or card with no amount, the four reasons, an unpaid door order becoming a pickup; the arrival time as a one-stop plan with its tap key; waiting, cancelled, Office-done and gone refused with nothing sent; not matched to a till login; a 1.2.0 till; no audit row holds the customer's details; the 7-day wipe of name, phone, address, note, contents and bill |
+| `ops/test/delivery-planning.test.ts` | the till side's checks 1 to 9: the gate refuses without an address; the answer holds no name, phone, email or price, the note blanked; waiting counted, never a stop; refusals in the contract's words; a newer plan replaces the waiting one; proposing sends nothing, using sends one POST with the plan's key, a second tap nothing; the till's times read again; nothing of an address stored, logged or audited. A planning key sees exactly the two tools; other keys never do |
+| `ops/test/till-client.test.ts`, `ops/test/till-fake.test.ts` | the client's two writes (GET plus exactly two POST paths); the recorded samples and the fake's answers validate against the contract; a 1.2.0 till |
+| `tests/suites/ui-deliveries.js` | the card's name, phone (Call, digits only), address, note, bag and bill, escaped; the buttons each state offers; Delivered names whom to hand it to, says it records the ID check, asks only cash or card; the four reasons; the plan card, Use this plan and Dismiss; the arrival time's tap key; the calls each tap sends |
+| `tests/suites/ui-assistants.js` | the key form offers *Delivery planning only* |
 
 ## History
 
@@ -147,3 +179,9 @@ waits for the owner's go-ahead.
   accepted or out only, delivered at the order's total, four reasons for could
   not deliver. The name and phone are wiped with the address after 7 days.
   Delivered records the photo-ID check (the owner: Delivered implies ID checked).
+- **Dec 30, 2026: contract 1.3.0** (not live). Deliveries are worked in
+  Operations: the marks and arrival times are sent to the till as the person, the
+  till emails the customer; each delivery shows what is in the bag and its bill;
+  an assistant with a planning-only key proposes the run and the driver uses or
+  dismisses it. Delivered still means ID checked, with no extra tick. Migration
+  0035. [ADR-0057](../adr/0057-delivery-plans-and-marks-go-to-the-till.md).

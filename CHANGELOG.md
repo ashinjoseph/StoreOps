@@ -3184,6 +3184,14 @@ Save asks why; a label change offers its ticks without applying them silently; l
 you do not hold, or a person who holds what you lack, cannot be changed. In the Operations app the More menu now follows
 each person's own ticks: a manager given Pay sees Payroll.
 
+**Deliveries worked in Operations, contract 1.3.0 (Dec 30, not yet live).** The driver's marks now go to the till as
+the person who pressed them, and the till emails the customer: Out for delivery, Delivered (cash or card at the door,
+and it records the photo-ID check) and Could not deliver. Setting an arrival time sends it to the till, which emails the
+customer the new time. Each delivery shows what is in the bag with the till's prices and the bill. AI route planning: an
+admin can make an assistant key for delivery planning only; the assistant proposes the run (it never sees names,
+phones or prices), and the plan waits above the run until the driver taps Use this plan or Dismiss. It all waits for the
+till to release 1.3.0; until then a mark says to use the Office.
+
 **Deliveries: the customer's name and phone for the driver (Dec 15, not yet live).** The till side froze its
 deliveries call (1.2.0) with the customer's name and phone, as the owner asked. Each delivery now shows whom to hand it
 to, the phone with a **Call** button, the address and what to collect. The marks follow the till's rules: only for an

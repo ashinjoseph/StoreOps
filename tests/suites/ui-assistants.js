@@ -110,6 +110,7 @@ const KEY = 'ops_ak0123456789abcdef_SECRETsecretSECRETsecretSECRETsecret0123';
     t.ok('the door is said to be open, and switched in Settings', /door is open/.test(w.els['view-assistants'].innerHTML) && /Settings/.test(w.els['view-assistants'].innerHTML));
     w.els.assistantMakeBtn.onclick();
     t.ok('the make sheet lists the people, escaped', /Cleo &lt;b&gt;Marsh&lt;\/b&gt;/.test(w.sheets[0].bodyHTML) && w.sheets[0].bodyHTML.indexOf('<b>Marsh') === -1);
+    t.ok('the make sheet offers a key for delivery planning only (contract 1.3.0)', /<option value="plan">Delivery planning only<\/option>/.test(w.sheets[0].bodyHTML));
     w.els.akStaff.value = 'S_003';
     w.els.akLabel.value = 'Cleo\'s Muse';
     w.els.akRight.value = 'propose';
