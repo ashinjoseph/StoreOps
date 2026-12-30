@@ -18,7 +18,7 @@ import { wipeDeliveryDetails } from "../src/index";
 import { mergeOpsContract, parseRpcContract } from "../src/rpc/contract";
 import { ERROR_PREFIXED, handlers, resolveSession } from "../src/rpc/registry";
 import { createRpcRouter } from "../src/rpc/router";
-import { FAKE_ADDRESSES, FAKE_BASE_URL, FAKE_ORDERS, FAKE_STORE_ID, createFakeTill, type FakeTill } from "../src/till/fake";
+import { FAKE_ADDRESSES, FAKE_BASE_URL, FAKE_ORDERS, FAKE_PEOPLE, FAKE_STORE_ID, createFakeClock, createFakeTill, type FakeTill } from "../src/till/fake";
 import { createTestDb, type TestDb } from "./helpers/db";
 import { noGlobalFetch } from "./helpers/no-network";
 
@@ -89,12 +89,16 @@ afterAll(async () => {
   await testDb?.drop();
 });
 beforeEach(async () => {
-  for (const t of ["delivery_customers", "deliveries", "audit_log", "sessions", "till_staff_links", "till_stores", "staff_access", "staff", "config"]) await owner.query(`delete from ops.${t}`);
+  for (const t of ["delivery_plan_stops", "delivery_plans", "delivery_customers", "deliveries", "audit_log", "sessions", "till_staff_links", "till_stores", "staff_access", "staff", "config"]) await owner.query(`delete from ops.${t}`);
   for (const [id, name, role] of STAFF) await owner.query("insert into ops.staff (staff_id, name, hourly_rate, active, role, companies_authorized) values ($1,$2,18,true,$3,'cstore,vape')", [id, name, role]);
   for (const [k, v] of Object.entries(BASE_CONFIG)) await owner.query("insert into ops.config (key, value) values ($1, $2)", [k, v]);
   await owner.query("insert into ops.till_stores (store_id, till_store_id, till_name, matched_by, matched_at) values ('store_main', $1, 'Fictional Vape', 'S_001', '2026-11-20T15:00:00Z')", [FAKE_STORE_ID]);
   for (const [name, staffId] of Object.entries(PEOPLE)) TOKENS[name] = (await createSession(db, staffId, Config.fromRows([]), new Date(NOW.getTime() - 60_000))).token;
-  till = createFakeTill({ key: ENV.TILL_API_KEY });
+  till = createFakeTill({ key: ENV.TILL_API_KEY, clock: createFakeClock(NOW) });
+  // Each person who marks is matched to their own till login: the till records the step as them.
+  for (const [id, person] of [["S_001", FAKE_PEOPLE.priya], ["S_002", FAKE_PEOPLE.daniel], ["S_003", FAKE_PEOPLE.maya]] as const) {
+    await owner.query("insert into ops.till_staff_links (staff_id, till_store_id, till_staff_id, till_name, till_role, matched_by, matched_at) values ($1, $2, $3, $4, 'cashier', 'S_001', $5)", [id, FAKE_STORE_ID, person.staff_id, person.name, NOW]);
+  }
   outbound = [];
   notOffered = false;
 });
@@ -127,13 +131,13 @@ describe("1. the till's deliveries are copied in, matched on the order code, wit
   it("the day's view, by expected time: the customer's name and phone, the address, what to collect, units; no location or run; an employee may not see it", async () => {
     await ok("rpcRefreshDeliveries", "tok-admin");
     const v = await ok("rpcGetDeliveries", "tok-manager", { day: DAY });
-    expect(Object.keys(v).sort()).toEqual(["day", "deliveries"]);
+    expect(Object.keys(v).sort()).toEqual(["day", "deliveries", "plans"]);
     expect(v.deliveries.map((d: any) => d.orderCode)).toEqual([TO, RO, IO]); // by expected time, then by when placed
     const r = v.deliveries.find((d: any) => d.orderCode === RO);
     expect(r).toMatchObject({
       websiteState: "accepted", paid: false, itemCount: 3, collect: { amount: 44.07, method: "cash" }, arrivalAt: "2026-11-27T23:30:00.000Z",
       customer: { name: "Rowan Example", phone: "416-555-0141" }, address: { street: "12 Example Street", unit: null, city: "Toronto", note: "Side door, please" },
-      eta: null, out: null, outcome: null, sentToTill: false,
+      eta: null, out: null, outcome: null, sentToTill: true,
     });
     expect(JSON.stringify(v)).not.toMatch(/"(email|location|lat|lng|runId|idRequired)"/);
     expect((await call("rpcGetDeliveries", "tok-cleo", { day: DAY })).message).toMatch(/FORBIDDEN/);
@@ -175,60 +179,104 @@ describe("1. the till's deliveries are copied in, matched on the order code, wit
   });
 });
 
-describe("2. the marks, under the till's own rules", () => {
+describe("2. the marks and the arrival time go to the till, as the person who pressed them", () => {
   beforeEach(async () => {
     await ok("rpcRefreshDeliveries", "tok-admin");
     outbound = [];
   });
+  const posts = () => till.requests.filter((q) => q.method === "POST");
 
-  it("arrival time, then out, then delivered in cash: each kept with who and when, an audit row each naming the order only; nothing leaves the app", async () => {
-    const R = await idOf(RO);
-    const at = new Date(NOW.getTime() + 20 * 60_000).toISOString();
-    expect((await ok("rpcSetDeliveryEta", "tok-manager", { deliveryId: R, eta: at })).eta).toEqual({ at, by: "S_002" });
-    expect((await ok("rpcMarkDeliveryOut", "tok-manager", { deliveryId: R })).out).toEqual({ at: NOW.toISOString(), by: "S_002" });
-    const done = await ok("rpcMarkDelivered", "tok-manager", { deliveryId: R, collectedAmount: 44.07, collectedMethod: "cash" });
-    expect(done.outcome).toEqual({ kind: "delivered", at: NOW.toISOString(), by: "S_002", reason: null, note: null, collected: { amount: 44.07, method: "cash" } });
-    expect(done.sentToTill).toBe(false);
-    // Delivered means "delivered, ID checked" (the till's meaning; the owner, Dec 15): recorded with who and when.
-    expect(await delivery(RO)).toMatchObject({ id_checked_by: "S_002" });
-    expect(new Date((await delivery(RO)).id_checked_at).toISOString()).toBe(NOW.toISOString());
-    const rows = await db.query<any>("select action, actor_id from ops.audit_log where target_id = $1 order by seq", [R]);
-    expect(rows.map((r: any) => [r.action, r.actor_id])).toEqual([["delivery.eta", "S_002"], ["delivery.out", "S_002"], ["delivery.delivered", "S_002"]]);
-    expect(outbound).toEqual([]);
-    // The customer's details are in no audit row (the contract's ground rule).
-    const all = JSON.stringify(await owner.query("select * from ops.audit_log"));
-    for (const word of ["Rowan Example", "416-555-0141", "12 Example Street", "Side door"]) expect(all).not.toContain(word);
+  it("contents and bill are read and shown as the till gave them, never worked out again", async () => {
+    const r = (await ok("rpcGetDeliveries", "tok-manager", { day: DAY })).deliveries.find((d: any) => d.orderCode === RO);
+    expect(r.contents).toEqual([
+      { line: 0, name: "Fictional Juice 10ml", flavour: "Mango Ice", qty: 2, unitPrice: 9.99, lineTotal: 19.98 },
+      { line: 1, name: "Fictional Pod", flavour: null, qty: 1, unitPrice: 19, lineTotal: 19 },
+    ]);
+    expect(r.bill).toEqual({ subtotal: 38.98, discount: 3.98, delivery_fee: 4, hst: 5.07, total: 44.07, payment: "cash_door", paid: false });
+    expect(JSON.stringify(r)).not.toContain("sku");
   });
 
-  it("delivered: from accepted or out; cash or card for an order paid at the door, at the order's total and no other amount; nothing for one paid", async () => {
+  it("an arrival time is a plan of one stop sent to the till, which emails the customer; a repeated tap sets nothing twice", async () => {
     const R = await idOf(RO);
-    expect((await call("rpcMarkDelivered", "tok-admin", { deliveryId: R, collectedMethod: "none" })).message).toMatch(/Say how it was paid at the door: cash or card\./);
-    expect((await call("rpcMarkDelivered", "tok-admin", { deliveryId: R, collectedMethod: "cash", collectedAmount: 40 })).message).toMatch(/the order's total, 44\.07\. A different amount is not recorded/);
-    expect((await ok("rpcMarkDelivered", "tok-admin", { deliveryId: R, collectedMethod: "card" })).outcome.collected).toEqual({ amount: 44.07, method: "card" }); // no "out" first: the till allows it from accepted
+    const at = new Date(NOW.getTime() + 20 * 60_000).toISOString();
+    const r = await ok("rpcSetDeliveryEta", "tok-manager", { deliveryId: R, eta: at, tapKey: "tap-eta-0001" });
+    expect(r.result).toEqual({ set: 1, unchanged: 0, skipped: [], plan_id: expect.any(String) });
+    expect(r.delivery.arrivalAt).toBe(at); // read again from the till: its time is the truth
+    expect(posts().map((q) => [new URL(q.url).pathname, (q.body as any).approved_by.staff_id, (q.body as any).made_by.kind])).toEqual([["/ops/v1/delivery-plans", FAKE_PEOPLE.daniel.staff_id, "person"]]);
+    expect(till.emails).toEqual([{ order: RO, what: "eta" }]);
+    await ok("rpcSetDeliveryEta", "tok-manager", { deliveryId: R, eta: at, tapKey: "tap-eta-0001" });
+    expect(till.emails).toHaveLength(1);
+    const plan = await db.one<any>("select made_by_kind, state, decided_by, why from ops.delivery_plans");
+    expect(plan).toEqual({ made_by_kind: "person", state: "approved", decided_by: "S_002", why: null });
+    expect(await db.query<any>("select order_number, postal_prefix from ops.delivery_plan_stops")).toEqual([{ order_number: RO, postal_prefix: "M1B" }]);
+    expect((await call("rpcSetDeliveryEta", "tok-manager", { deliveryId: R, eta: new Date(NOW.getTime() - 60_000).toISOString(), tapKey: "tap-eta-0002" })).message).toMatch(/later than now/);
+    expect((await call("rpcSetDeliveryEta", "tok-manager", { deliveryId: R, eta: new Date(NOW.getTime() + 86_400_000).toISOString(), tapKey: "tap-eta-0003" })).message).toMatch(/Only today's arrival times/);
+  });
+
+  it("out, then delivered in cash: one POST each, as the person; the till records it and emails; kept here with who and when", async () => {
+    const R = await idOf(RO);
+    expect((await ok("rpcMarkDeliveryOut", "tok-manager", { deliveryId: R })).websiteState).toBe("out");
+    const done = await ok("rpcMarkDelivered", "tok-manager", { deliveryId: R, paidMethod: "cash" });
+    expect([done.websiteState, done.outcome.kind, done.outcome.collected]).toEqual(["delivered", "delivered", { amount: 44.07, method: "cash" }]);
+    expect(posts().map((q) => [new URL(q.url).pathname, (q.body as any).mark, (q.body as any).by.staff_id, (q.body as any).paid_method ?? null])).toEqual([
+      [`/ops/v1/deliveries/${RO}/mark`, "out", FAKE_PEOPLE.daniel.staff_id, null],
+      [`/ops/v1/deliveries/${RO}/mark`, "delivered", FAKE_PEOPLE.daniel.staff_id, "cash"],
+    ]);
+    expect(posts().every((q) => !("amount" in (q.body as object)))).toBe(true); // the till records the order's total
+    expect(till.emails.map((e) => e.what)).toEqual(["out", "delivered"]);
+    expect(await delivery(RO)).toMatchObject({ id_checked_by: "S_002" }); // Delivered means ID checked
+    const rows = await db.query<any>("select action, actor_id from ops.audit_log where target_id = $1 order by seq", [R]);
+    expect(rows.map((r: any) => [r.action, r.actor_id])).toEqual([["delivery.out", "S_002"], ["delivery.delivered", "S_002"]]);
+    expect(outbound.every((u) => u.startsWith(FAKE_BASE_URL))).toBe(true);
+    const all = JSON.stringify(await owner.query("select * from ops.audit_log"));
+    for (const word of ["Rowan Example", "416-555-0141", "12 Example Street", "Side door", "Fictional Juice"]) expect(all).not.toContain(word);
+  });
+
+  it("delivered: cash or card at a door order (no amount), nothing for one paid; refusals are the till's or ours, in words", async () => {
+    const R = await idOf(RO);
+    expect((await call("rpcMarkDelivered", "tok-admin", { deliveryId: R })).message).toMatch(/Say how it was paid at the door: cash or card\./);
+    expect(posts()).toHaveLength(0);
+    expect((await ok("rpcMarkDelivered", "tok-admin", { deliveryId: R, paidMethod: "card" })).outcome.collected).toEqual({ amount: 44.07, method: "card" }); // from accepted: the till allows it
     onTill(IO).state = "accepted";
     onTill(IO).eta = "2026-11-27T23:45:00Z";
     await ok("rpcRefreshDeliveries", "tok-admin");
     const I = await idOf(IO);
-    expect((await call("rpcMarkDelivered", "tok-admin", { deliveryId: I, collectedMethod: "cash", collectedAmount: 10 })).message).toMatch(/is paid already: nothing is collected at the door/);
-    expect((await ok("rpcMarkDelivered", "tok-admin", { deliveryId: I, collectedMethod: "none" })).outcome.collected).toEqual({ amount: 0, method: "none" });
+    expect((await call("rpcMarkDelivered", "tok-admin", { deliveryId: I, paidMethod: "cash" })).message).toMatch(/is paid already: nothing is collected at the door/);
+    expect((await ok("rpcMarkDelivered", "tok-admin", { deliveryId: I })).outcome.collected).toEqual({ amount: 0, method: "none" });
     expect((await call("rpcMarkDeliveryFailed", "tok-admin", { deliveryId: I, reason: "nobody_home" })).message).toMatch(/already recorded as delivered/);
   });
 
-  it("could not deliver takes one of the till's four reasons (other needs a note); out twice is refused; the arrival time is from now to 7 days ahead", async () => {
+  it("could not deliver takes one of the till's four reasons; an unpaid door order then leaves the list (a pickup)", async () => {
     const R = await idOf(RO);
-    expect((await call("rpcSetDeliveryEta", "tok-admin", { deliveryId: R, eta: new Date(NOW.getTime() - 3_600_000).toISOString() })).message).toMatch(/from now to 7 days ahead/);
-    expect((await call("rpcSetDeliveryEta", "tok-admin", { deliveryId: R, eta: new Date(NOW.getTime() + 8 * 86_400_000).toISOString() })).message).toMatch(/from now to 7 days ahead/);
-    await ok("rpcSetDeliveryEta", "tok-admin", { deliveryId: R, eta: new Date(NOW.getTime() + 6 * 86_400_000).toISOString() });
-    await ok("rpcMarkDeliveryOut", "tok-admin", { deliveryId: R });
-    expect((await call("rpcMarkDeliveryOut", "tok-admin", { deliveryId: R })).message).toMatch(/already out for delivery/);
     expect((await call("rpcMarkDeliveryFailed", "tok-admin", { deliveryId: R, reason: "Nobody home" })).message).toMatch(/Choose why it could not be delivered/);
     expect((await call("rpcMarkDeliveryFailed", "tok-admin", { deliveryId: R, reason: "other" })).message).toMatch(/Say in a few words/);
-    expect((await ok("rpcMarkDeliveryFailed", "tok-admin", { deliveryId: R, reason: "name_mismatch", note: "Different name on the ID" })).outcome).toMatchObject({ kind: "failed", reason: "name_mismatch", note: "Different name on the ID", collected: null });
-    // The note is the staff's words, kept on the delivery; the audit row names the reason only.
+    const f = await ok("rpcMarkDeliveryFailed", "tok-admin", { deliveryId: R, reason: "name_mismatch", note: "Different name on the ID" });
+    expect([f.websiteState, f.outcome.kind, f.outcome.reason, f.outcome.note]).toEqual(["gone", "failed", "name_mismatch", "Different name on the ID"]);
+    expect((posts()[0]!.body as any)).toMatchObject({ mark: "not_delivered", reason: "name_mismatch" });
+    expect(JSON.stringify(posts()[0]!.body)).not.toContain("Different name"); // the note stays here
     expect((await db.one<any>("select \"after\" from ops.audit_log where action = 'delivery.failed'")).after).not.toMatch(/Different name/);
   });
 
-  it("a delivery waiting to be accepted, done in the Office, cancelled or gone: no mark at all, in words", async () => {
+  it("the till's refusal is shown in its words, and nothing is kept: an e-Transfer order not paid yet cannot go out", async () => {
+    onTill(IO).state = "accepted";
+    onTill(IO).eta = "2026-11-27T23:45:00Z";
+    onTill(IO).bill = { ...onTill(IO).bill!, paid: false };
+    await ok("rpcRefreshDeliveries", "tok-admin");
+    const I = await idOf(IO);
+    expect((await call("rpcMarkDeliveryOut", "tok-admin", { deliveryId: I })).message).toBe("This order is to be paid by e-Transfer and is not paid yet.");
+    expect((await delivery(IO)).out_at).toBeNull();
+    expect(await db.query("select 1 from ops.audit_log where action = 'delivery.out'")).toEqual([]);
+  });
+
+  it("a person not matched to a till login is told so; a till still on 1.2.0 says to mark it in the Office", async () => {
+    await owner.query("delete from ops.till_staff_links where staff_id = 'S_002'");
+    expect((await call("rpcMarkDeliveryOut", "tok-manager", { deliveryId: await idOf(RO) })).message).toMatch(/You are not matched to a till login/);
+    till.state.data.version = "1.2.0";
+    expect((await call("rpcMarkDeliveryOut", "tok-admin", { deliveryId: await idOf(RO) })).message).toBe("The till does not take this step from Operations yet: mark it in the Office.");
+    expect(till.emails).toEqual([]);
+  });
+
+  it("a delivery waiting to be accepted, done in the Office, cancelled or gone: no mark at all, in words, and nothing sent", async () => {
     onTill(RO).state = "cancelled";
     await ok("rpcRefreshDeliveries", "tok-admin");
     const cases: Array<[string, RegExp]> = [
@@ -239,17 +287,15 @@ describe("2. the marks, under the till's own rules", () => {
     for (const [order, words] of cases) {
       const id = await idOf(order);
       for (const [name, input] of [
-        ["rpcSetDeliveryEta", { deliveryId: id, eta: new Date(NOW.getTime() + 600_000).toISOString() }],
+        ["rpcSetDeliveryEta", { deliveryId: id, eta: new Date(NOW.getTime() + 600_000).toISOString(), tapKey: `tap-${order}` }],
         ["rpcMarkDeliveryOut", { deliveryId: id }],
-        ["rpcMarkDelivered", { deliveryId: id, collectedMethod: "none" }],
+        ["rpcMarkDelivered", { deliveryId: id, paidMethod: "cash" }],
         ["rpcMarkDeliveryFailed", { deliveryId: id, reason: "nobody_home" }],
       ] as const) {
         expect((await call(name, "tok-admin", input)).message, `${name} ${order}`).toMatch(words);
       }
     }
-    till.state.data.deliveries.splice(till.state.data.deliveries.indexOf(onTill(RT)), 1);
-    await ok("rpcRefreshDeliveries", "tok-admin");
-    expect((await call("rpcMarkDeliveryOut", "tok-admin", { deliveryId: await idOf(RT) })).message).toMatch(/is no longer a delivery \(changed to a pickup\)/);
+    expect(posts()).toEqual([]);
   });
 
   it("who marks: the Deliveries tick, not a role. An employee is refused; the same employee given the tick may mark", async () => {
@@ -258,18 +304,20 @@ describe("2. the marks, under the till's own rules", () => {
     await owner.query("insert into ops.staff_access (staff_id, ability, granted_by, granted_at, grant_reason) values ('S_003', 'deliveries', 'S_001', now(), 'Drives on weekends')");
     TOKENS["tok-cleo"] = (await createSession(db, "S_003", Config.fromRows([]), new Date(NOW.getTime() - 60_000))).token;
     expect((await ok("rpcMarkDeliveryOut", "tok-cleo", { deliveryId: R })).out.by).toBe("S_003");
+    expect((posts()[0]!.body as any).by.staff_id).toBe(FAKE_PEOPLE.maya.staff_id);
   });
 });
 
 describe("3. the 7-day wipe of the customer's details", () => {
-  it("the name, phone, address and note of a delivery ended more than 7 days ago are blanked (order, postal code and outcome stay); a later refresh does not bring them back", async () => {
+  it("the name, phone, address, note, contents and bill of a delivery ended more than 7 days ago are blanked (order, postal code and outcome stay); a later refresh does not bring them back", async () => {
     await ok("rpcRefreshDeliveries", "tok-admin");
+    await ok("rpcSetDeliveryEta", "tok-admin", { deliveryId: await idOf(RO), eta: new Date(NOW.getTime() + 20 * 60_000).toISOString(), tapKey: "tap-wipe-0001" });
     await ok("rpcMarkDeliveryFailed", "tok-admin", { deliveryId: await idOf(RO), reason: "nobody_home" });
     const six = new Date(NOW.getTime() + 6 * 86_400_000);
     expect(await wipeDeliveryDetails(() => connect(testDb.appUrl), six)).toBe(0);
     const eight = new Date(NOW.getTime() + 8 * 86_400_000);
     expect(await wipeDeliveryDetails(() => connect(testDb.appUrl), eight)).toBe(3); // ours failed; the Office's delivered; the waiting one, its day past
-    expect(await customer(RO)).toMatchObject({ name: null, phone: null, address_line: null, unit: null, city: null, note: null });
+    expect(await customer(RO)).toMatchObject({ name: null, phone: null, address_line: null, unit: null, city: null, note: null, contents: null, bill: null });
     expect((await customer(RO)).wiped_at).not.toBeNull();
     expect((await customer(RT)).name).toBe("Rowan Example"); // its day is not yet 7 days past: kept
     const d = await delivery(RO);
@@ -283,7 +331,7 @@ describe("3. the 7-day wipe of the customer's details", () => {
 
   it("ops_app may not delete a delivery or a customer row, and may no longer write a run", async () => {
     await ok("rpcRefreshDeliveries", "tok-admin");
-    for (const t of ["deliveries", "delivery_customers", "delivery_runs", "delivery_run_stops"]) await expect(db.query(`delete from ops.${t}`)).rejects.toThrow(/permission denied/);
+    for (const t of ["deliveries", "delivery_customers", "delivery_runs", "delivery_run_stops", "delivery_plans", "delivery_plan_stops"]) await expect(db.query(`delete from ops.${t}`)).rejects.toThrow(/permission denied/);
     await expect(db.query("insert into ops.delivery_runs (run_id, business_day, driver_staff_id, status, proposed_by, proposed_at) values ('dr' || repeat('a', 20), $1, 'S_003', 'proposed', 'S_001', now())", [DAY])).rejects.toThrow(/permission denied/);
   });
 });

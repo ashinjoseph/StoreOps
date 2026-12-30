@@ -667,7 +667,8 @@ describe("receipt_original", () => {
       unlinked_items: { business: "cstore" },
       product_link_propose: { item_id: "it" + "0".repeat(20), product_id: product.id, units_per_pack: 1 },
     });
-    const MAY_REFUSE = new Set(["product_link_propose"]);
+    // The planning tools need a planning key: refused to this propose key, still one text block.
+    const MAY_REFUSE = new Set(["product_link_propose", "deliveries_to_plan", "delivery_plan_propose"]);
     for (const tool of TOOLS) {
       const r = await client.callTool({ name: tool.name, arguments: ARGS[tool.name] ?? {} });
       if (!MAY_REFUSE.has(tool.name)) expect(r.isError, tool.name).toBeFalsy();

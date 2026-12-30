@@ -132,7 +132,7 @@ describe("making a key", () => {
     [{ label: "x".repeat(61) }, /label must be 1 to 60 characters/],
     [{ label: "two\nlines" }, /control character/],
     [{ label: 42 }, /label must be text/],
-    [{ right: "admin" }, /right must be read or propose/],
+    [{ right: "admin" }, /right must be read, propose or plan/],
     [{ days: 0 }, /days must be a whole number from 1 to 365/],
     [{ days: 366 }, /days must be a whole number from 1 to 365/],
     [{ days: 1.5 }, /days must be a whole number from 1 to 365/],

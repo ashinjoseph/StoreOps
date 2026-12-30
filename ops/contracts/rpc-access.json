@@ -24,6 +24,7 @@
     "rpcCreateCommissionRule": "commissions",
     "rpcCreateReceiptSupplier": "receipts.change",
     "rpcCreateStaff": "staff.manage",
+    "rpcDecideDeliveryPlan": "deliveries",
     "rpcDecideProductLink": "prices",
     "rpcEditAttendanceTimes": "hours.edit_times",
     "rpcEnterMissedShift": "schedule.manage",

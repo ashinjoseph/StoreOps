@@ -43,6 +43,8 @@ import * as originals from "../receipts/originals";
 import { CONTENT_TYPES, type ContentType } from "../receipts/sniff";
 import type { ReceiptStorage } from "../receipts/storage";
 import * as tickets from "../receipts/tickets";
+import * as planning from "../deliveries/assistant";
+import type { TillDeps } from "../modules/till-link";
 import { asData } from "./data";
 import type { KeyInfo, Right } from "./keys";
 
@@ -82,6 +84,8 @@ export interface ToolDef {
   input: z.ZodObject;
   /** The app's call whose screen shows what this tool answers (its roles decide who may use the tool); absent: every role. */
   screen?: string;
+  /** A tool of right "plan" that makes a proposal (counted like one). */
+  proposes?: boolean;
   run(ctx: ToolContext, input: Record<string, unknown>): Promise<ToolAnswer>;
 }
 
@@ -934,10 +938,90 @@ const receiptPropose: ToolDef = {
   },
 };
 
+// ── Delivery planning (contract 1.3.0, ADR-0057): a key of right "plan" calls these two and nothing else ──
+
+/** What the till link needs, from the door's context; null where the door was not given it. */
+function tillDepsOf(ctx: ToolContext): TillDeps | null {
+  if (ctx.till === null) return null;
+  const began = performance.now();
+  return { config: ctx.config, env: ctx.till.env, fetch: ctx.till.fetch, sleep: ctx.till.sleep, now: ctx.now, elapsedMs: () => performance.now() - began };
+}
+const planKey = (k: KeyInfo): planning.PlanKey => ({ keyId: k.keyId, label: k.label, staffId: k.staffId, role: k.role, abilities: k.abilities });
+
+const deliveriesToPlan: ToolDef = {
+  name: "deliveries_to_plan",
+  right: "plan",
+  title: "Today's deliveries to plan",
+  description:
+    "Today's website deliveries of the store that can be planned (accepted by the shop, or out with the driver), in the order of their arrival time, for planning the driver's run: " +
+    "each with its order code, state, street, unit, city, postal code, the customer's note, arrival time (Toronto HH:MM), when it was placed (UTC), whether it is paid, what to collect at the door, " +
+    "the number of items and what they are (name, flavour, quantity). Also where the run starts, the store's delivery times, how many orders still wait to be accepted, and your newest plan today. " +
+    "Never a customer's name, phone or email, and never a price: a phone number or email typed into an address or a note is removed. " +
+    "Refused, with the till's reason, while the owner has not switched AI route planning on. " +
+    DATA_SENTENCE,
+  input: z.object({ store_id: z.string().max(40).optional() }).strict(),
+  screen: "rpcGetDeliveries",
+  async run(ctx) {
+    const deps = tillDepsOf(ctx);
+    if (deps === null) return { error: "The till link is not available here." };
+    const a = await planning.deliveriesToPlan(ctx.db, deps, planKey(ctx.key));
+    if ("refused" in a) return { error: asData(a.refused, 300) };
+    const clean = {
+      ...a,
+      start: { name: asData(a.start.name, 120), address: a.start.address === null ? null : asData(a.start.address, 200) },
+      stops: a.stops.map((st) => ({
+        ...st,
+        street: st.street === null ? null : asData(st.street, 200),
+        ...(st.unit ? { unit: asData(st.unit, 40) } : {}),
+        city: st.city === null ? null : asData(st.city, 80),
+        ...(st.note ? { note: asData(st.note, 300) } : {}),
+        contents: st.contents.map((l) => ({ name: asData(l.name, 200), ...(l.flavour ? { flavour: asData(l.flavour, 120) } : {}), qty: l.qty })),
+      })),
+      plan: a.plan === null ? null : { ...a.plan, note: a.plan.note === null ? null : asData(a.plan.note, 300) },
+    };
+    return { summary: `${a.stops.length} deliver${a.stops.length === 1 ? "y" : "ies"} to plan today; ${a.waiting_to_accept} waiting to be accepted.`, data: clean };
+  },
+};
+
+const deliveryPlanPropose: ToolDef = {
+  name: "delivery_plan_propose",
+  right: "plan",
+  proposes: true,
+  title: "Propose a delivery plan",
+  description:
+    "Propose today's run: the stops in the order the driver should drive them, each with its arrival time (Toronto HH:MM, today, later than now), and one line why (3 to 300 characters). " +
+    "Each order must be one deliveries_to_plan lists now, and each once; 1 to 50 stops. A waiting plan of yours is replaced. " +
+    "Nothing changes and no customer hears anything until the driver approves the plan on the Deliveries screen; then each changed arrival time emails its customer once. " +
+    DATA_SENTENCE,
+  input: z
+    .object({
+      stops: z.array(z.object({ order: z.string().max(20), eta: z.string().max(5) }).strict()).min(1).max(50),
+      why: z.string().min(3).max(300),
+    })
+    .strict(),
+  screen: "rpcGetDeliveries",
+  async run(ctx, input) {
+    const deps = tillDepsOf(ctx);
+    if (deps === null) return { error: "The till link is not available here." };
+    const r = await planning.proposePlan(ctx.db, deps, planKey(ctx.key), input as { stops: Array<{ order: string; eta: string }>; why: string });
+    if ("refused" in r) return { error: asData(r.refused, 300) };
+    return { summary: r.summary, data: r };
+  },
+};
+
 /** The allowlist. Adding a tool here is the only way to add one (and the pinned list in test/mcp-door.test.ts must change with it). */
-export const TOOLS: readonly ToolDef[] = Object.freeze([whoami, businesses, myProposals, receiptsToRead, receiptOriginal, receiptUploadStart, receiptsFromEmail, receiptsOnFile, suppliersTool, receiptEmailDone, receiptPropose, searchProducts, getBenchmark, getPriceHistory, checkPriceTool, unlinkedItems, productLinkPropose]);
+export const TOOLS: readonly ToolDef[] = Object.freeze([whoami, businesses, myProposals, receiptsToRead, receiptOriginal, receiptUploadStart, receiptsFromEmail, receiptsOnFile, suppliersTool, receiptEmailDone, receiptPropose, searchProducts, getBenchmark, getPriceHistory, checkPriceTool, unlinkedItems, productLinkPropose, deliveriesToPlan, deliveryPlanPropose]);
 
 /** Whether a key with `right` may use a tool that needs `needs`. */
+/** A planning key calls only the planning tools, and only a planning key calls them; otherwise a propose key may also read. */
 export function rightAllows(right: Right, needs: Right): boolean {
+  if (right === "plan" || needs === "plan") return right === needs;
   return needs === "read" || right === "propose";
+}
+
+/** The words for a tool the key's right does not cover. */
+export function noRightWords(right: Right, tool: ToolDef): string {
+  if (right === "plan") return `This key is for delivery planning only: it can call deliveries_to_plan and delivery_plan_propose, and ${tool.name} is not one of them.`;
+  if (tool.right === "plan") return `${tool.name} needs a key made for delivery planning only (Setup, Assistants). This key cannot plan deliveries.`;
+  return `This key may only read; ${tool.name} makes a proposal. Ask an admin for a key that may propose.`;
 }

@@ -24,7 +24,8 @@ import * as audit from "../lib/audit";
 import { addDays, todayMidnight } from "../lib/dates";
 import { checkReason, REASON_MAX, REASON_MIN } from "../lib/reason";
 
-export const RIGHTS = ["read", "propose"] as const;
+/** read; propose (includes read); plan: delivery planning only, its two tools and nothing else (contract 1.3.0, ADR-0057). */
+export const RIGHTS = ["read", "propose", "plan"] as const;
 export type Right = (typeof RIGHTS)[number];
 
 export type AuthRefusal = "bad_key" | "expired" | "withdrawn" | "person_inactive";
@@ -148,6 +149,8 @@ function judge(row: AuthRow | null, now: Date): AuthRefusal | null {
   return null;
 }
 
+const rightOf = (v: string): Right => (v === "propose" || v === "plan" ? v : "read");
+
 function toInfo(row: AuthRow): KeyInfo {
   return {
     keyId: row.key_id,
@@ -156,7 +159,7 @@ function toInfo(row: AuthRow): KeyInfo {
     role: row.role,
     abilities: abilitiesFrom(row.role as Role, row.abilities, row.tick_rows),
     label: row.label,
-    right: row.key_right === "propose" ? "propose" : "read",
+    right: rightOf(row.key_right),
     personalDetails: row.personal_details === true,
     expiresAt: row.expires_at,
   };
@@ -235,7 +238,7 @@ function toRecord(r: ListRow, now: Date): KeyRecord {
     staffId: r.staff_id.trim(),
     staffName: r.name.trim(),
     label: r.label,
-    right: r.key_right === "propose" ? "propose" : "read",
+    right: rightOf(r.key_right),
     personalDetails: r.personal_details === true,
     createdAt: r.created_at.toISOString(),
     createdBy: (r.creator ?? r.created_by).trim(),
@@ -293,8 +296,10 @@ export async function createKey(tx: Tx, input: CreateInput, deps: { now: Date })
   const { now } = deps;
   const label = checkLabel(input.label);
   const right = input.right === undefined || input.right === null ? "read" : input.right;
-  if (right !== "read" && right !== "propose") throw new Error("right must be read or propose");
+  if (right !== "read" && right !== "propose" && right !== "plan") throw new Error("right must be read, propose or plan");
   const personalDetails = input.personalDetails === undefined || input.personalDetails === null ? false : input.personalDetails;
+  // A planning key is never given a person's details: the planning tools hold none (contract 1.3.0).
+  if (right === "plan" && personalDetails === true) throw new Error("A delivery planning key cannot see personal details.");
   if (typeof personalDetails !== "boolean") throw new Error("personalDetails must be true or false");
   const days = input.days === undefined || input.days === null ? DEFAULT_DAYS : input.days;
   if (typeof days !== "number" || !Number.isInteger(days) || days < 1 || days > MAX_DAYS) throw new Error(`days must be a whole number from 1 to ${MAX_DAYS}`);

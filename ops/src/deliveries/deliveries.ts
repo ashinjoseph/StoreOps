@@ -1,15 +1,14 @@
 // Deliveries (card P5-07; docs/components/deliveries.md; docs/adr/0056-deliveries-are-read-and-marked-not-planned.md).
 //
-// Operations reads a store's deliveries from the till (GET /deliveries, frozen 1.2.0: the customer's name and phone,
-// the address, what to collect, how many units, the time it is expected at the door; no location) and marks a
-// delivery's progress: the arrival time, out for delivery, delivered with what was collected, could not deliver,
-// under the till's own rules. The till side and the owner decided (Dec 15): nothing here plans a route or sends a
-// delivery's details to an AI service, a third party, a log or an audit row, and the customer is never messaged
-// from here; route planning is the Office's. The marks are kept here (with an audit row each, which names the order
-// code only); they are sent to the till once its next minor version offers them.
+// Operations reads a store's deliveries from the till (GET /deliveries, 1.3.0: the customer's name and phone, the
+// address, what is in the bag and its bill, what to collect, the time it is expected at the door; no location) and
+// sends the driver's marks to the till (POST /deliveries/{order}/mark: out, delivered, could not deliver), as the
+// person who pressed the button, under the till's own rules; the till emails the customer. An arrival time goes to
+// the till as a plan of one stop (plans.ts). Nothing here sends a delivery's details to a third party, a log or an
+// audit row (an audit row names the order code only), and the customer is never messaged from Operations. ADR-0057.
 //
-// The customer's name, phone, address and note are wiped 7 days after the delivery ended (wipeOld, from the nightly
-// job); the order code, postal code and outcome stay.
+// The customer's name, phone, address, note, contents and bill are wiped 7 days after the delivery ended (wipeOld,
+// from the nightly job); the order code, postal code and outcome stay.
 import { can } from "../auth/abilities";
 import type { Db } from "../db/client";
 import type { Tx } from "../db/tx";
@@ -20,7 +19,7 @@ import { BUDGET_MS, CLIENT_MAX_WAIT_MS, CLIENT_TIMEOUT_MS, MESSAGES, explain, ty
 import { tillBaseUrl } from "../till/address";
 import { addDays, torontoDay } from "../till/days";
 import { tillClientFor } from "../till/index";
-import type { Delivery } from "../till/types";
+import type { Delivery, DeliveryBill, DeliveryFailedReason, DeliveryLine, DeliveryMarkRequest, Planning, TillError } from "../till/types";
 
 /** How long a done delivery keeps its address (the owner, Dec 12). */
 export const KEEP_DETAILS_DAYS = 7;
@@ -44,6 +43,8 @@ export interface RefreshResult {
   read: number;
   from: string | null;
   to: string | null;
+  /** The till's `planning` (1.3.0), as just read: never remembered. Null when it gave none (a 1.2.0 till) or was not read. */
+  planning: Planning | null;
 }
 
 function setUp(deps: TillDeps): boolean {
@@ -82,7 +83,14 @@ function usable(d: unknown): Delivery | null {
  * till no longer lists is "gone" (the shop changed it to a pickup): not an error, and it comes back if listed again.
  */
 export async function refresh(db: Tx, deps: TillDeps): Promise<RefreshResult> {
-  const out = (state: RefreshResult["state"], message: string, read = 0, from: string | null = null, to: string | null = null): RefreshResult => ({ state, message, read, from, to });
+  const out = (state: RefreshResult["state"], message: string, read = 0, from: string | null = null, to: string | null = null, planning: Planning | null = null): RefreshResult => ({
+    state,
+    message,
+    read,
+    from,
+    to,
+    planning,
+  });
   if (!deps.config.boolean("till_enabled")) return out("off", MESSAGES.off);
   if (!setUp(deps)) return out("not_configured", MESSAGES.not_configured);
   const store = await db.maybeOne<{ till_store_id: string }>("select till_store_id::text as till_store_id from ops.till_stores where ended_at is null order by matched_at, match_id limit 1");
@@ -94,6 +102,7 @@ export async function refresh(db: Tx, deps: TillDeps): Promise<RefreshResult> {
   const client = tillClientFor(deps.env, deps.config, { fetch: deps.fetch, sleep: deps.sleep, now: () => new Date(deps.now.getTime() + deps.elapsedMs()), timeoutMs: CLIENT_TIMEOUT_MS, maxWaitMs: CLIENT_MAX_WAIT_MS });
   const stop = new AbortController();
   let rows: unknown[];
+  let planning: Planning | null = null;
   try {
     const work = client.listDeliveries({ storeId: store.till_store_id, from, to });
     work.catch(() => undefined);
@@ -113,6 +122,7 @@ export async function refresh(db: Tx, deps: TillDeps): Promise<RefreshResult> {
       return out(why.state, why.message);
     }
     rows = first.data.deliveries;
+    planning = usablePlanning(first.data.planning);
   } catch {
     return out("bad_answer", MESSAGES.badAnswer);
   } finally {
@@ -131,27 +141,7 @@ export async function refresh(db: Tx, deps: TillDeps): Promise<RefreshResult> {
     }
     read++;
     seen.push(d.order);
-    // Blank is not zero (hard rule 1): a count the till did not give is null, and the screen says so.
-    const itemCount = typeof d.items === "number" && Number.isInteger(d.items) && d.items >= 0 ? d.items : null;
-    const paid = typeof d.paid === "boolean" ? d.paid : null;
-    const collect = d.to_collect ? { amount: roundMoney(Math.max(0, d.to_collect.amount)), method: d.to_collect.method } : { amount: 0, method: "none" };
-    const row = await db.one<{ delivery_id: string }>(
-      `insert into ops.deliveries (till_store_id, order_number, business_day, placed_at, website_state, collect_amount, collect_method, postal_code,
-                                   arrival_at, item_count, paid, first_seen_at, last_seen_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12)
-       on conflict (order_number) do update set
-         website_state = excluded.website_state, collect_amount = excluded.collect_amount, collect_method = excluded.collect_method, postal_code = excluded.postal_code,
-         business_day = excluded.business_day, arrival_at = excluded.arrival_at, item_count = excluded.item_count, paid = excluded.paid, last_seen_at = excluded.last_seen_at
-       returning delivery_id::text`,
-      [store.till_store_id, d.order, d.business_day, d.placed_at, d.state, collect.amount, collect.method, text(d.postal_code, 12) ?? "", d.eta ?? null, itemCount, paid, now],
-    );
-    await db.query(
-      `insert into ops.delivery_customers (delivery_id, name, phone, address_line, unit, city, note) values ($1, $2, $3, $4, $5, $6, $7)
-       on conflict (delivery_id) do update set name = excluded.name, phone = excluded.phone, address_line = excluded.address_line, unit = excluded.unit,
-         city = excluded.city, note = excluded.note
-       where ops.delivery_customers.wiped_at is null`,
-      [row.delivery_id, text(d.customer_name, 120), text(d.customer_phone, 40), text(d.street, 200), text(d.unit, 40), text(d.city, 80), text(d.note, 300)],
-    );
+    await writeDelivery(db, store.till_store_id, d, now);
   }
   // Only when every row was read: a row we could not read is not "gone".
   const gone =
@@ -172,7 +162,72 @@ export async function refresh(db: Tx, deps: TillDeps): Promise<RefreshResult> {
     read,
     from,
     to,
+    planning,
   );
+}
+
+/** The till's `planning`, checked; null when it is not usable (then no assistant may plan). */
+function usablePlanning(p: unknown): Planning | null {
+  if (typeof p !== "object" || p === null) return null;
+  const x = p as Planning;
+  if (typeof x.ai_planning !== "boolean" || typeof x.start !== "object" || x.start === null) return null;
+  const hhmm = (v: unknown): string | null => (typeof v === "string" && /^[0-2][0-9]:[0-5][0-9]$/.test(v) ? v : null);
+  return {
+    ai_planning: x.ai_planning,
+    reason: text(x.reason, 300),
+    start: { name: text(x.start.name, 120) ?? "", address: text(x.start.address, 200) },
+    deliveries_from: hhmm(x.deliveries_from),
+    same_day_by: hhmm(x.same_day_by),
+  };
+}
+
+/** A line as kept: what the screen shows. No sku: nothing here needs it. */
+function keptLines(v: unknown): Array<Omit<DeliveryLine, "sku">> | null {
+  if (!Array.isArray(v)) return null;
+  const out: Array<Omit<DeliveryLine, "sku">> = [];
+  for (const l of v) {
+    if (typeof l !== "object" || l === null) return null;
+    const x = l as DeliveryLine;
+    if (!Number.isInteger(x.line) || !Number.isInteger(x.qty) || num(x.unit_price) === null || num(x.line_total) === null || text(x.name, 200) === null) return null;
+    out.push({ line: x.line, name: text(x.name, 200)!, ...(text(x.flavour, 120) ? { flavour: text(x.flavour, 120)! } : {}), qty: x.qty, unit_price: x.unit_price, line_total: x.line_total });
+  }
+  return out;
+}
+
+function keptBill(v: unknown): DeliveryBill | null {
+  if (typeof v !== "object" || v === null) return null;
+  const x = v as DeliveryBill;
+  const nums = [x.subtotal, x.discount, x.delivery_fee, x.hst, x.total];
+  if (nums.some((n) => num(n) === null) || !["interac", "card_door", "cash_door"].includes(x.payment) || typeof x.paid !== "boolean") return null;
+  return { subtotal: x.subtotal, discount: x.discount, delivery_fee: x.delivery_fee, hst: x.hst, total: x.total, payment: x.payment, paid: x.paid };
+}
+
+/** One delivery as the till gave it, written in (matched on the order code). A wiped customer row is never written back. Returns our id. */
+export async function writeDelivery(db: Tx, tillStoreId: string, d: Delivery, now: Date): Promise<string> {
+  // Blank is not zero (hard rule 1): a count the till did not give is null, and the screen says so.
+  const itemCount = typeof d.items === "number" && Number.isInteger(d.items) && d.items >= 0 ? d.items : null;
+  const paid = typeof d.paid === "boolean" ? d.paid : null;
+  const collect = d.to_collect ? { amount: roundMoney(Math.max(0, d.to_collect.amount)), method: d.to_collect.method } : { amount: 0, method: "none" };
+  const row = await db.one<{ delivery_id: string }>(
+    `insert into ops.deliveries (till_store_id, order_number, business_day, placed_at, website_state, collect_amount, collect_method, postal_code,
+                                 arrival_at, item_count, paid, first_seen_at, last_seen_at)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12)
+     on conflict (order_number) do update set
+       website_state = excluded.website_state, collect_amount = excluded.collect_amount, collect_method = excluded.collect_method, postal_code = excluded.postal_code,
+       business_day = excluded.business_day, arrival_at = excluded.arrival_at, item_count = excluded.item_count, paid = excluded.paid, last_seen_at = excluded.last_seen_at
+     returning delivery_id::text`,
+    [tillStoreId, d.order, d.business_day, d.placed_at, d.state, collect.amount, collect.method, text(d.postal_code, 12) ?? "", d.eta ?? null, itemCount, paid, now],
+  );
+  const lines = keptLines(d.contents);
+  const bill = keptBill(d.bill);
+  await db.query(
+    `insert into ops.delivery_customers (delivery_id, name, phone, address_line, unit, city, note, contents, bill) values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb)
+     on conflict (delivery_id) do update set name = excluded.name, phone = excluded.phone, address_line = excluded.address_line, unit = excluded.unit,
+       city = excluded.city, note = excluded.note, contents = excluded.contents, bill = excluded.bill
+     where ops.delivery_customers.wiped_at is null`,
+    [row.delivery_id, text(d.customer_name, 120), text(d.customer_phone, 40), text(d.street, 200), text(d.unit, 40), text(d.city, 80), text(d.note, 300), lines === null ? null : JSON.stringify(lines), bill === null ? null : JSON.stringify(bill)],
+  );
+  return row.delivery_id;
 }
 
 // ── Reading ─────────────────────────────────────────────────
@@ -192,13 +247,17 @@ export interface DeliveryView {
   postalCode: string;
   /** Null once wiped: the customer's name and phone (for the driver to check who receives it, and to call), the address and note. */
   customer: { name: string | null; phone: string | null } | null;
+  /** What is in the bag, as the till gave it (1.3.0); null when it gave none, or once wiped. */
+  contents: Array<{ line: number; name: string; flavour: string | null; qty: number; unitPrice: number; lineTotal: number }> | null;
+  /** The till's bill, shown as given and never worked out again; null when none, or once wiped. */
+  bill: DeliveryBill | null;
   address: { street: string | null; unit: string | null; city: string | null; note: string | null } | null;
   /** The marks made here. */
   eta: { at: string; by: string } | null;
   out: { at: string; by: string } | null;
   outcome: { kind: "delivered" | "failed"; at: string; by: string; reason: string | null; note: string | null; collected: { amount: number; method: string } | null } | null;
-  /** Whether the marks reached the till: not yet, its next minor version offers them. */
-  sentToTill: false;
+  /** The marks are sent to the till (1.3.0); kept here too, with who and when. */
+  sentToTill: true;
 }
 
 interface Row {
@@ -226,6 +285,8 @@ interface Row {
   collected_method: string | null;
   name: string | null;
   phone: string | null;
+  contents: Array<Omit<DeliveryLine, "sku">> | null;
+  bill: DeliveryBill | null;
   address_line: string | null;
   unit: string | null;
   city: string | null;
@@ -235,7 +296,7 @@ interface Row {
 
 const SELECT = `select d.delivery_id::text, d.order_number, d.business_day::text as day, d.placed_at, d.arrival_at, d.website_state, d.item_count, d.paid, d.collect_amount::text,
          d.collect_method, d.postal_code, d.eta_at, d.eta_set_by, d.out_at, d.out_by, d.outcome, d.outcome_at, d.outcome_by, d.failed_reason, d.failed_note, d.collected_amount::text, d.collected_method,
-         c.name, c.phone, c.address_line, c.unit, c.city, c.note, c.wiped_at
+         c.name, c.phone, c.contents, c.bill, c.address_line, c.unit, c.city, c.note, c.wiped_at
     from ops.deliveries d left join ops.delivery_customers c on c.delivery_id = d.delivery_id`;
 
 function view(r: Row): DeliveryView {
@@ -252,11 +313,16 @@ function view(r: Row): DeliveryView {
     collect: { amount: Number(r.collect_amount), method: r.collect_method },
     postalCode: r.postal_code,
     customer: r.wiped_at !== null ? null : { name: r.name, phone: r.phone },
+    contents:
+      r.wiped_at !== null || !Array.isArray(r.contents)
+        ? null
+        : r.contents.map((l) => ({ line: l.line, name: l.name, flavour: l.flavour ?? null, qty: l.qty, unitPrice: Number(l.unit_price), lineTotal: Number(l.line_total) })),
+    bill: r.wiped_at !== null || r.bill === null ? null : r.bill,
     address: r.wiped_at !== null ? null : { street: r.address_line, unit: r.unit, city: r.city, note: r.note },
     eta: r.eta_at && r.eta_set_by ? { at: r.eta_at.toISOString(), by: r.eta_set_by } : null,
     out: r.out_at && r.out_by ? { at: r.out_at.toISOString(), by: r.out_by } : null,
     outcome: r.outcome && r.outcome_at && r.outcome_by ? { kind: r.outcome as "delivered" | "failed", at: r.outcome_at.toISOString(), by: r.outcome_by, reason: r.failed_reason, note: r.failed_note, collected } : null,
-    sentToTill: false,
+    sentToTill: true,
   };
 }
 
@@ -294,74 +360,94 @@ async function toMark(db: Tx, deliveryId: unknown, actor: Actor): Promise<Delive
   return d;
 }
 
-/** The arrival time: when it is now expected at the door, from now to 7 days ahead (the till's rule). */
-export async function setEta(db: Tx, input: { deliveryId: unknown; eta: unknown }, actor: Actor, now: Date): Promise<DeliveryView> {
-  const d = await toMark(db, input.deliveryId, actor);
-  const eta = new Date(String(input.eta ?? ""));
-  if (Number.isNaN(eta.getTime())) throw new Error("The arrival time must be a time.");
-  if (eta.getTime() < now.getTime() - 5 * 60_000 || eta.getTime() > now.getTime() + 7 * 86_400_000) throw new Error("The arrival time must be from now to 7 days ahead.");
-  await db.query("update ops.deliveries set eta_at = $2, eta_set_by = $3, eta_set_at = $4 where delivery_id = $1", [d.id, eta, actor.staffId, now]);
-  await audit.write(db, { actorId: actor.staffId, action: "delivery.eta", targetType: "deliveries", targetId: d.id, after: { order: d.orderCode, eta: eta.toISOString() } }, { now });
-  return (await deliveryById(db, d.id)) as DeliveryView;
+/** Where a mark is sent: the till's store, and the actor's own till login there (the till records the step as them). */
+async function tillPerson(db: Db, deliveryId: string, actor: Actor): Promise<{ tillStoreId: string; tillStaffId: string }> {
+  const row = await db.one<{ till_store_id: string }>("select till_store_id::text as till_store_id from ops.deliveries where delivery_id = $1", [deliveryId]);
+  const link = await db.maybeOne<{ till_staff_id: string }>(
+    "select till_staff_id::text as till_staff_id from ops.till_staff_links where staff_id = $1 and till_store_id = $2::uuid and ended_at is null",
+    [actor.staffId, row.till_store_id],
+  );
+  if (link === null) throw new Error("You are not matched to a till login, so the till cannot record this as you. Ask an admin: Setup, Staff, Till logins.");
+  return { tillStoreId: row.till_store_id, tillStaffId: link.till_staff_id };
 }
 
-/** Out for delivery: from accepted (the till's rule). */
-export async function markOut(db: Tx, input: { deliveryId: unknown }, actor: Actor, now: Date): Promise<DeliveryView> {
+/** The till's refusal, in the till's words where it gave them. */
+export function tillRefusal(e: TillError): string {
+  if (e.kind === "not_found") return /no such endpoint/i.test(e.message) ? "The till does not take this step from Operations yet: mark it in the Office." : e.message;
+  if (e.kind === "rejected" || e.kind === "bad_input") return e.message;
+  return explain(e).message;
+}
+
+export function tillClient(deps: TillDeps) {
+  if (!deps.config.boolean("till_enabled") || !setUp(deps)) throw new Error("The till link is off or not set up: mark it in the Office.");
+  return tillClientFor(deps.env, deps.config, { fetch: deps.fetch, sleep: deps.sleep, now: () => new Date(deps.now.getTime() + deps.elapsedMs()), timeoutMs: CLIENT_TIMEOUT_MS, maxWaitMs: CLIENT_MAX_WAIT_MS });
+}
+
+/** Send a mark to the till and write in what it answers. A mark the till already had is answered, not done twice. */
+async function sendMark(db: Tx, d: DeliveryView, actor: Actor, deps: TillDeps, mark: DeliveryMarkRequest["mark"], extra: { paid_method?: "cash" | "card"; reason?: DeliveryFailedReason }) {
+  const { tillStoreId, tillStaffId } = await tillPerson(db, d.id, actor);
+  const r = await tillClient(deps).markDelivery(d.orderCode, { store_id: tillStoreId, by: { staff_id: tillStaffId }, mark, ...extra });
+  if (!r.ok) throw new Error(tillRefusal(r.error));
+  const now = new Date(deps.now.getTime() + deps.elapsedMs());
+  if (r.data.delivery !== null) await writeDelivery(db, tillStoreId, r.data.delivery, now);
+  // An unpaid door order that could not be delivered became a pickup: it is no delivery any more.
+  else await db.query("update ops.deliveries set website_state = 'gone', last_seen_at = $2 where delivery_id = $1", [d.id, now]);
+  return now;
+}
+
+/** Out for delivery: from accepted (the till's rule; an order to be paid by e-Transfer must be paid first, the till says so). */
+export async function markOut(db: Tx, input: { deliveryId: unknown }, actor: Actor, deps: TillDeps): Promise<DeliveryView> {
   const d = await toMark(db, input.deliveryId, actor);
   if (d.out !== null || d.websiteState === "out") throw new Error(`Order ${d.orderCode} is already out for delivery.`);
-  await db.query("update ops.deliveries set out_by = $2, out_at = $3 where delivery_id = $1", [d.id, actor.staffId, now]);
-  await audit.write(db, { actorId: actor.staffId, action: "delivery.out", targetType: "deliveries", targetId: d.id, after: { order: d.orderCode } }, { now });
+  const now = await sendMark(db, d, actor, deps, "out", {});
+  await db.query("update ops.deliveries set out_by = $2, out_at = $3 where delivery_id = $1 and out_at is null", [d.id, actor.staffId, now]);
+  await audit.write(db, { actorId: actor.staffId, action: "delivery.out", targetType: "deliveries", targetId: d.id, after: { order: d.orderCode, sentToTill: true } }, { now });
   return (await deliveryById(db, d.id)) as DeliveryView;
 }
 
 /**
- * Delivered: from accepted or out (the till's rule), and it records that the driver checked the customer's government
- * photo ID and the name matched (the till's meaning of Delivered; the owner, Dec 15). For an order paid at the door, cash or card, and the amount is
- * the order's total as the till gave it: a different amount is refused, not recorded. Nothing is collected for one
- * already paid.
+ * Delivered: from accepted or out (the till's rule). It means "delivered, ID checked": the driver saw government photo
+ * ID showing 19 or older and the name matched (the till's meaning; the owner kept it implied, no extra tick, Dec 15
+ * and Dec 29). For an order paid at the door, cash or card, and the till records the order's total: no amount is sent.
+ * Nothing is collected for one already paid.
  */
-export async function markDelivered(db: Tx, input: { deliveryId: unknown; collectedAmount?: unknown; collectedMethod: unknown }, actor: Actor, now: Date): Promise<DeliveryView> {
+export async function markDelivered(db: Tx, input: { deliveryId: unknown; paidMethod?: unknown }, actor: Actor, deps: TillDeps): Promise<DeliveryView> {
   const d = await toMark(db, input.deliveryId, actor);
-  const method = input.collectedMethod;
-  let amount = 0;
-  if (d.collect.method === "none") {
-    if (method !== "none") throw new Error(`Order ${d.orderCode} is paid already: nothing is collected at the door.`);
-  } else {
-    if (method !== "cash" && method !== "card") throw new Error("Say how it was paid at the door: cash or card.");
-    amount = d.collect.amount;
-    if (input.collectedAmount !== undefined && input.collectedAmount !== null && roundMoney(Number(input.collectedAmount)) !== amount) {
-      throw new Error(`The amount to collect is the order's total, ${amount.toFixed(2)}. A different amount is not recorded; check with the shop.`);
-    }
-  }
-  // In the till, Delivered means "delivered, ID checked"; the owner decided a mark from here means the same (Dec 15).
-  await db.query("update ops.deliveries set outcome = 'delivered', outcome_by = $2, outcome_at = $3, collected_amount = $4, collected_method = $5, id_checked_by = $2, id_checked_at = $3 where delivery_id = $1", [
-    d.id,
-    actor.staffId,
-    now,
-    amount,
-    method,
-  ]);
-  await audit.write(db, { actorId: actor.staffId, action: "delivery.delivered", targetType: "deliveries", targetId: d.id, after: { order: d.orderCode, collected: { amount, method } } }, { now });
+  const door = d.collect.method !== "none";
+  const how = input.paidMethod;
+  if (door && how !== "cash" && how !== "card") throw new Error("Say how it was paid at the door: cash or card.");
+  if (!door && how !== undefined && how !== null && how !== "none") throw new Error(`Order ${d.orderCode} is paid already: nothing is collected at the door.`);
+  const now = await sendMark(db, d, actor, deps, "delivered", door ? { paid_method: how as "cash" | "card" } : {});
+  const amount = door ? d.collect.amount : 0;
+  const method = door ? (how as string) : "none";
+  await db.query(
+    "update ops.deliveries set outcome = 'delivered', outcome_by = $2, outcome_at = $3, collected_amount = $4, collected_method = $5, id_checked_by = $2, id_checked_at = $3 where delivery_id = $1",
+    [d.id, actor.staffId, now, amount, method],
+  );
+  await audit.write(db, { actorId: actor.staffId, action: "delivery.delivered", targetType: "deliveries", targetId: d.id, after: { order: d.orderCode, collected: { amount, method }, sentToTill: true } }, { now });
   return (await deliveryById(db, d.id)) as DeliveryView;
 }
 
-/** Could not deliver: from accepted or out, with one of the till's four reasons; "other" needs a few words. */
-export async function markFailed(db: Tx, input: { deliveryId: unknown; reason: unknown; note?: unknown }, actor: Actor, now: Date): Promise<DeliveryView> {
+/** Could not deliver: from accepted or out, with one of the till's four reasons; "other" needs a few words, kept here only. */
+export async function markFailed(db: Tx, input: { deliveryId: unknown; reason: unknown; note?: unknown }, actor: Actor, deps: TillDeps): Promise<DeliveryView> {
   const d = await toMark(db, input.deliveryId, actor);
   const reason = input.reason;
   if (typeof reason !== "string" || !(FAILED_REASONS as readonly string[]).includes(reason)) throw new Error("Choose why it could not be delivered: nobody home, no ID, the name did not match, or other.");
   const note = typeof input.note === "string" && input.note.trim() !== "" ? input.note.trim() : null;
   if (note !== null && note.length > 300) throw new Error("Keep the note to 300 characters.");
   if (reason === "other" && (note === null || note.length < 3)) throw new Error("Say in a few words why it could not be delivered.");
+  const now = await sendMark(db, d, actor, deps, "not_delivered", { reason: reason as DeliveryFailedReason });
   await db.query("update ops.deliveries set outcome = 'failed', outcome_by = $2, outcome_at = $3, failed_reason = $4, failed_note = $5 where delivery_id = $1", [d.id, actor.staffId, now, reason, note]);
-  await audit.write(db, { actorId: actor.staffId, action: "delivery.failed", targetType: "deliveries", targetId: d.id, after: { order: d.orderCode, reason } }, { now });
+  await audit.write(db, { actorId: actor.staffId, action: "delivery.failed", targetType: "deliveries", targetId: d.id, after: { order: d.orderCode, reason, sentToTill: true } }, { now });
   return (await deliveryById(db, d.id)) as DeliveryView;
 }
+
+export { deliveryById, toMark };
 
 // ── The 7-day wipe ──────────────────────────────────────────
 
 /**
- * Blank the customer's name, phone, address and note of every delivery that ended more than KEEP_DETAILS_DAYS ago:
+ * Blank the customer's name, phone, address, note, contents and bill of every delivery that ended more than KEEP_DETAILS_DAYS ago:
  * our outcome recorded that long ago, or its delivery day that long past whatever its state (an order nobody closed
  * here, last read as waiting, is not kept for ever: refresh no longer reads its day). One audit row with how many.
  */
@@ -369,13 +455,15 @@ export async function wipeOld(db: Tx, now: Date, actorId = "SYSTEM"): Promise<nu
   const cutoff = new Date(now.getTime() - KEEP_DETAILS_DAYS * 86_400_000);
   const cutoffDay = torontoDay(cutoff);
   const wiped = await db.query<{ delivery_id: string }>(
-    `update ops.delivery_customers c set name = null, phone = null, address_line = null, unit = null, city = null, note = null, wiped_at = $1
+    `update ops.delivery_customers c set name = null, phone = null, address_line = null, unit = null, city = null, note = null, contents = null, bill = null, wiped_at = $1
        from ops.deliveries d
       where d.delivery_id = c.delivery_id and c.wiped_at is null
         and ((d.outcome_at is not null and d.outcome_at < $2) or d.business_day < $3::date)
       returning c.delivery_id::text`,
     [now, cutoff, cutoffDay],
   );
+  // A plan keeps no address; its one line from the assistant (blanked already) goes after the same 7 days.
+  await db.query("update ops.delivery_plans set why = null where why is not null and made_at < $1", [cutoff]);
   if (wiped.length > 0) await audit.write(db, { actorId, action: "delivery.details_wiped", targetType: "delivery_customers", targetId: String(wiped.length), after: { count: wiped.length, keptDays: KEEP_DETAILS_DAYS } }, { now });
   return wiped.length;
 }

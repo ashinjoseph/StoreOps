@@ -39,7 +39,7 @@ import { loadConfig, type Config } from "../lib/config";
 import { asData, toolText } from "./data";
 import * as keys from "./keys";
 import { callerHash, callsPerMinute, checkCallLimit, checkProposalLimit, floodAllows, proposalsPerDay, recordCall, type Refusal } from "./limits";
-import { DATA_SENTENCE, FILE_TOOLS, TOOLS, notForRoleWords, rightAllows, roleAllows, type ToolDef, type ToolFile } from "./tools";
+import { DATA_SENTENCE, FILE_TOOLS, TOOLS, noRightWords, notForRoleWords, rightAllows, roleAllows, type ToolDef, type ToolFile } from "./tools";
 import type { ReceiptStorage } from "../receipts/storage";
 
 export interface McpDeps {
@@ -171,7 +171,8 @@ async function callTool(scope: CallScope, name: string, rawArgs: unknown): Promi
   const started = deps.now();
   const keyId = scope.key.keyId;
   const tool = scope.tools.get(name);
-  const proposal = tool?.right === "propose";
+  // A proposal is counted against the key's daily cap: every propose tool, and the one planning tool that proposes.
+  const proposal = tool !== undefined && (tool.right === "propose" || tool.proposes === true);
   const recordName = asData(name, 100) || "-";
   const elapsed = () => deps.now().getTime() - started.getTime();
 
@@ -191,7 +192,7 @@ async function callTool(scope: CallScope, name: string, rawArgs: unknown): Promi
         return { kind: "unknown", name: recordName };
       }
       if (!rightAllows(locked.key.right, tool.right)) {
-        return refuse("no_right", `This key may only read; ${tool.name} makes a proposal. Ask an admin for a key that may propose.`);
+        return refuse("no_right", noRightWords(locked.key.right, tool));
       }
       // ADR-0042: the key sees what its person sees, by the person's role now (read with the key's row).
       if (!roleAllows(tool, locked.key)) return refuse("not_for_role", notForRoleWords(tool, locked.key.staffName));

@@ -37,6 +37,8 @@ export interface McpWorld {
   extraTools: ToolDef[];
   /** The in-memory receipt bucket the door's tools read (card P5-12b); replace it to start empty. */
   bucket: ReturnType<typeof memoryBucket>;
+  /** The till link the door's delivery tools use (1.3.0); null: none, as in production without its key. */
+  till: { env: Readonly<Record<string, unknown>>; fetch: typeof fetch; sleep: (ms: number, signal?: AbortSignal) => Promise<void> } | null;
   deps(): McpDeps;
   /** handleMcp over an in-memory fetch. */
   fetch(input: string | URL | Request, init?: RequestInit): Promise<Response>;
@@ -59,11 +61,13 @@ export async function makeWorld(start: Date): Promise<McpWorld> {
     responses: [],
     extraTools: [],
     bucket: memoryBucket(),
+    till: null,
     deps() {
       return {
         openDb: () => connect(testDb.appUrl),
         now: () => world.clock.now,
         storage: bucketStorage(world.bucket),
+        ...(world.till ? { till: world.till } : {}),
         ...(world.extraTools.length > 0 ? { tools: world.extraTools } : {}),
       };
     },

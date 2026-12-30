@@ -98,6 +98,9 @@ export const LATER_OPS_TABLES: readonly string[] = [
   "staff_access",
   // Meta's delivery reports (0033_whatsapp_messages.sql)
   "whatsapp_messages",
+  // contract 1.3.0, delivery plans the driver approves (0035_deliveries_contents_and_plans.sql)
+  "delivery_plans",
+  "delivery_plan_stops",
 ];
 
 /** The column each table's rows are grouped by, per month (America/Toronto). null: the table has no date. */

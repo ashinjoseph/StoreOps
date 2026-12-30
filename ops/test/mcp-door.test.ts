@@ -112,9 +112,9 @@ describe("handshake and tools/list through the SDK client", () => {
     await client.close();
   });
 
-  it("the allowlist in tools.ts is exactly these names (card P5-12b added the four receipt tools, P5-05a receipt_propose)", () => {
-    expect(TOOLS.map((t) => t.name)).toEqual(["whoami", "businesses", "my_proposals", "receipts_to_read", "receipt_original", "receipt_upload_start", "receipts_from_email", "receipts_on_file", "suppliers", "receipt_email_done", "receipt_propose", "search_products", "get_benchmark", "get_price_history", "check_price", "unlinked_items", "product_link_propose"]);
-    expect(TOOLS.map((t) => t.right)).toEqual(["read", "read", "read", "read", "read", "propose", "read", "read", "read", "propose", "propose", "read", "read", "read", "read", "read", "propose"]);
+  it("the allowlist in tools.ts is exactly these names (card P5-12b added the four receipt tools, P5-05a receipt_propose, 1.3.0 the two planning tools)", () => {
+    expect(TOOLS.map((t) => t.name)).toEqual(["whoami", "businesses", "my_proposals", "receipts_to_read", "receipt_original", "receipt_upload_start", "receipts_from_email", "receipts_on_file", "suppliers", "receipt_email_done", "receipt_propose", "search_products", "get_benchmark", "get_price_history", "check_price", "unlinked_items", "product_link_propose", "deliveries_to_plan", "delivery_plan_propose"]);
+    expect(TOOLS.map((t) => t.right)).toEqual(["read", "read", "read", "read", "read", "propose", "read", "read", "read", "propose", "propose", "read", "read", "read", "read", "read", "propose", "plan", "plan"]);
   });
 
   it("a key sees the tools its right allows: a read key does not see a propose tool, a propose key does", async () => {

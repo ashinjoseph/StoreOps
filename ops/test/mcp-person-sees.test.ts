@@ -182,8 +182,13 @@ describe("every other tool: what it answers, the screen that shows it, who sees 
     ["unlinked_items", "rpcGetBuyProductItems", ["admin", "manager"]],
     ["product_link_propose", "rpcLinkItem", ["admin", "manager"]],
   ];
+  // The two planning tools (1.3.0): only a key made for planning sees them, whatever its person's role (test/delivery-planning.test.ts).
+  const PLAN_TOOLS: Array<[string, string]> = [
+    ["deliveries_to_plan", "rpcGetDeliveries"],
+    ["delivery_plan_propose", "rpcGetDeliveries"],
+  ];
   it("each tool names its screen; the list covers every tool", () => {
-    expect(TOOLS.map((t) => [t.name, t.screen])).toEqual(TABLE.map(([n, s]) => [n, s]));
+    expect(TOOLS.map((t) => [t.name, t.screen])).toEqual([...TABLE.map(([n, s]) => [n, s]), ...PLAN_TOOLS]);
   });
 
   const PEOPLE: Array<[string, string]> = [

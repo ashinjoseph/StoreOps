@@ -365,73 +365,77 @@
       "columns": {
         "website_state": {
           "by": [
-            "src/deliveries/deliveries.ts#refresh"
+            "src/deliveries/deliveries.ts#writeDelivery",
+            "src/deliveries/deliveries.ts#refresh",
+            "src/deliveries/deliveries.ts#sendMark"
           ],
           "why": "rpcRefreshDeliveries: the till's delivery as last read"
         },
         "collect_amount": {
           "by": [
-            "src/deliveries/deliveries.ts#refresh"
+            "src/deliveries/deliveries.ts#writeDelivery"
           ],
           "why": "rpcRefreshDeliveries: the till's delivery as last read"
         },
         "collect_method": {
           "by": [
-            "src/deliveries/deliveries.ts#refresh"
+            "src/deliveries/deliveries.ts#writeDelivery"
           ],
           "why": "rpcRefreshDeliveries: the till's delivery as last read"
         },
         "postal_code": {
           "by": [
-            "src/deliveries/deliveries.ts#refresh"
+            "src/deliveries/deliveries.ts#writeDelivery"
           ],
           "why": "rpcRefreshDeliveries: the till's delivery as last read"
         },
         "business_day": {
           "by": [
-            "src/deliveries/deliveries.ts#refresh"
+            "src/deliveries/deliveries.ts#writeDelivery"
           ],
           "why": "rpcRefreshDeliveries: the till's delivery as last read"
         },
         "last_seen_at": {
           "by": [
-            "src/deliveries/deliveries.ts#refresh"
+            "src/deliveries/deliveries.ts#writeDelivery",
+            "src/deliveries/deliveries.ts#refresh",
+            "src/deliveries/deliveries.ts#sendMark"
           ],
           "why": "rpcRefreshDeliveries: the till's delivery as last read"
         },
         "arrival_at": {
           "by": [
-            "src/deliveries/deliveries.ts#refresh"
+            "src/deliveries/deliveries.ts#writeDelivery"
           ],
           "why": "rpcRefreshDeliveries: the till's delivery as last read"
         },
         "item_count": {
           "by": [
-            "src/deliveries/deliveries.ts#refresh"
+            "src/deliveries/deliveries.ts#writeDelivery"
           ],
           "why": "rpcRefreshDeliveries: the till's delivery as last read"
         },
         "paid": {
           "by": [
-            "src/deliveries/deliveries.ts#refresh"
+            "src/deliveries/deliveries.ts#writeDelivery"
           ],
           "why": "rpcRefreshDeliveries: the till's delivery as last read"
         },
         "eta_at": {
           "by": [
-            "src/deliveries/deliveries.ts#setEta"
+            "src/deliveries/plans.ts#setArrivalTime"
           ],
           "why": "rpcSetDeliveryEta: the arrival time marked here"
         },
         "eta_set_by": {
           "by": [
-            "src/deliveries/deliveries.ts#setEta"
+            "src/deliveries/plans.ts#setArrivalTime"
           ],
           "why": "rpcSetDeliveryEta: the arrival time marked here"
         },
         "eta_set_at": {
           "by": [
-            "src/deliveries/deliveries.ts#setEta"
+            "src/deliveries/plans.ts#setArrivalTime"
           ],
           "why": "rpcSetDeliveryEta: the arrival time marked here"
         },
@@ -508,47 +512,47 @@
     },
     "delivery_customers": {
       "grant": "columns",
-      "migration": "0034",
-      "why": "A delivery's customer name, phone, address and note (for the driver, contract 1.2.0), wiped 7 days after it ended.",
+      "migration": "0035",
+      "why": "A delivery's customer name, phone, address, note, contents and bill (for the driver, contract 1.3.0), wiped 7 days after it ended.",
       "columns": {
         "name": {
           "by": [
-            "src/deliveries/deliveries.ts#refresh",
+            "src/deliveries/deliveries.ts#writeDelivery",
             "src/deliveries/deliveries.ts#wipeOld"
           ],
           "why": "refreshed from the till until wiped; blanked by the 7-day wipe"
         },
         "phone": {
           "by": [
-            "src/deliveries/deliveries.ts#refresh",
+            "src/deliveries/deliveries.ts#writeDelivery",
             "src/deliveries/deliveries.ts#wipeOld"
           ],
           "why": "refreshed from the till until wiped; blanked by the 7-day wipe"
         },
         "address_line": {
           "by": [
-            "src/deliveries/deliveries.ts#refresh",
+            "src/deliveries/deliveries.ts#writeDelivery",
             "src/deliveries/deliveries.ts#wipeOld"
           ],
           "why": "refreshed from the till until wiped; blanked by the 7-day wipe"
         },
         "unit": {
           "by": [
-            "src/deliveries/deliveries.ts#refresh",
+            "src/deliveries/deliveries.ts#writeDelivery",
             "src/deliveries/deliveries.ts#wipeOld"
           ],
           "why": "refreshed from the till until wiped; blanked by the 7-day wipe"
         },
         "city": {
           "by": [
-            "src/deliveries/deliveries.ts#refresh",
+            "src/deliveries/deliveries.ts#writeDelivery",
             "src/deliveries/deliveries.ts#wipeOld"
           ],
           "why": "refreshed from the till until wiped; blanked by the 7-day wipe"
         },
         "note": {
           "by": [
-            "src/deliveries/deliveries.ts#refresh",
+            "src/deliveries/deliveries.ts#writeDelivery",
             "src/deliveries/deliveries.ts#wipeOld"
           ],
           "why": "refreshed from the till until wiped; blanked by the 7-day wipe"
@@ -558,6 +562,20 @@
             "src/deliveries/deliveries.ts#wipeOld"
           ],
           "why": "the 7-day wipe"
+        },
+        "contents": {
+          "by": [
+            "src/deliveries/deliveries.ts#writeDelivery",
+            "src/deliveries/deliveries.ts#wipeOld"
+          ],
+          "why": "refreshed from the till until wiped; blanked by the 7-day wipe"
+        },
+        "bill": {
+          "by": [
+            "src/deliveries/deliveries.ts#writeDelivery",
+            "src/deliveries/deliveries.ts#wipeOld"
+          ],
+          "why": "refreshed from the till until wiped; blanked by the 7-day wipe"
         }
       }
     },
@@ -1730,6 +1748,68 @@
             "src/modules/whatsapp-status.ts#apply"
           ],
           "why": "Meta's words when the message failed"
+        }
+      }
+    },
+    "delivery_plans": {
+      "grant": "columns",
+      "migration": "0035",
+      "why": "A delivery plan: waiting for the driver, then approved and sent to the till, declined, replaced or refused (ADR-0057).",
+      "columns": {
+        "state": {
+          "by": [
+            "src/deliveries/plans.ts#send",
+            "src/deliveries/assistant.ts#proposePlan",
+            "src/deliveries/assistant.ts#decidePlan"
+          ],
+          "why": "approved, declined, replaced by a newer plan, or refused by the till"
+        },
+        "decided_by": {
+          "by": [
+            "src/deliveries/plans.ts#send",
+            "src/deliveries/assistant.ts#proposePlan",
+            "src/deliveries/assistant.ts#decidePlan"
+          ],
+          "why": "who used, dismissed or replaced it"
+        },
+        "decided_at": {
+          "by": [
+            "src/deliveries/plans.ts#send",
+            "src/deliveries/assistant.ts#proposePlan",
+            "src/deliveries/assistant.ts#decidePlan"
+          ],
+          "why": "when"
+        },
+        "decided_note": {
+          "by": [
+            "src/deliveries/plans.ts#send",
+            "src/deliveries/assistant.ts#proposePlan"
+          ],
+          "why": "the till's words when it refused, or why it was replaced"
+        },
+        "idempotency_key": {
+          "by": [
+            "src/deliveries/plans.ts#send"
+          ],
+          "why": "set before the plan is sent, so a repeated tap reuses it"
+        },
+        "till_plan_id": {
+          "by": [
+            "src/deliveries/plans.ts#send"
+          ],
+          "why": "the till's id for the plan it applied"
+        },
+        "result": {
+          "by": [
+            "src/deliveries/plans.ts#send"
+          ],
+          "why": "the till's answer: set, unchanged, skipped"
+        },
+        "why": {
+          "by": [
+            "src/deliveries/deliveries.ts#wipeOld"
+          ],
+          "why": "the assistant's line, blanked after 7 days"
         }
       }
     }

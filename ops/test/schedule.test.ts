@@ -249,9 +249,10 @@ describe("what a firing sends: the guard's one statement, then the job's own, no
     expect(f.statements.slice(1, 1 + alone.length)).toEqual(alone);
     // Card P5-07: then, on a connection of its own, the 7-day wipe of delivery customers' details (nothing to wipe here: no audit row).
     const wipe = f.statements.slice(1 + alone.length);
-    expect(wipe).toHaveLength(3);
-    expect([wipe[0], wipe[2]]).toEqual(["begin", "commit"]);
+    expect(wipe).toHaveLength(4);
+    expect([wipe[0], wipe[3]]).toEqual(["begin", "commit"]);
     expect(wipe[1]).toMatch(/^update ops\.delivery_customers c set name = null/);
+    expect(wipe[2]).toMatch(/^update ops\.delivery_plans set why = null/); // a plan's line goes after the same 7 days (1.3.0)
     expect(f.opened).toBe(3);
     expect(await audits("backup.%")).toEqual(["backup.nightly"]);
   });
