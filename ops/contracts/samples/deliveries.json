@@ -1,0 +1,575 @@
+{
+  "note": "Recorded answers of GET /ops/v1/deliveries (contract 1.3.0: with planning, contents and bill) from the till side's database proof (tests/db/ops-api.proof.mjs, section 8c). Invented customers, addresses and 555 numbers only. The 401 of a request with no key at all has the same shape.",
+  "recorded_on": "2026-12-29",
+  "cases": {
+    "filled": {
+      "what": "A range with deliveries in every state",
+      "request": "GET /ops/v1/deliveries?store_id=00000000-0000-4000-b000-0000000000a2&from=2026-12-19&to=2027-01-01",
+      "status": 200,
+      "body": {
+        "to": "2027-01-01",
+        "from": "2026-12-19",
+        "planning": {
+          "start": {
+            "name": "Store A2",
+            "address": "500 Invented Avenue, Toronto M1P 4P5"
+          },
+          "reason": null,
+          "ai_planning": true,
+          "same_day_by": "16:00",
+          "deliveries_from": "18:00"
+        },
+        "store_id": "00000000-0000-4000-b000-0000000000a2",
+        "deliveries": [
+          {
+            "eta": "2026-12-20T17:00:00Z",
+            "bill": null,
+            "city": null,
+            "note": null,
+            "paid": true,
+            "unit": null,
+            "items": 3,
+            "order": "R261215-DV05",
+            "state": "delivered",
+            "out_at": null,
+            "street": null,
+            "contents": null,
+            "failed_at": null,
+            "placed_at": "2026-12-29T17:27:58Z",
+            "to_collect": null,
+            "postal_code": "M1P 0B2",
+            "business_day": "2026-12-20",
+            "cancelled_at": null,
+            "delivered_at": "2026-12-20T17:00:00Z",
+            "customer_name": null,
+            "failed_reason": null,
+            "customer_phone": null
+          },
+          {
+            "eta": "2026-12-21T17:00:00Z",
+            "bill": null,
+            "city": null,
+            "note": null,
+            "paid": false,
+            "unit": null,
+            "items": 3,
+            "order": "R261215-DV07",
+            "state": "cancelled",
+            "out_at": null,
+            "street": null,
+            "contents": null,
+            "failed_at": null,
+            "placed_at": "2026-12-29T17:27:58Z",
+            "to_collect": null,
+            "postal_code": "M1R 0A1",
+            "business_day": "2026-12-21",
+            "cancelled_at": "2026-12-21T17:00:00Z",
+            "delivered_at": null,
+            "customer_name": null,
+            "failed_reason": null,
+            "customer_phone": null
+          },
+          {
+            "eta": "2026-12-22T17:56:58Z",
+            "bill": null,
+            "city": null,
+            "note": null,
+            "paid": true,
+            "unit": null,
+            "items": 3,
+            "order": "R261215-DV10",
+            "state": "delivered",
+            "out_at": null,
+            "street": null,
+            "contents": null,
+            "failed_at": null,
+            "placed_at": "2026-12-29T17:27:58Z",
+            "to_collect": null,
+            "postal_code": "M1R 0A1",
+            "business_day": "2026-12-22",
+            "cancelled_at": null,
+            "delivered_at": "2026-12-22T17:56:58Z",
+            "customer_name": null,
+            "failed_reason": null,
+            "customer_phone": null
+          },
+          {
+            "eta": "2026-12-22T17:58:58Z",
+            "bill": {
+              "hst": 4.55,
+              "paid": true,
+              "total": 39.55,
+              "payment": "interac",
+              "discount": 0,
+              "subtotal": 30,
+              "delivery_fee": 5
+            },
+            "city": "Toronto",
+            "note": null,
+            "paid": true,
+            "unit": null,
+            "items": 3,
+            "order": "R261215-DV09",
+            "state": "delivered",
+            "out_at": null,
+            "street": "12 Invented Crescent",
+            "contents": [
+              {
+                "qty": 2,
+                "sku": "YV-90001",
+                "line": 1,
+                "name": "Invented flavour",
+                "line_total": 20,
+                "unit_price": 10
+              },
+              {
+                "qty": 1,
+                "sku": "YV-90001",
+                "line": 2,
+                "name": "Another invented flavour",
+                "line_total": 10,
+                "unit_price": 10
+              }
+            ],
+            "failed_at": null,
+            "placed_at": "2026-12-29T17:27:58Z",
+            "to_collect": null,
+            "postal_code": "M1R 0A1",
+            "business_day": "2026-12-22",
+            "cancelled_at": null,
+            "delivered_at": "2026-12-22T17:58:58Z",
+            "customer_name": "Harper Example",
+            "failed_reason": null,
+            "customer_phone": "416-555-0109"
+          },
+          {
+            "eta": "2026-12-27T17:00:00Z",
+            "bill": {
+              "hst": 4.55,
+              "paid": true,
+              "total": 39.55,
+              "payment": "interac",
+              "discount": 0,
+              "subtotal": 30,
+              "delivery_fee": 5
+            },
+            "city": "Toronto",
+            "note": null,
+            "paid": true,
+            "unit": null,
+            "items": 3,
+            "order": "R261215-DV06",
+            "state": "failed",
+            "out_at": "2026-12-27T17:00:00Z",
+            "street": "12 Invented Crescent",
+            "contents": [
+              {
+                "qty": 2,
+                "sku": "YV-90001",
+                "line": 1,
+                "name": "Invented flavour",
+                "line_total": 20,
+                "unit_price": 10
+              },
+              {
+                "qty": 1,
+                "sku": "YV-90001",
+                "line": 2,
+                "name": "Another invented flavour",
+                "line_total": 10,
+                "unit_price": 10
+              }
+            ],
+            "failed_at": "2026-12-27T17:00:00Z",
+            "placed_at": "2026-12-29T17:27:58Z",
+            "to_collect": null,
+            "postal_code": "M1R 0A1",
+            "business_day": "2026-12-27",
+            "cancelled_at": null,
+            "delivered_at": null,
+            "customer_name": "Emery Example",
+            "failed_reason": "nobody_home",
+            "customer_phone": "416-555-0106"
+          },
+          {
+            "eta": "2026-12-28T17:00:00Z",
+            "bill": {
+              "hst": 4.55,
+              "paid": true,
+              "total": 39.55,
+              "payment": "cash_door",
+              "discount": 0,
+              "subtotal": 30,
+              "delivery_fee": 5
+            },
+            "city": "Toronto",
+            "note": null,
+            "paid": true,
+            "unit": null,
+            "items": 3,
+            "order": "R261215-DV04",
+            "state": "delivered",
+            "out_at": "2026-12-28T17:00:00Z",
+            "street": "12 Invented Crescent",
+            "contents": [
+              {
+                "qty": 2,
+                "sku": "YV-90001",
+                "line": 1,
+                "name": "Invented flavour",
+                "line_total": 20,
+                "unit_price": 10
+              },
+              {
+                "qty": 1,
+                "sku": "YV-90001",
+                "line": 2,
+                "name": "Another invented flavour",
+                "line_total": 10,
+                "unit_price": 10
+              }
+            ],
+            "failed_at": null,
+            "placed_at": "2026-12-29T17:27:58Z",
+            "to_collect": null,
+            "postal_code": "M1R 0A1",
+            "business_day": "2026-12-28",
+            "cancelled_at": null,
+            "delivered_at": "2026-12-28T17:00:00Z",
+            "customer_name": "Casey Example",
+            "failed_reason": null,
+            "customer_phone": "416-555-0104"
+          },
+          {
+            "eta": "2026-12-28T17:00:00Z",
+            "bill": {
+              "hst": 4.55,
+              "paid": false,
+              "total": 39.55,
+              "payment": "cash_door",
+              "discount": 0,
+              "subtotal": 30,
+              "delivery_fee": 5
+            },
+            "city": "Toronto",
+            "note": null,
+            "paid": false,
+            "unit": null,
+            "items": 3,
+            "order": "R261215-DV08",
+            "state": "cancelled",
+            "out_at": null,
+            "street": "12 Invented Crescent",
+            "contents": [
+              {
+                "qty": 2,
+                "sku": "YV-90001",
+                "line": 1,
+                "name": "Invented flavour",
+                "line_total": 20,
+                "unit_price": 10
+              },
+              {
+                "qty": 1,
+                "sku": "YV-90001",
+                "line": 2,
+                "name": "Another invented flavour",
+                "line_total": 10,
+                "unit_price": 10
+              }
+            ],
+            "failed_at": null,
+            "placed_at": "2026-12-29T17:27:58Z",
+            "to_collect": null,
+            "postal_code": "M1R 0A1",
+            "business_day": "2026-12-28",
+            "cancelled_at": "2026-12-28T17:00:00Z",
+            "delivered_at": null,
+            "customer_name": "Gray Example",
+            "failed_reason": null,
+            "customer_phone": "416-555-0108"
+          },
+          {
+            "eta": "2026-12-29T17:00:00Z",
+            "bill": {
+              "hst": 4.55,
+              "paid": false,
+              "total": 39.55,
+              "payment": "card_door",
+              "discount": 0,
+              "subtotal": 30,
+              "delivery_fee": 5
+            },
+            "city": "Toronto",
+            "note": null,
+            "paid": false,
+            "unit": null,
+            "items": 3,
+            "order": "R261215-DV03",
+            "state": "out",
+            "out_at": "2026-12-29T17:00:00Z",
+            "street": "12 Invented Crescent",
+            "contents": [
+              {
+                "qty": 2,
+                "sku": "YV-90001",
+                "line": 1,
+                "name": "Invented flavour",
+                "line_total": 20,
+                "unit_price": 10
+              },
+              {
+                "qty": 1,
+                "sku": "YV-90001",
+                "line": 2,
+                "name": "Another invented flavour",
+                "line_total": 10,
+                "unit_price": 10
+              }
+            ],
+            "failed_at": null,
+            "placed_at": "2026-12-29T17:27:58Z",
+            "to_collect": {
+              "amount": 39.55,
+              "method": "card"
+            },
+            "postal_code": "M1R 0A1",
+            "business_day": "2026-12-29",
+            "cancelled_at": null,
+            "delivered_at": null,
+            "customer_name": "Blake Example",
+            "failed_reason": null,
+            "customer_phone": "416-555-0103"
+          },
+          {
+            "eta": null,
+            "bill": {
+              "hst": 4.55,
+              "paid": false,
+              "total": 39.55,
+              "payment": "cash_door",
+              "discount": 0,
+              "subtotal": 30,
+              "delivery_fee": 5
+            },
+            "city": "Toronto",
+            "note": null,
+            "paid": false,
+            "unit": null,
+            "items": 3,
+            "order": "R261215-DV01",
+            "state": "waiting",
+            "out_at": null,
+            "street": "12 Invented Crescent",
+            "contents": [
+              {
+                "qty": 2,
+                "sku": "YV-90001",
+                "line": 1,
+                "name": "Invented flavour",
+                "line_total": 20,
+                "unit_price": 10
+              },
+              {
+                "qty": 1,
+                "sku": "YV-90001",
+                "line": 2,
+                "name": "Another invented flavour",
+                "line_total": 10,
+                "unit_price": 10
+              }
+            ],
+            "failed_at": null,
+            "placed_at": "2026-12-29T17:52:58Z",
+            "to_collect": {
+              "amount": 39.55,
+              "method": "cash"
+            },
+            "postal_code": "M1R 0A1",
+            "business_day": "2026-12-29",
+            "cancelled_at": null,
+            "delivered_at": null,
+            "customer_name": "Wren Example",
+            "failed_reason": null,
+            "customer_phone": "(647) 555-0101"
+          },
+          {
+            "eta": "2026-12-30T19:00:00Z",
+            "bill": {
+              "hst": 4.55,
+              "paid": true,
+              "total": 39.55,
+              "payment": "interac",
+              "discount": 0,
+              "subtotal": 30,
+              "delivery_fee": 5
+            },
+            "city": "Toronto",
+            "note": "Side door. Call 416-555-0199 if lost.",
+            "paid": true,
+            "unit": "Unit 5",
+            "items": 3,
+            "order": "R261215-DV02",
+            "state": "accepted",
+            "out_at": null,
+            "street": "12 Invented Crescent",
+            "contents": [
+              {
+                "qty": 2,
+                "sku": "YV-90001",
+                "line": 1,
+                "name": "Invented flavour",
+                "flavour": "Invented Ice",
+                "line_total": 20,
+                "unit_price": 10
+              },
+              {
+                "qty": 1,
+                "sku": "YV-90001",
+                "line": 2,
+                "name": "Another invented flavour",
+                "line_total": 10,
+                "unit_price": 10
+              }
+            ],
+            "failed_at": null,
+            "placed_at": "2026-12-29T17:27:58Z",
+            "to_collect": null,
+            "postal_code": "M1R 0A1",
+            "business_day": "2026-12-30",
+            "cancelled_at": null,
+            "delivered_at": null,
+            "customer_name": "Avery Example",
+            "failed_reason": null,
+            "customer_phone": "416-555-0102"
+          },
+          {
+            "eta": "2026-12-30T19:57:58Z",
+            "bill": {
+              "hst": 4.55,
+              "paid": true,
+              "total": 39.55,
+              "payment": "cash_door",
+              "discount": 0,
+              "subtotal": 30,
+              "delivery_fee": 5
+            },
+            "city": "Toronto",
+            "note": null,
+            "paid": true,
+            "unit": null,
+            "items": 3,
+            "order": "R261215-DV13",
+            "state": "delivered",
+            "out_at": "2026-12-29T17:57:58Z",
+            "street": "12 Invented Crescent",
+            "contents": [
+              {
+                "qty": 2,
+                "sku": "YV-90001",
+                "line": 1,
+                "name": "Invented flavour",
+                "line_total": 20,
+                "unit_price": 10
+              },
+              {
+                "qty": 1,
+                "sku": "YV-90001",
+                "line": 2,
+                "name": "Another invented flavour",
+                "line_total": 10,
+                "unit_price": 10
+              }
+            ],
+            "failed_at": null,
+            "placed_at": "2026-12-29T17:27:58Z",
+            "to_collect": null,
+            "postal_code": "M1R 0A1",
+            "business_day": "2026-12-30",
+            "cancelled_at": null,
+            "delivered_at": "2026-12-29T17:57:58Z",
+            "customer_name": "Lane Example",
+            "failed_reason": null,
+            "customer_phone": "416-555-0113"
+          }
+        ]
+      }
+    },
+    "empty": {
+      "what": "A range with nothing in it",
+      "request": "GET /ops/v1/deliveries?store_id=00000000-0000-4000-b000-0000000000a2&from=2027-01-18&to=2027-01-31",
+      "status": 200,
+      "body": {
+        "to": "2027-01-31",
+        "from": "2027-01-18",
+        "planning": {
+          "start": {
+            "name": "Store A2",
+            "address": "500 Invented Avenue, Toronto M1P 4P5"
+          },
+          "reason": null,
+          "ai_planning": true,
+          "same_day_by": "16:00",
+          "deliveries_from": "18:00"
+        },
+        "store_id": "00000000-0000-4000-b000-0000000000a2",
+        "deliveries": []
+      }
+    },
+    "from_after_to": {
+      "what": "`from` after `to`",
+      "request": "GET /ops/v1/deliveries?store_id=00000000-0000-4000-b000-0000000000a2&from=2027-01-01&to=2026-12-19",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "bad_request",
+          "message": "from and to: from on or before to, and at most 14 days, both counted."
+        }
+      }
+    },
+    "over_14_days": {
+      "what": "A range over 14 days",
+      "request": "GET /ops/v1/deliveries?store_id=00000000-0000-4000-b000-0000000000a2&from=2026-12-18&to=2027-01-01",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "bad_request",
+          "message": "from and to: from on or before to, and at most 14 days, both counted."
+        }
+      }
+    },
+    "missing_to": {
+      "what": "`to` left out",
+      "request": "GET /ops/v1/deliveries?store_id=00000000-0000-4000-b000-0000000000a2&from=2026-12-19",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "bad_request",
+          "message": "to: a date as YYYY-MM-DD."
+        }
+      }
+    },
+    "other_store": {
+      "what": "Another company's store",
+      "request": "GET /ops/v1/deliveries?store_id=00000000-0000-4000-b000-0000000000b1&from=2026-12-19&to=2027-01-01",
+      "status": 403,
+      "body": {
+        "error": {
+          "code": "forbidden_store",
+          "message": "This key may not see that store."
+        }
+      }
+    },
+    "wrong_key": {
+      "what": "A key that is not a Store Operations key (an unknown, revoked or expired key answers the same)",
+      "request": "GET /ops/v1/deliveries?store_id=00000000-0000-4000-b000-0000000000a2&from=2026-12-19&to=2027-01-01",
+      "status": 401,
+      "body": {
+        "error": {
+          "code": "unauthorized",
+          "message": "The key is not valid: ask the owner for a new one."
+        }
+      }
+    }
+  }
+}

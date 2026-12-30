@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Scarbro Mart till, Operations API
-  version: 1.2.0
+  version: 1.3.0
   description: |
     What the till gives the Store Operations app. Agreed with the owner on 2026-11-21, from Operations' request
     "What Operations needs from the till, API v1". The covering note (OPS-API.md) lists what changed from that request and why.
@@ -12,18 +12,33 @@ info:
     1.2.0 (2026-12-15, from Operations' request and reply on deliveries): `GET /deliveries`, the store's website delivery
     orders for the driver, with the customer's name and phone and the address (owner, 2026-12-15). Read only. Nothing
     renamed or removed.
+    1.3.0 (2026-12-29, the owner: deliveries are worked in Operations, the till is their source): each delivery carries
+    what is in the bag and its bill, prices included (`contents`, `bill`); `planning` beside `deliveries` says whether an
+    assistant may plan the store's run; `POST /delivery-plans` takes a plan a person approved in Operations and sets the
+    arrival times; `POST /deliveries/{order}/mark` is the driver's three marks (out, delivered, could not deliver).
+    Nothing renamed or removed.
 
     **Ground rules**
     - **Key.** One key per Operations environment, sent as `Authorization: Bearer <key>`. The owner makes it in the Office
       (Setup, AI access, "Store Operations key"), with the 6-digit code. It is shown once, stored only as a hash, lasts
       **90 days**, and can be revoked at any time. Make the next key before the old one expires; both work until then.
       An Operations key can do nothing but this API, and no AI key can call it.
-    - **Reach.** Read-only, apart from `POST /proposals`. No customers, no order details, no loyalty, no card numbers, and
-      no supplier prices or costs (a receipt takes them from the invoice). The one exception is `GET /deliveries` (1.2.0):
-      a delivery's customer name, phone and address, for the driver.
+    - **Reach.** Read-only, apart from `POST /proposals` and the two delivery writes (1.3.0: `POST /delivery-plans`,
+      `POST /deliveries/{order}/mark`), each sent only when a person presses a button. No customers, no order details, no
+      loyalty, no card numbers, and no supplier prices or costs (a receipt takes them from the invoice). The one exception
+      is `GET /deliveries`: a delivery's customer name, phone and address (1.2.0) and what is in the bag with its bill
+      (1.3.0), for the driver.
     - **Customers' details (`GET /deliveries`).** They are for the Deliveries screen and the people allowed to see it,
-      and go nowhere else: not to an AI service, not to a third party, not into logs or audit records, and the customer is
-      never messaged from them. Operations deletes them 7 days after a delivery ended, and the till stops giving them then.
+      and go nowhere else: not to a third party, not into logs or audit records, and the customer is never messaged from
+      them. Operations deletes them 7 days after a delivery ended, and the till stops giving them then.
+    - **An assistant (1.3.0).** Only while `planning.ai_planning` is true, and only for planning the run, an AI assistant
+      in Operations may be given a delivery's street, unit, city, postal code and note (with any phone number or email in
+      them blanked first), its state and times, each line's `name`, `flavour` and `qty`, and `to_collect`. **Never** the
+      customer's name or phone, a price, the bill or a code of a line. Nothing an assistant proposes reaches the till
+      until a person approves it.
+    - **The till's numbers are the only numbers.** Operations shows `contents` and `bill` as given and never adds,
+      discounts or taxes anything itself. Every write is done by the till's own steps with the till's own rules, as the
+      person named in the request, and the till alone emails the customer.
     - **Logging.** Every call is recorded by the till: the key, the endpoint, its parameters, whether it succeeded, the time taken.
     - **Rate.** 60 requests a minute per key; more is `429` with `Retry-After`.
     - **Store.** Every request except `GET /stores` and `GET /proposals/{id}` names a `store_id` the key may see (`GET /stores`).
@@ -226,7 +241,10 @@ paths:
         At most 14 days per request, both ends counted. `to` may be after today: a delivery can be due up to 7 days ahead.
         A range with nothing in it is `200` with an empty list.
 
-        This is the one answer with customers' details: see the ground rule above. Nothing is written by this call.
+        This is the one answer with customers' details: see the ground rules above. Nothing is written by this call.
+
+        `planning` (1.3.0) is about the store, not a delivery: whether an assistant may plan its run now, where the run
+        starts and the store's delivery times. Read it with the deliveries every time; never remember a `true`.
       operationId: listDeliveries
       parameters:
         - $ref: '#/components/parameters/StoreId'
@@ -246,12 +264,90 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [store_id, from, to, deliveries]
+                required: [store_id, from, to, planning, deliveries]
                 properties:
                   store_id: { type: string, format: uuid }
                   from: { type: string, format: date }
                   to: { type: string, format: date }
+                  planning: { $ref: '#/components/schemas/Planning' }
                   deliveries: { type: array, items: { $ref: '#/components/schemas/Delivery' } }
+        default: { $ref: '#/components/responses/Error' }
+
+  /delivery-plans:
+    post:
+      summary: A delivery plan a person approved in Operations
+      description: |
+        The arrival time of each stop of today's run, in the order the driver goes. Sent only when a person approves the
+        plan in Operations (the driver, on its Deliveries screen), whoever made it: an assistant there, or the person by
+        hand. Never automatic, never on a timer, never by an assistant.
+
+        In one transaction, stop by stop, the till:
+        - **skips** an order that is no longer a stop (delivered, could not be delivered, cancelled, changed to a pickup,
+          or not accepted yet);
+        - leaves **unchanged** one whose arrival time already is the plan's, to the minute;
+        - otherwise **sets** the arrival time and emails the customer their new time, once.
+
+        Refused, with nothing changed: a time that has passed (`422`: dismiss the plan and make a new one); an order that
+        is not a delivery of this store (`422`); an approver who may not act on deliveries in this store (`422`); `day`
+        not today, a time not on that day, an order twice, more than 50 stops (`400`).
+
+        `idempotency_key` repeated with the same body returns the first answer (`200`) and sets nothing twice; with a
+        different body it is `409`. The keys are shared with `POST /proposals` and hold across a key change.
+
+        It does not depend on `planning.ai_planning`: a person's plan is always accepted. The plan is kept in the Office
+        (Review, Proposals) as approved, with who approved it and who made it.
+      operationId: sendDeliveryPlan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeliveryPlanRequest' }
+      responses:
+        '200':
+          description: Applied (or the first answer again, for a repeated idempotency key and body)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeliveryPlanResult' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /deliveries/{order}/mark:
+    post:
+      summary: The driver's mark on one delivery (out, delivered, could not deliver)
+      description: |
+        The till's own step with the till's own rules, as the person `by.staff_id` names. Each mark emails the customer
+        from the till exactly as when it is pressed in the Office; Operations sends nothing.
+
+        | `mark` | From | Rule |
+        |---|---|---|
+        | `out` | `accepted` | An order to be paid by e-Transfer must be paid first. |
+        | `delivered` | `accepted`, `out` | **Means "delivered, ID checked"**: the driver saw government photo ID showing 19 or older, and the name matched the order. For an order paid at the door `paid_method` is required (`cash` or `card`, a way the store takes) and the amount is the order's total: no amount is sent. For any other order `paid_method` is refused. The stock leaves the shelf. |
+        | `not_delivered` | `accepted`, `out` | `reason` required. A paid order is then held at the store for pickup. An unpaid door order becomes a pickup, pay in store: it is no delivery any more, leaves `GET /deliveries`, and `delivery` in the answer is null. |
+
+        **A mark that is already done answers `200` with the delivery as it stands and does nothing twice**: no second
+        email, no second payment. So a repeated tap, or a retry after a lost answer, is safe, with or without the same
+        `idempotency_key`. The same mark said differently (another `paid_method`, another `reason`) is `409`.
+        Any other step out of order is `422` with the till's words, and nothing changed. An order that is not this
+        store's is `404`.
+
+        Accepting an order and setting an arrival time are not marks: accepting stays in the Office and at the till, and
+        an arrival time goes through a plan (`POST /delivery-plans`), also for one stop.
+      operationId: markDelivery
+      parameters:
+        - name: order
+          in: path
+          required: true
+          schema: { type: string, pattern: '^R[0-9]{6}-[A-Z0-9]{4}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeliveryMarkRequest' }
+      responses:
+        '200':
+          description: Done (or already done)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeliveryMarkResult' }
         default: { $ref: '#/components/responses/Error' }
 
   /proposals:
@@ -326,7 +422,7 @@ components:
         `404 not_found` (no such endpoint, or no proposal by an Operations key of this company) · `409 conflict` (an idempotency key reused with
         a different body) · `422 rejected` (a proposal the till refuses: an unknown SKU, supplier or order, an invoice already
         received or still waiting for the owner; the message says why) · `429 rate_limited` · `500 server_error` · `503 unavailable` (the database did not
-        answer; try again later).
+        answer or the shop has paused the API; try again later and not in a loop).
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -630,9 +726,9 @@ components:
         again. The personal fields (`customer_name`, `customer_phone`, `street`, `unit`, `city`, `note`) are given while the
         delivery is still to do and for 7 days after it ended (delivered, could not be delivered, or cancelled); after
         that they are null, and so is `postal_code` once the shop removes the order's personal details (12 months, or when
-        the customer asks).
+        the customer asks). `contents` and `bill` (1.3.0) follow the same 7 days.
       required: [order, state, business_day, eta, placed_at, out_at, delivered_at, failed_at, failed_reason, cancelled_at,
-                 customer_name, customer_phone, street, unit, city, postal_code, note, paid, to_collect, items]
+                 customer_name, customer_phone, street, unit, city, postal_code, note, paid, to_collect, items, contents, bill]
       properties:
         order: { type: string, pattern: '^R[0-9]{6}-[A-Z0-9]{4}$', description: 'The order code, e.g. R261215-7K2M.' }
         state:
@@ -674,3 +770,142 @@ components:
                 amount: { type: number }
                 method: { type: string, enum: [cash, card] }
         items: { type: integer, description: 'Units in the bag: 2 of one flavour and 1 of another is 3.' }
+        contents:
+          description: |
+            What is in the bag, in the order's own order (1.3.0). The quantities add up to `items`. Prices are before HST,
+            as on the shelf; a line carries no discount of its own (`bill.discount` is the whole order's). Null 7 days
+            after the delivery ended. To an assistant pass only `name`, `flavour` and `qty`.
+          oneOf:
+            - type: 'null'
+            - type: array
+              items: { $ref: '#/components/schemas/DeliveryLine' }
+        bill:
+          description: |
+            What the customer was charged (1.3.0): the till's numbers, never worked out again. `total` is what the customer
+            pays, HST and the delivery fee included; for an unpaid door order it equals `to_collect.amount`. Null 7 days
+            after the delivery ended. Never given to an assistant.
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/DeliveryBill'
+
+    DeliveryLine:
+      type: object
+      required: [line, sku, name, qty, unit_price, line_total]
+      properties:
+        line: { type: integer, description: "The line's place in the order. It names the line and does not change." }
+        sku: { type: string, description: 'The flavour''s code, as `GET /products` gives it.' }
+        name: { type: string, description: 'The product, as the customer saw it.' }
+        flavour: { type: string, description: 'Left out when the product has none.' }
+        qty: { type: integer, minimum: 1 }
+        unit_price: { type: number, description: 'Before HST.' }
+        line_total: { type: number, description: 'Before HST: `qty` times `unit_price`.' }
+
+    DeliveryBill:
+      type: object
+      required: [subtotal, discount, delivery_fee, hst, total, payment, paid]
+      properties:
+        subtotal: { type: number, description: 'The lines, before HST and before any discount.' }
+        discount: { type: number, description: "The whole order's promotions, taken off the subtotal." }
+        delivery_fee: { type: number, description: 'Before HST. 0 when delivery was free.' }
+        hst: { type: number }
+        total: { type: number, description: 'What the customer pays: HST and the delivery fee included.' }
+        payment: { type: string, enum: [interac, card_door, cash_door], description: 'How the order was placed to be paid.' }
+        paid: { type: boolean }
+
+    Planning:
+      type: object
+      description: |
+        Whether an AI assistant may plan this store's deliveries now, and what a plan starts from. `ai_planning` is true
+        only when delivery is on for the store, the owner has switched AI route planning on, and a Publish made after that
+        is live (the shop's privacy notice says so first). Otherwise false, with `reason` in the till's words. While it is
+        false no assistant is shown any delivery; a person may still arrange and approve a plan.
+      required: [ai_planning, reason, start, deliveries_from, same_day_by]
+      properties:
+        ai_planning: { type: boolean }
+        reason: { type: [string, 'null'] }
+        start:
+          type: object
+          description: 'Where the run starts: the store.'
+          required: [name, address]
+          properties:
+            name: { type: string }
+            address: { type: [string, 'null'], description: 'Street, city and postal code on one line.' }
+        deliveries_from: { type: [string, 'null'], pattern: '^[0-2][0-9]:[0-5][0-9]$', description: 'When deliveries start, Toronto time, 24-hour HH:MM.' }
+        same_day_by: { type: [string, 'null'], pattern: '^[0-2][0-9]:[0-5][0-9]$', description: 'Orders placed by this time go out the same day. Toronto time.' }
+
+    DeliveryPlanRequest:
+      type: object
+      required: [store_id, day, idempotency_key, approved_by, made_by, stops]
+      properties:
+        store_id: { type: string, format: uuid }
+        day: { type: string, format: date, description: 'Today, Toronto time: a plan is for today''s run.' }
+        idempotency_key: { type: string, minLength: 8, maxLength: 100, description: 'One per approval (per tap).' }
+        approved_by:
+          type: object
+          required: [staff_id]
+          description: 'The person who approved the plan: their till login (`GET /staff`), allowed to act on deliveries in this store. The till names them from its own records; `name` is not used.'
+          properties:
+            staff_id: { type: string, format: uuid }
+            name: { type: string, maxLength: 80 }
+        made_by:
+          type: object
+          required: [kind]
+          description: 'Who arranged the plan. Kept with the plan in the Office.'
+          properties:
+            kind: { type: string, enum: [assistant, person] }
+            label: { type: string, maxLength: 80, description: "For an assistant, its key's name in Operations." }
+        stops:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: 'In the order the driver goes. Each order once.'
+          items:
+            type: object
+            required: [order, eta]
+            properties:
+              order: { type: string, pattern: '^R[0-9]{6}-[A-Z0-9]{4}$' }
+              eta: { type: string, format: date-time, description: 'The arrival time, UTC (`2026-12-15T23:30:00Z`): on `day` in Toronto, and later than now.' }
+
+    DeliveryPlanResult:
+      type: object
+      required: [plan_id, set, unchanged, skipped]
+      properties:
+        plan_id: { type: string, format: uuid }
+        set: { type: integer, description: 'Arrival times changed; each of these customers is emailed once.' }
+        unchanged: { type: integer, description: 'Stops whose arrival time already was the plan''s.' }
+        skipped:
+          type: array
+          items:
+            type: object
+            required: [order, why]
+            properties:
+              order: { type: string }
+              why: { type: string }
+
+    DeliveryMarkRequest:
+      type: object
+      required: [store_id, by, mark]
+      properties:
+        store_id: { type: string, format: uuid }
+        by:
+          type: object
+          required: [staff_id]
+          description: 'The person who pressed the button: their till login (`GET /staff`), allowed to act on deliveries in this store.'
+          properties:
+            staff_id: { type: string, format: uuid }
+        mark: { type: string, enum: [out, delivered, not_delivered] }
+        paid_method: { type: string, enum: [cash, card], description: 'Only with `delivered`, and required for an order paid at the door.' }
+        reason: { type: string, enum: [nobody_home, no_id, name_mismatch, other], description: 'Required with `not_delivered`, refused otherwise.' }
+        idempotency_key: { type: string, minLength: 8, maxLength: 100, description: 'Optional. Not needed: a mark already done is answered, not done again.' }
+
+    DeliveryMarkResult:
+      type: object
+      required: [order, mark, delivery]
+      properties:
+        order: { type: string }
+        mark: { type: string, enum: [out, delivered, not_delivered] }
+        delivery:
+          description: 'The delivery as `GET /deliveries` gives it now. Null when the order is no delivery any more (an unpaid door order that could not be delivered became a pickup).'
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/Delivery'

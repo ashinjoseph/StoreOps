@@ -18,6 +18,9 @@
 // `redirect` mode asked for. NEVER the header's value.
 import { daysBetween, isRealDay, torontoDay } from "./days";
 import type {
+  DeliveryBill,
+  DeliveryLine,
+  Planning,
   DailyRow,
   DailySalesAnswer,
   Delivery,
@@ -270,7 +273,41 @@ export const FAKE_ORDERS = {
 
 const NOT_YET = { out_at: null, delivered_at: null, failed_at: null, failed_reason: null, cancelled_at: null } as const;
 
+const line = (n: number, name: string, qty: number, unit: number, flavour?: string): DeliveryLine => ({
+  line: n,
+  sku: `YV-9000${n}`,
+  name,
+  ...(flavour === undefined ? {} : { flavour }),
+  qty,
+  unit_price: unit,
+  line_total: Math.round(qty * unit * 100) / 100,
+});
+const bill = (subtotal: number, discount: number, fee: number, hst: number, total: number, payment: DeliveryBill["payment"], paid: boolean): DeliveryBill => ({
+  subtotal,
+  discount,
+  delivery_fee: fee,
+  hst,
+  total,
+  payment,
+  paid,
+});
+/** What each order holds and was charged (1.3.0): invented. The door totals equal `to_collect.amount`. */
+const FAKE_CONTENTS: Record<string, { contents: DeliveryLine[]; bill: DeliveryBill }> = {
+  "R261127-7K2M": { contents: [line(0, "Fictional Juice 10ml", 2, 9.99, "Mango Ice"), line(1, "Fictional Pod", 1, 19.0)], bill: bill(38.98, 3.98, 4.0, 5.07, 44.07, "cash_door", false) },
+  "R261127-8P3Q": { contents: [line(0, "Fictional Juice 10ml", 3, 9.99, "Berry")], bill: bill(29.97, 0, 0, 3.9, 33.87, "interac", true) },
+  "R261127-5B1X": { contents: [line(0, "Fictional Coil", 1, 12.0)], bill: bill(12.0, 0, 4.0, 2.08, 18.08, "interac", true) },
+  "R261127-9C4D": { contents: [line(0, "Fictional Pod", 1, 15.5)], bill: bill(15.5, 0, 4.0, 2.53, 22.03, "card_door", false) },
+};
+
+function defaultPlanning(): Planning {
+  return { ai_planning: true, reason: null, start: { name: "Fictional Vape", address: "1 Invented Road, Toronto M1A 0A1" }, deliveries_from: "18:00", same_day_by: "16:00" };
+}
+
 function defaultDeliveries(): Delivery[] {
+  return baseDeliveries().map((d) => ({ ...d, ...FAKE_CONTENTS[d.order]! }));
+}
+
+function baseDeliveries(): Delivery[] {
   const today = "2026-11-27";
   return [
     { order: FAKE_ORDERS.rowanToday, state: "accepted", business_day: today, eta: "2026-11-27T23:30:00Z", placed_at: "2026-11-27T14:10:00Z", ...NOT_YET,
@@ -398,6 +435,14 @@ export interface FakeRequest {
   hasAuthorization: boolean;
   /** The `redirect` mode the caller asked for (null when none). */
   redirect: string | null;
+  /** A POST's JSON body, as parsed (1.3.0 writes). */
+  body?: unknown;
+}
+
+/** What the fake till did for a write (1.3.0): each email it would have sent the customer. */
+export interface FakeEmail {
+  order: string;
+  what: "eta" | "out" | "delivered" | "not_delivered";
 }
 
 export interface FakeTillOptions {
@@ -435,14 +480,20 @@ export interface FakeData {
   products: Product[];
   suppliers: Supplier[];
   orders: PurchaseOrder[];
-  /** GET /deliveries (1.2.0): website delivery orders, invented. */
+  /** GET /deliveries: website delivery orders, invented (with 1.3.0's contents and bill). */
   deliveries: Delivery[];
+  /** GET /deliveries' `planning` (1.3.0). */
+  planning: Planning;
+  /** Which contract the fake answers as: "1.2.0" leaves out planning, contents and bill, and has no POSTs. */
+  version: "1.2.0" | "1.3.0";
 }
 
 export interface FakeTill {
-  /** A `fetch`-shaped function that serves the contract's GETs. */
+  /** A `fetch`-shaped function that serves the contract's GETs and its two delivery writes. */
   fetch: typeof fetch;
   requests: FakeRequest[];
+  /** Every email the till would have sent a customer for a plan or a mark (1.3.0). */
+  emails: FakeEmail[];
   state: { data: FakeData; switches: FakeSwitches };
   clock: FakeClock;
   baseUrl: string;
@@ -478,6 +529,8 @@ const defaultData = (): FakeData => ({
   suppliers: defaultSuppliers(),
   orders: defaultOrders(),
   deliveries: defaultDeliveries(),
+  planning: defaultPlanning(),
+  version: "1.3.0",
 });
 
 export function createFakeTill(options: FakeTillOptions = {}): FakeTill {
@@ -537,7 +590,11 @@ export function createFakeTill(options: FakeTillOptions = {}): FakeTill {
         if (!isRealDay(from) || !isRealDay(to)) return error(400, "bad_request", "from and to are required dates (YYYY-MM-DD)");
         if (from > to) return error(400, "bad_request", "from is after to");
         if (daysBetween(from, to) > 13) return error(400, "bad_request", "at most 14 days");
-        return json(200, copy({ store_id: store, from, to, deliveries: state.data.deliveries.filter((d) => d.business_day >= from && d.business_day <= to) }));
+        const list = state.data.deliveries.filter((d) => d.business_day >= from && d.business_day <= to);
+        if (state.data.version === "1.2.0") {
+          return json(200, copy({ store_id: store, from, to, deliveries: list.map(({ contents: _c, bill: _b, ...d }) => d) }));
+        }
+        return json(200, copy({ store_id: store, from, to, planning: state.data.planning, deliveries: list }));
       }
       default: {
         const status = q.get("status");
@@ -547,12 +604,143 @@ export function createFakeTill(options: FakeTillOptions = {}): FakeTill {
     }
   }
 
+  // ── The 1.3.0 writes: POST /delivery-plans and POST /deliveries/{order}/mark ──
+  const emails: FakeEmail[] = [];
+  const planAnswers = new Map<string, { body: string; answer: unknown }>();
+  /** A mark that is done, by order: answered again, not done again; another way of saying it is 409. */
+  const marksDone = new Map<string, { mark: string; detail: string | undefined }>();
+  const isObjv = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+  const ORDER_RE = /^R[0-9]{6}-[A-Z0-9]{4}$/;
+
+  function allowedPerson(staffId: unknown): boolean {
+    const p = state.data.staff.find((m) => m.staff_id === staffId);
+    return p !== undefined && p.active && (p.all_stores || p.store_ids.includes(FAKE_STORE_ID));
+  }
+
+  function write(path: string, body: unknown): Response {
+    const markPath = /^\/deliveries\/([^/]+)\/mark$/.exec(path);
+    if (state.data.version === "1.2.0" || (path !== "/delivery-plans" && markPath === null)) return error(404, "not_found", "no such endpoint");
+    if (!isObjv(body)) return error(400, "bad_request", "the body must be a JSON object");
+    const id = typeof body.store_id === "string" ? body.store_id.toLowerCase() : "";
+    if (!UUID.test(id)) return error(400, "bad_request", "store_id is missing or is not a uuid");
+    if (!state.data.visibleStoreIds.includes(id)) return error(403, "forbidden_store", "this key may not see that store");
+    if (path === "/delivery-plans") return plan(body);
+    return mark(decodeURIComponent(markPath![1]!), body);
+  }
+
+  function plan(body: Record<string, unknown>): Response {
+    const key = body.idempotency_key;
+    if (typeof key !== "string" || key.length < 8 || key.length > 100) return error(400, "bad_request", "idempotency_key must be 8 to 100 characters");
+    const text = JSON.stringify({ ...body, idempotency_key: undefined });
+    const before = planAnswers.get(key);
+    if (before) return before.body === text ? json(200, copy(before.answer)) : error(409, "conflict", "this idempotency key was used with a different body");
+    const now = clock.now();
+    const today = torontoDay(now);
+    if (body.day !== today) return error(400, "bad_request", "day must be today (Toronto)");
+    const stops = body.stops;
+    if (!Array.isArray(stops) || stops.length < 1 || stops.length > 50) return error(400, "bad_request", "a plan has 1 to 50 stops");
+    const seen = new Set<string>();
+    for (const st of stops) {
+      if (!isObjv(st) || typeof st.order !== "string" || !ORDER_RE.test(st.order)) return error(400, "bad_request", "each stop needs an order code");
+      if (seen.has(st.order)) return error(400, "bad_request", `${st.order} is in the plan twice`);
+      seen.add(st.order);
+      const at = typeof st.eta === "string" ? Date.parse(st.eta) : Number.NaN;
+      if (Number.isNaN(at)) return error(400, "bad_request", `${st.order}: eta is not a time`);
+      if (torontoDay(new Date(at)) !== today) return error(400, "bad_request", `${st.order}: the time is not on ${today}`);
+    }
+    if (!isObjv(body.approved_by) || !allowedPerson(body.approved_by.staff_id)) return error(422, "rejected", "This person may not act on deliveries in this store.");
+    for (const st of stops as Array<{ order: string; eta: string }>) {
+      if (!state.data.deliveries.some((d) => d.order === st.order)) return error(422, "rejected", `${st.order} is not a delivery of this store.`);
+      if (Date.parse(st.eta) <= now.getTime()) return error(422, "rejected", "Some of this plan's times have passed. Dismiss it and ask for a new plan.");
+    }
+    let set = 0;
+    let unchanged = 0;
+    const skipped: Array<{ order: string; why: string }> = [];
+    for (const st of stops as Array<{ order: string; eta: string }>) {
+      const d = state.data.deliveries.find((x) => x.order === st.order)!;
+      if (d.state !== "accepted" && d.state !== "out") {
+        skipped.push({ order: d.order, why: d.state === "waiting" ? "not accepted yet" : `no longer to deliver (${d.state})` });
+        continue;
+      }
+      const wanted = new Date(Date.parse(st.eta));
+      wanted.setUTCSeconds(0, 0);
+      const had = d.eta === null ? null : new Date(Date.parse(d.eta));
+      if (had !== null && Math.floor(had.getTime() / 60_000) === Math.floor(wanted.getTime() / 60_000)) {
+        unchanged++;
+        continue;
+      }
+      d.eta = wanted.toISOString().replace(".000Z", "Z");
+      d.business_day = torontoDay(wanted);
+      emails.push({ order: d.order, what: "eta" });
+      set++;
+    }
+    const answer = { plan_id: `7a1e0000-0000-4000-8000-${String(planAnswers.size + 1).padStart(12, "0")}`, set, unchanged, skipped };
+    planAnswers.set(key, { body: text, answer });
+    return json(200, copy(answer));
+  }
+
+  function mark(order: string, body: Record<string, unknown>): Response {
+    if (!ORDER_RE.test(order)) return error(400, "bad_request", "not an order code");
+    const which = body.mark;
+    if (which !== "out" && which !== "delivered" && which !== "not_delivered") return error(400, "bad_request", "mark must be out, delivered or not_delivered");
+    if (!isObjv(body.by) || typeof body.by.staff_id !== "string") return error(400, "bad_request", "by.staff_id is required");
+    const detail = which === "delivered" ? (typeof body.paid_method === "string" ? body.paid_method : undefined) : which === "not_delivered" ? (typeof body.reason === "string" ? body.reason : undefined) : undefined;
+    const done = marksDone.get(order);
+    const d = state.data.deliveries.find((x) => x.order === order);
+    if (done && done.mark === which) {
+      if (done.detail !== detail) return error(409, "conflict", `${order} is already marked ${which} another way.`);
+      return json(200, copy({ order, mark: which, delivery: d ?? null }));
+    }
+    if (!d) return error(404, "not_found", `${order} is not an order of this store.`);
+    if (!allowedPerson(body.by.staff_id)) return error(422, "rejected", "This person may not act on deliveries in this store.");
+    const now = clock.now().toISOString().replace(/\.\d{3}Z$/, "Z");
+    const door = d.to_collect !== null;
+    if (which === "out") {
+      if (d.state !== "accepted") return error(422, "rejected", `${order} is ${d.state}: only an accepted order can go out.`);
+      if (d.bill && d.bill.payment === "interac" && !d.bill.paid) return error(422, "rejected", "This order is to be paid by e-Transfer and is not paid yet.");
+      d.state = "out";
+      d.out_at = now;
+    } else if (which === "delivered") {
+      if (d.state !== "accepted" && d.state !== "out") return error(422, "rejected", `${order} is ${d.state}: it cannot be delivered now.`);
+      if (door && detail === undefined) return error(422, "rejected", "Say how it was paid at the door: cash or card.");
+      if (!door && detail !== undefined) return error(422, "rejected", "This order is paid already: no paid_method.");
+      if (detail !== undefined && detail !== "cash" && detail !== "card") return error(422, "rejected", "The store takes cash or card at the door.");
+      d.state = "delivered";
+      d.delivered_at = now;
+      d.paid = true;
+      d.to_collect = null;
+      if (d.bill) d.bill = { ...d.bill, paid: true };
+    } else {
+      if (!["nobody_home", "no_id", "name_mismatch", "other"].includes(String(detail))) return error(422, "rejected", "Say why it could not be delivered.");
+      if (d.state !== "accepted" && d.state !== "out") return error(422, "rejected", `${order} is ${d.state}: it cannot be marked now.`);
+      d.state = "failed";
+      d.failed_at = now;
+      d.failed_reason = detail as Delivery["failed_reason"];
+    }
+    marksDone.set(order, { mark: which, detail });
+    emails.push({ order, what: which });
+    if (which === "not_delivered" && door) {
+      // An unpaid door order that could not be delivered becomes a pickup: it is no delivery any more.
+      state.data.deliveries = state.data.deliveries.filter((x) => x.order !== order);
+      return json(200, copy({ order, mark: which, delivery: null }));
+    }
+    return json(200, copy({ order, mark: which, delivery: d }));
+  }
+
   async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const method = (init?.method ?? (typeof input === "object" && "method" in input ? input.method : "GET")).toUpperCase();
     const headers = new Headers(init?.headers ?? (typeof input === "object" && "headers" in input ? input.headers : undefined));
     const redirect = init?.redirect ?? null;
-    requests.push({ method, url, hasAuthorization: headers.has("authorization"), redirect });
+    let body: unknown;
+    if (method === "POST" && typeof init?.body === "string") {
+      try {
+        body = JSON.parse(init.body);
+      } catch {
+        body = init.body;
+      }
+    }
+    requests.push({ method, url, hasAuthorization: headers.has("authorization"), redirect, ...(method === "POST" ? { body } : {}) });
     const sw = state.switches;
 
     let target: URL;
@@ -584,18 +772,21 @@ export function createFakeTill(options: FakeTillOptions = {}): FakeTill {
     if (sw.serverError) return error(500, "server_error", "the till failed");
     if (sw.garbage) return new Response("<html><body>Bad gateway</body></html>", { status: 200, headers: { "content-type": "text/html" } });
 
-    if (method !== "GET") return error(404, "not_found", "no such endpoint");
+    if (method !== "GET" && method !== "POST") return error(404, "not_found", "no such endpoint");
     const auth = headers.get("authorization");
     if (auth === null) return error(401, "unauthorized", "no key was sent");
     if (auth !== `Bearer ${key}`) return error(401, "unauthorized", "unknown, expired or revoked key");
     const prefix = base.pathname.replace(/\/+$/, "");
     if (target.pathname !== prefix && !target.pathname.startsWith(prefix + "/")) return error(404, "not_found", "no such endpoint");
-    return route(target.pathname.slice(prefix.length) || "/", target.searchParams);
+    const path = target.pathname.slice(prefix.length) || "/";
+    if (method === "POST") return write(path, body);
+    return route(path, target.searchParams);
   }
 
   const till: FakeTill = {
     fetch: serve as typeof fetch,
     requests,
+    emails,
     state,
     clock,
     baseUrl,
@@ -611,6 +802,8 @@ export function createFakeTill(options: FakeTillOptions = {}): FakeTill {
     redirect: (to) => void (state.switches.redirectTo = to),
     echoKey: () => void (state.switches.echoKey = true),
     reset: () => {
+      planAnswers.clear();
+      marksDone.clear();
       state.switches = noSwitches();
       state.data = defaultData();
     },

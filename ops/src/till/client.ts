@@ -1,7 +1,8 @@
 // The till client: the ONE place the Operations app calls the till (ADR-0024).
 //
-// What the till is and what it gives: ops/contracts/till-api.v1.yaml (1.1.0). This file is GET only: it
-// has no code path that can send anything to the till (a proposal is a later card). It runs in the
+// What the till is and what it gives: ops/contracts/till-api.v1.yaml (1.3.0). Every read is a GET. The only
+// two writes are the 1.3.0 delivery steps a person presses a button for: POST /delivery-plans (a plan the
+// driver approved) and POST /deliveries/{order}/mark (out, delivered, could not deliver). It runs in the
 // Worker, so it imports nothing from `node:` and does not load the contract; the full schema check is the
 // Node tool's job (ops/tools/till-check.ts), and this client checks only what it needs to hand typed data on.
 //
@@ -29,6 +30,10 @@ import {
   TILL_ERROR_CODES,
   type DailySalesAnswer,
   type DeliveriesAnswer,
+  type DeliveryMarkRequest,
+  type DeliveryMarkResult,
+  type DeliveryPlanRequest,
+  type DeliveryPlanResult,
   type OrdersAnswer,
   type ProductsAnswer,
   type ShiftsAnswer,
@@ -89,6 +94,10 @@ export interface TillClient {
   listOrders(storeId: string, status?: "open"): Promise<TillResult<OrdersAnswer>>;
   /** GET /deliveries (1.2.0): the store's website delivery orders, `from` to `to`, at most 14 days, with the customer's name and phone. */
   listDeliveries(input: { storeId: string; from: string; to: string }): Promise<TillResult<DeliveriesAnswer>>;
+  /** POST /delivery-plans (1.3.0): today's plan a person approved; the till sets the times and emails the customers. */
+  sendDeliveryPlan(body: DeliveryPlanRequest): Promise<TillResult<DeliveryPlanResult>>;
+  /** POST /deliveries/{order}/mark (1.3.0): out, delivered or could not deliver, as the person `by.staff_id` names. */
+  markDelivery(order: string, body: DeliveryMarkRequest): Promise<TillResult<DeliveryMarkResult>>;
 }
 
 /** GET /deliveries: the most days one request covers, both ends counted. */
@@ -175,8 +184,14 @@ export const SHAPES = {
   products: { endpoint: "GET /products", required: ["store_id", "products"], arrays: ["products"] },
   suppliers: { endpoint: "GET /suppliers", required: ["store_id", "suppliers"], arrays: ["suppliers"] },
   orders: { endpoint: "GET /orders", required: ["store_id", "orders"], arrays: ["orders"] },
+  // `planning` is required in 1.3.0; it is read when there and not demanded, so a till still answering 1.2.0 is read too.
   deliveries: { endpoint: "GET /deliveries", required: ["store_id", "from", "to", "deliveries"], arrays: ["deliveries"] },
+  plan: { endpoint: "POST /delivery-plans", required: ["plan_id", "set", "unchanged", "skipped"], arrays: ["skipped"] },
+  mark: { endpoint: "POST /deliveries/{order}/mark", required: ["order", "mark", "delivery"], arrays: [] },
 } as const satisfies Record<string, Shape>;
+
+/** The order code (1.2.0): a delivery's id. */
+const ORDER = /^R[0-9]{6}-[A-Z0-9]{4}$/;
 
 type Settled = { ok: true; res: Response; text: string } | { ok: false; error: unknown };
 
@@ -188,13 +203,17 @@ export function createTillClient(options: TillClientOptions): TillClient {
   const configured = typeof options.baseUrl === "string" && options.baseUrl.trim() !== "" && typeof options.key === "string" && options.key !== "";
 
   /** One request: the answer, or a timeout, or a failure to reach the till. */
-  async function attempt(url: string, key: string): Promise<{ kind: "answer"; res: Response; text: string } | { kind: "timeout" } | { kind: "network"; code?: string }> {
+  async function attempt(url: string, key: string, body?: string): Promise<{ kind: "answer"; res: Response; text: string } | { kind: "timeout" } | { kind: "network"; code?: string }> {
     const startedAt = options.now().getTime();
     const stopDeadline = new AbortController();
     const abortRequest = new AbortController();
     try {
       const work: Promise<Settled> = (async () => {
-        const res = await options.fetch(url, { method: "GET", headers: { Accept: "application/json", Authorization: `Bearer ${key}` }, redirect: "manual", signal: abortRequest.signal });
+        const init: RequestInit =
+          body === undefined
+            ? { method: "GET", headers: { Accept: "application/json", Authorization: `Bearer ${key}` }, redirect: "manual", signal: abortRequest.signal }
+            : { method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json", Authorization: `Bearer ${key}` }, body, redirect: "manual", signal: abortRequest.signal };
+        const res = await options.fetch(url, init);
         return { ok: true as const, res, text: await res.text() };
       })().catch((error: unknown): Settled => ({ ok: false, error }));
       const deadline = options.sleep(timeoutMs, stopDeadline.signal).then(
@@ -271,7 +290,7 @@ export function createTillClient(options: TillClientOptions): TillClient {
     return { ok: true, data: body as T };
   }
 
-  async function get<T>(shape: Shape, path: string, params: Array<[string, string]>, storeId: string | undefined, validate: () => string | null): Promise<TillResult<T>> {
+  async function get<T>(shape: Shape, path: string, params: Array<[string, string]>, storeId: string | undefined, validate: () => string | null, body?: unknown): Promise<TillResult<T>> {
     try {
       if (!configured || key === null) return fail("not_configured", "the till link is not set up (no address or no key)");
       const base = tillBaseUrl(options.baseUrl);
@@ -284,8 +303,10 @@ export function createTillClient(options: TillClientOptions): TillClient {
       if (!isTillUrl(url)) return fail("bad_address", "the request address is not one of the till's own addresses");
 
       let waitedMs = 0;
+      // A POST is sent as JSON. A 429 did nothing at the till, so it is retried like a GET; a timeout is not (it may have).
+      const sent = body === undefined ? undefined : JSON.stringify(body);
       for (let retries = 0; ; retries++) {
-        const out = await attempt(url, key);
+        const out = await attempt(url, key, sent);
         if (out.kind === "timeout") return fail("timeout", `${shape.endpoint}: the till did not answer in ${Math.round(timeoutMs / 1000)} seconds`);
         if (out.kind === "network") return fail("network", out.code === undefined ? "the till could not be reached" : `the till could not be reached (${out.code})`);
         const { res, text } = out;
@@ -373,5 +394,41 @@ export function createTillClient(options: TillClientOptions): TillClient {
         }),
       );
     },
+    sendDeliveryPlan: async (body) =>
+      clean(
+        await get<DeliveryPlanResult>(SHAPES.plan, "/delivery-plans", [], undefined, () => {
+          if (!isObj(body)) return "a plan is needed";
+          const s = needStore(body.store_id);
+          if (s !== null) return s;
+          if (!isRealDay(body.day)) return "day must be a real date written YYYY-MM-DD";
+          if (typeof body.idempotency_key !== "string" || body.idempotency_key.length < 8 || body.idempotency_key.length > 100) return "idempotency_key must be 8 to 100 characters";
+          if (!isObj(body.approved_by) || typeof body.approved_by.staff_id !== "string" || !UUID.test(body.approved_by.staff_id)) return "approved_by.staff_id must be a uuid";
+          if (!isObj(body.made_by) || (body.made_by.kind !== "assistant" && body.made_by.kind !== "person")) return "made_by.kind must be assistant or person";
+          if (!Array.isArray(body.stops) || body.stops.length < 1 || body.stops.length > 50) return "a plan has 1 to 50 stops";
+          const seen = new Set<string>();
+          for (const st of body.stops) {
+            if (!isObj(st) || typeof st.order !== "string" || !ORDER.test(st.order)) return "each stop needs an order code";
+            if (seen.has(st.order)) return "each order once";
+            seen.add(st.order);
+            if (typeof st.eta !== "string" || Number.isNaN(Date.parse(st.eta))) return "each stop needs an arrival time";
+          }
+          return null;
+        }, body),
+      ),
+    markDelivery: async (order, body) =>
+      clean(
+        await get<DeliveryMarkResult>(SHAPES.mark, `/deliveries/${encodeURIComponent(String(order))}/mark`, [], undefined, () => {
+          if (typeof order !== "string" || !ORDER.test(order)) return "order must be an order code";
+          if (!isObj(body)) return "a mark is needed";
+          const s = needStore(body.store_id);
+          if (s !== null) return s;
+          if (!isObj(body.by) || typeof body.by.staff_id !== "string" || !UUID.test(body.by.staff_id)) return "by.staff_id must be a uuid";
+          if (body.mark !== "out" && body.mark !== "delivered" && body.mark !== "not_delivered") return "mark must be out, delivered or not_delivered";
+          if (body.paid_method !== undefined && (body.mark !== "delivered" || (body.paid_method !== "cash" && body.paid_method !== "card"))) return "paid_method is cash or card, with delivered only";
+          if (body.mark === "not_delivered" && !["nobody_home", "no_id", "name_mismatch", "other"].includes(String(body.reason))) return "not_delivered needs a reason";
+          if (body.mark !== "not_delivered" && body.reason !== undefined) return "a reason goes with not_delivered only";
+          return null;
+        }, body),
+      ),
   };
 }

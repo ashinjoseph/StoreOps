@@ -190,7 +190,7 @@ export interface OrdersAnswer {
   orders: PurchaseOrder[];
 }
 
-// ── Deliveries: GET /deliveries, added in 1.2.0 ──
+// ── Deliveries: GET /deliveries (1.2.0); contents, bill, planning, the plan and the marks (1.3.0) ──
 
 export type DeliveryState = "waiting" | "accepted" | "out" | "delivered" | "failed" | "cancelled";
 export type DeliveryFailedReason = "nobody_home" | "no_id" | "name_mismatch" | "other";
@@ -225,12 +225,81 @@ export interface Delivery {
   to_collect: { amount: Money; method: "cash" | "card" } | null;
   /** Units in the bag. */
   items: number;
+  /** What is in the bag, with what the customer was charged (1.3.0); null 7 days after it ended. Absent from a 1.2.0 till. */
+  contents?: DeliveryLine[] | null;
+  /** The order's bill (1.3.0): the till's numbers, never worked out again. Never given to an assistant. */
+  bill?: DeliveryBill | null;
+}
+
+/** One line of a delivery (1.3.0). Prices before HST. */
+export interface DeliveryLine {
+  line: number;
+  sku: string;
+  name: string;
+  flavour?: string;
+  qty: number;
+  unit_price: Money;
+  line_total: Money;
+}
+
+export interface DeliveryBill {
+  subtotal: Money;
+  discount: Money;
+  delivery_fee: Money;
+  hst: Money;
+  total: Money;
+  payment: "interac" | "card_door" | "cash_door";
+  paid: boolean;
+}
+
+/** Whether an assistant may plan the store's run now, and where a run starts (1.3.0). Read every time; never remembered. */
+export interface Planning {
+  ai_planning: boolean;
+  reason: string | null;
+  start: { name: string; address: string | null };
+  /** Toronto HH:MM, or null. */
+  deliveries_from: string | null;
+  same_day_by: string | null;
+}
+
+/** POST /delivery-plans (1.3.0): a plan a person approved. */
+export interface DeliveryPlanRequest {
+  store_id: Uuid;
+  day: Day;
+  idempotency_key: string;
+  approved_by: { staff_id: Uuid };
+  made_by: { kind: "assistant" | "person"; label?: string };
+  stops: Array<{ order: string; eta: Moment }>;
+}
+export interface DeliveryPlanResult {
+  plan_id: Uuid;
+  set: number;
+  unchanged: number;
+  skipped: Array<{ order: string; why: string }>;
+}
+
+/** POST /deliveries/{order}/mark (1.3.0). */
+export type DeliveryMark = "out" | "delivered" | "not_delivered";
+export interface DeliveryMarkRequest {
+  store_id: Uuid;
+  by: { staff_id: Uuid };
+  mark: DeliveryMark;
+  paid_method?: "cash" | "card";
+  reason?: DeliveryFailedReason;
+}
+export interface DeliveryMarkResult {
+  order: string;
+  mark: DeliveryMark;
+  /** The delivery as GET /deliveries now gives it; null when it is no delivery any more (an unpaid door order became a pickup). */
+  delivery: Delivery | null;
 }
 
 export interface DeliveriesAnswer {
   store_id: Uuid;
   from: Day;
   to: Day;
+  /** 1.3.0; absent while the till still answers 1.2.0 (then no assistant may plan). */
+  planning?: Planning;
   deliveries: Delivery[];
 }
 

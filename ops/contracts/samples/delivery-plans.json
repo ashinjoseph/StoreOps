@@ -1,0 +1,267 @@
+{
+  "note": "Recorded answers of POST /ops/v1/delivery-plans (contract 1.3.0) from the till side's database proof (tests/db/ops-api.proof.mjs, section 8d). Invented orders and people only.",
+  "recorded_on": "2026-12-29",
+  "cases": {
+    "applied": {
+      "what": "A plan of four stops: two set, one already right, one delivered since",
+      "request": "POST /ops/v1/delivery-plans",
+      "request_body": {
+        "store_id": "00000000-0000-4000-b000-0000000000a2",
+        "day": "2026-12-29",
+        "idempotency_key": "sample-plan-0001",
+        "approved_by": {
+          "staff_id": "00000000-0000-4000-8000-00000000c0a1"
+        },
+        "made_by": {
+          "kind": "assistant",
+          "label": "Route helper"
+        },
+        "stops": [
+          {
+            "order": "R261229-SM02",
+            "eta": "2026-12-29T18:17:58Z"
+          },
+          {
+            "order": "R261229-SM01",
+            "eta": "2026-12-29T18:27:58Z"
+          },
+          {
+            "order": "R261229-SM03",
+            "eta": "2026-12-29T18:42:58Z"
+          },
+          {
+            "order": "R261229-SM04",
+            "eta": "2026-12-29T18:37:58Z"
+          }
+        ]
+      },
+      "status": 200,
+      "body": {
+        "set": 2,
+        "plan_id": "36e0c10c-a882-478d-a01b-6a80c2c22316",
+        "skipped": [
+          {
+            "why": "no longer out for delivery",
+            "order": "R261229-SM04"
+          }
+        ],
+        "unchanged": 1
+      }
+    },
+    "repeated": {
+      "what": "The same idempotency key and body again: the first answer, nothing set twice",
+      "request": "POST /ops/v1/delivery-plans",
+      "request_body": {
+        "store_id": "00000000-0000-4000-b000-0000000000a2",
+        "day": "2026-12-29",
+        "idempotency_key": "sample-plan-0001",
+        "approved_by": {
+          "staff_id": "00000000-0000-4000-8000-00000000c0a1"
+        },
+        "made_by": {
+          "kind": "assistant",
+          "label": "Route helper"
+        },
+        "stops": [
+          {
+            "order": "R261229-SM02",
+            "eta": "2026-12-29T18:17:58Z"
+          },
+          {
+            "order": "R261229-SM01",
+            "eta": "2026-12-29T18:27:58Z"
+          },
+          {
+            "order": "R261229-SM03",
+            "eta": "2026-12-29T18:42:58Z"
+          },
+          {
+            "order": "R261229-SM04",
+            "eta": "2026-12-29T18:37:58Z"
+          }
+        ]
+      },
+      "status": 200,
+      "body": {
+        "set": 2,
+        "plan_id": "36e0c10c-a882-478d-a01b-6a80c2c22316",
+        "skipped": [
+          {
+            "why": "no longer out for delivery",
+            "order": "R261229-SM04"
+          }
+        ],
+        "unchanged": 1
+      }
+    },
+    "conflict": {
+      "what": "The same idempotency key with another plan",
+      "request": "POST /ops/v1/delivery-plans",
+      "request_body": {
+        "store_id": "00000000-0000-4000-b000-0000000000a2",
+        "day": "2026-12-29",
+        "idempotency_key": "sample-plan-0001",
+        "approved_by": {
+          "staff_id": "00000000-0000-4000-8000-00000000c0a1"
+        },
+        "made_by": {
+          "kind": "assistant",
+          "label": "Route helper"
+        },
+        "stops": [
+          {
+            "order": "R261229-SM01",
+            "eta": "2026-12-29T18:37:58Z"
+          }
+        ]
+      },
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "conflict",
+          "message": "This idempotency_key was sent before with a different request."
+        }
+      }
+    },
+    "time_passed": {
+      "what": "A time that has passed: the whole plan is refused",
+      "request": "POST /ops/v1/delivery-plans",
+      "request_body": {
+        "store_id": "00000000-0000-4000-b000-0000000000a2",
+        "day": "2026-12-29",
+        "idempotency_key": "sample-plan-0002",
+        "approved_by": {
+          "staff_id": "00000000-0000-4000-8000-00000000c0a1"
+        },
+        "made_by": {
+          "kind": "assistant",
+          "label": "Route helper"
+        },
+        "stops": [
+          {
+            "order": "R261229-SM01",
+            "eta": "2026-12-29T17:55:59Z"
+          }
+        ]
+      },
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "rejected",
+          "message": "Some of this plan's times have passed. Dismiss it and ask for a new plan."
+        }
+      }
+    },
+    "not_a_delivery": {
+      "what": "An order that is not a delivery of this store",
+      "request": "POST /ops/v1/delivery-plans",
+      "request_body": {
+        "store_id": "00000000-0000-4000-b000-0000000000a2",
+        "day": "2026-12-29",
+        "idempotency_key": "sample-plan-0003",
+        "approved_by": {
+          "staff_id": "00000000-0000-4000-8000-00000000c0a1"
+        },
+        "made_by": {
+          "kind": "assistant",
+          "label": "Route helper"
+        },
+        "stops": [
+          {
+            "order": "R261229-NONE",
+            "eta": "2026-12-29T18:17:58Z"
+          }
+        ]
+      },
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "rejected",
+          "message": "R261229-NONE is not a delivery of this store."
+        }
+      }
+    },
+    "approver_not_allowed": {
+      "what": "An approver who may not act on deliveries in this store",
+      "request": "POST /ops/v1/delivery-plans",
+      "request_body": {
+        "store_id": "00000000-0000-4000-b000-0000000000a2",
+        "day": "2026-12-29",
+        "idempotency_key": "sample-plan-0004",
+        "approved_by": {
+          "staff_id": "00000000-0000-4000-8000-00000000c0a2"
+        },
+        "made_by": {
+          "kind": "assistant",
+          "label": "Route helper"
+        },
+        "stops": [
+          {
+            "order": "R261229-SM02",
+            "eta": "2026-12-29T18:17:58Z"
+          },
+          {
+            "order": "R261229-SM01",
+            "eta": "2026-12-29T18:27:58Z"
+          },
+          {
+            "order": "R261229-SM03",
+            "eta": "2026-12-29T18:42:58Z"
+          },
+          {
+            "order": "R261229-SM04",
+            "eta": "2026-12-29T18:37:58Z"
+          }
+        ]
+      },
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "rejected",
+          "message": "approved_by.staff_id: that person may not act on deliveries in this store."
+        }
+      }
+    },
+    "day_not_today": {
+      "what": "`day` is not today",
+      "request": "POST /ops/v1/delivery-plans",
+      "request_body": {
+        "store_id": "00000000-0000-4000-b000-0000000000a2",
+        "day": "2026-12-30",
+        "idempotency_key": "sample-plan-0005",
+        "approved_by": {
+          "staff_id": "00000000-0000-4000-8000-00000000c0a1"
+        },
+        "made_by": {
+          "kind": "assistant",
+          "label": "Route helper"
+        },
+        "stops": [
+          {
+            "order": "R261229-SM02",
+            "eta": "2026-12-29T18:17:58Z"
+          },
+          {
+            "order": "R261229-SM01",
+            "eta": "2026-12-29T18:27:58Z"
+          },
+          {
+            "order": "R261229-SM03",
+            "eta": "2026-12-29T18:42:58Z"
+          },
+          {
+            "order": "R261229-SM04",
+            "eta": "2026-12-29T18:37:58Z"
+          }
+        ]
+      },
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "bad_request",
+          "message": "day: today as YYYY-MM-DD, Toronto time: a plan is for today's run."
+        }
+      }
+    }
+  }
+}

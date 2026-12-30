@@ -18,7 +18,7 @@ import { Config } from "../src/lib/config";
 import { CONFIG_KEYS } from "../src/lib/config-keys";
 import { RETIRED_TILL_HOSTS, TILL_SERVERS, isTillUrl, tillBaseUrl } from "../src/till/address";
 import { DEFAULT_MAX_WAIT_MS, DEFAULT_TIMEOUT_MS, MAX_RETRIES, MAX_SPAN_DAYS, SHAPES, createTillClient, retryAfterSeconds, type TillClient, type TillClientOptions } from "../src/till/client";
-import { FAKE_DAYS, FAKE_HIDDEN_STORE_ID, FAKE_KEY, FAKE_STORE_ID, createFakeClock, createFakeTill, type FakeTill } from "../src/till/fake";
+import { FAKE_DAYS, FAKE_HIDDEN_STORE_ID, FAKE_KEY, FAKE_PEOPLE, FAKE_STORE_ID, createFakeClock, createFakeTill, type FakeTill } from "../src/till/fake";
 import { tillClientFor } from "../src/till/index";
 import type { TillErrorKind, TillResult } from "../src/till/types";
 import { noGlobalFetch } from "./helpers/no-network";
@@ -853,14 +853,21 @@ const text = (file: string): string => readFileSync(join(TILL_DIR, file), "utf8"
 /** Source without its comments, so a comment may talk about what the code must not do. */
 const code = (file: string): string => text(file).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 
-describe("the client has no way to send anything but a GET, and takes time, waiting and the network from outside", () => {
-  it("every request in the client is a GET, and no other method is named", () => {
+describe("the client reads with GET and writes only the two 1.3.0 delivery steps, and takes time, waiting and the network from outside", () => {
+  it("a GET carries no body; a POST is used only for /delivery-plans and /deliveries/{order}/mark; no other method is named", () => {
     const src = code("client.ts");
-    expect([...src.matchAll(/method:\s*([^,}]+)/g)].map((m) => m[1])).toEqual(['"GET"']);
-    expect(src).not.toMatch(/\b(POST|PUT|PATCH|DELETE)\b/);
-    const init = src.slice(src.indexOf("options.fetch(url, {"), src.indexOf("signal: abortRequest.signal })"));
-    expect(init.length).toBeGreaterThan(20);
-    expect(init).not.toMatch(/\bbody\b/);
+    expect([...src.matchAll(/method:\s*([^,}]+)/g)].map((m) => m[1])).toEqual(['"GET"', '"POST"']);
+    expect(src).not.toMatch(/\b(PUT|PATCH|DELETE)\b/);
+    const getInit = /\{ method: "GET"[^}]*\}[^}]*\}/.exec(src)?.[0] ?? "";
+    expect(getInit.length).toBeGreaterThan(20);
+    expect(getInit).not.toMatch(/\bbody\b/);
+    // The only places a body is given: the two writes.
+    const calls = src.split(/(?=await get<)/).slice(1);
+    const writes = calls.filter((c) => /\}, body\)/.test(c)).map((c) => [/SHAPES\.(\w+)/.exec(c)![1], /SHAPES\.\w+, ([^,]+),/.exec(c)![1]!.trim()]);
+    expect(writes).toEqual([
+      ["plan", '"/delivery-plans"'],
+      ["mark", "`/deliveries/${encodeURIComponent(String(order))}/mark`"],
+    ]);
     expect(src).toMatch(/redirect:\s*"manual"/);
     expect(src).not.toMatch(/redirect:\s*"follow"/);
   });
@@ -1008,5 +1015,89 @@ describe("what the client checks and sends matches the contract", () => {
 describe("nothing here reached the network", () => {
   it("the global fetch was not called (and the file fails if it was)", () => {
     expect(reached).not.toHaveBeenCalled();
+  });
+});
+
+// ── The 1.3.0 writes, against the fake and the till side's recorded answers ──
+
+describe("1.3.0: the plan and the marks, as the contract and the recorded samples say", () => {
+  const samples = (name: string) => JSON.parse(readFileSync(new URL(`../contracts/samples/${name}.json`, import.meta.url), "utf8")) as { cases: Record<string, { status: number; body: unknown; request_body?: unknown }> };
+
+  it("the recorded answers the client reads are what the contract says (200s validate; refusals carry the 1.1.0 error shape)", async () => {
+    const { loadContract } = await import("../src/till/contract");
+    const contract = loadContract();
+    for (const [file, schema] of [["delivery-plans", "DeliveryPlanResult"], ["delivery-marks", "DeliveryMarkResult"]] as const) {
+      for (const [name, c] of Object.entries(samples(file).cases)) {
+        if (c.status === 200) expect(contract.validate(schema, c.body).filter((d) => d.severity === "error"), `${file} ${name}`).toEqual([]);
+        else expect((c.body as { error?: { code?: string } }).error?.code, `${file} ${name}`).toMatch(/^[a-z_]+$/);
+      }
+    }
+    for (const [name, c] of Object.entries(samples("deliveries").cases)) {
+      if (c.status === 200) expect(contract.validate("/deliveries", c.body).filter((d) => d.severity === "error"), `deliveries ${name}`).toEqual([]);
+    }
+  });
+
+  it("a plan goes out as one POST with a JSON body and the key; the answer is read; bad input is refused before anything is sent", async () => {
+    const { till, client } = setup({}, createFakeTill({ clock: createFakeClock("2026-11-27T21:00:00Z") }));
+    const body = { store_id: FAKE_STORE_ID, day: "2026-11-27", idempotency_key: "plan-tap-0001", approved_by: { staff_id: FAKE_PEOPLE.daniel.staff_id }, made_by: { kind: "person" as const }, stops: [{ order: "R261127-7K2M", eta: "2026-11-27T23:45:00Z" }] };
+    const r = await client.sendDeliveryPlan(body);
+    expect(r.ok && r.data).toMatchObject({ set: 1, unchanged: 0, skipped: [] });
+    const sent = till.requests.filter((q) => q.method === "POST");
+    expect(sent.map((q) => [q.url, q.hasAuthorization, q.redirect])).toEqual([[`${BASE}/delivery-plans`, true, "manual"]]);
+    expect(sent[0]!.body).toEqual(body);
+    expect(till.emails).toEqual([{ order: "R261127-7K2M", what: "eta" }]);
+    // The same tap again: the first answer, and nothing set twice.
+    const again = await client.sendDeliveryPlan(body);
+    expect(again.ok && again.data).toMatchObject({ set: 1 });
+    expect(till.emails).toHaveLength(1);
+    const before = till.requests.length;
+    for (const bad of [{ ...body, stops: [] }, { ...body, stops: [body.stops[0]!, body.stops[0]!] }, { ...body, idempotency_key: "short" }, { ...body, approved_by: { staff_id: "nobody" } }]) {
+      const b = await client.sendDeliveryPlan(bad as typeof body);
+      expect(b.ok ? "sent" : b.error.kind).toBe("bad_input");
+    }
+    expect(till.requests.length).toBe(before);
+  });
+
+  it("a mark goes out as one POST to the order's path; a mark already done is answered, not done again; a refusal carries the till's words", async () => {
+    const { till, client } = setup({}, createFakeTill({ clock: createFakeClock("2026-11-27T21:00:00Z") }));
+    const by = { staff_id: FAKE_PEOPLE.daniel.staff_id };
+    const out = await client.markDelivery("R261127-7K2M", { store_id: FAKE_STORE_ID, by, mark: "out" });
+    expect(out.ok && [out.data.mark, out.data.delivery?.state]).toEqual(["out", "out"]);
+    expect((await client.markDelivery("R261127-7K2M", { store_id: FAKE_STORE_ID, by, mark: "out" })).ok).toBe(true);
+    expect(till.emails.filter((e) => e.what === "out")).toHaveLength(1);
+    const noWay = await client.markDelivery("R261127-7K2M", { store_id: FAKE_STORE_ID, by, mark: "delivered" });
+    expect(noWay.ok ? "done" : [noWay.error.kind, noWay.error.status, noWay.error.message]).toEqual(["rejected", 422, "Say how it was paid at the door: cash or card."]);
+    const done = await client.markDelivery("R261127-7K2M", { store_id: FAKE_STORE_ID, by, mark: "delivered", paid_method: "cash" });
+    expect(done.ok && [done.data.delivery?.state, done.data.delivery?.to_collect]).toEqual(["delivered", null]);
+    const other = await client.markDelivery("R261127-7K2M", { store_id: FAKE_STORE_ID, by, mark: "delivered", paid_method: "card" });
+    expect(other.ok ? "done" : [other.error.kind, other.error.status]).toEqual(["rejected", 409]);
+    // An unpaid door order that could not be delivered became a pickup: delivery null.
+    const gone = await client.markDelivery("R261127-9C4D", { store_id: FAKE_STORE_ID, by, mark: "not_delivered", reason: "nobody_home" });
+    expect(gone.ok && gone.data.delivery).toBeNull();
+    expect(till.requests.filter((q) => q.method === "POST").map((q) => q.url)).toEqual([
+      `${BASE}/deliveries/R261127-7K2M/mark`,
+      `${BASE}/deliveries/R261127-7K2M/mark`,
+      `${BASE}/deliveries/R261127-7K2M/mark`,
+      `${BASE}/deliveries/R261127-7K2M/mark`,
+      `${BASE}/deliveries/R261127-7K2M/mark`,
+      `${BASE}/deliveries/R261127-9C4D/mark`,
+    ]);
+    for (const [order, body] of [
+      ["W-1041", { store_id: FAKE_STORE_ID, by, mark: "out" }],
+      ["R261127-7K2M", { store_id: FAKE_STORE_ID, by, mark: "not_delivered" }],
+      ["R261127-7K2M", { store_id: FAKE_STORE_ID, by, mark: "out", paid_method: "cash" }],
+    ] as const) {
+      const b = await client.markDelivery(order, body as never);
+      expect(b.ok ? "sent" : b.error.kind, order).toBe("bad_input");
+    }
+  });
+
+  it("a till still answering 1.2.0: the deliveries read without planning; the two writes are 404 not_found", async () => {
+    const { till, client } = setup();
+    till.state.data.version = "1.2.0";
+    const r = await client.listDeliveries({ storeId: FAKE_STORE_ID, from: "2026-11-26", to: "2026-12-04" });
+    expect(r.ok && [r.data.planning, r.data.deliveries[0]!.contents]).toEqual([undefined, undefined]);
+    const m = await client.markDelivery("R261127-7K2M", { store_id: FAKE_STORE_ID, by: { staff_id: FAKE_PEOPLE.daniel.staff_id }, mark: "out" });
+    expect(m.ok ? "done" : m.error.kind).toBe("not_found");
   });
 });

@@ -183,7 +183,7 @@ describe("the cases later cards need", () => {
   it("uses only invented names: nobody outside the fixture's people and the one stranger", async () => {
     const text = JSON.stringify(till.state.data);
     const found = [...text.matchAll(/"(?:name|display_name)":"([^"]+)"/g)].map((m) => m[1]);
-    const allowed = new Set([...Object.values(FAKE_PEOPLE).map((p) => p.name), "Not known", "Fictional Corner Store", "Mango Ice 10ml", "Cool Mint 10ml", "Berry Blast 10ml", "Acme Wholesale (fictional)", "Beta Imports (fictional)"]);
+    const allowed = new Set([...Object.values(FAKE_PEOPLE).map((p) => p.name), "Not known", "Fictional Corner Store", "Mango Ice 10ml", "Cool Mint 10ml", "Fictional Vape", "Fictional Juice 10ml", "Fictional Pod", "Fictional Coil", "Berry Blast 10ml", "Acme Wholesale (fictional)", "Beta Imports (fictional)"]);
     for (const n of found) expect(allowed.has(n!), n).toBe(true);
   });
 });
@@ -233,10 +233,14 @@ describe("what the fake refuses, as the till does", () => {
     }
   });
 
-  it("an unknown path is 404, and anything but a GET is refused", async () => {
+  it("an unknown path is 404; a POST is taken only at the two 1.3.0 delivery writes; another method is refused", async () => {
     expect((await ask(till, "/nothing", store)).body.error.code).toBe("not_found");
     const post = await ask(till, "/proposals", {}, { method: "POST", headers: { Authorization: `Bearer ${FAKE_KEY}` }, body: "{}" });
     expect([post.status, post.body.error.code]).toEqual([404, "not_found"]);
+    const put = await ask(till, "/delivery-plans", {}, { method: "PUT", headers: { Authorization: `Bearer ${FAKE_KEY}` }, body: "{}" });
+    expect([put.status, put.body.error.code]).toEqual([404, "not_found"]);
+    const plan = await ask(till, "/delivery-plans", {}, { method: "POST", headers: { Authorization: `Bearer ${FAKE_KEY}` }, body: "{}" });
+    expect([plan.status, plan.body.error.code]).toEqual([400, "bad_request"]);
   });
 
   it("a host that is not the till's does not answer (and the request is recorded)", async () => {
