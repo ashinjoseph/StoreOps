@@ -236,12 +236,13 @@ describe("the fictional fixture, taken through the real path and reconciled", ()
     // Nothing was skipped: every table with money or hours is compared, and the daily ones over the whole fixture. The
     // fixture is about 120 days back from today, so it touches 5 calendar months on most dates and 4 around many month
     // ends: a fixed total (it was "more than 150") failed on those dates (Dec 30, 2026: 145).
-    const covered = new Map(j.tables.filter((t) => t.sumColumns.length > 0).map((t) => [t.table, t.months.length] as const));
+    const tables: { table: string; months: unknown[]; sumColumns: string[] }[] = j.tables;
+    const covered = new Map(tables.filter((t) => t.sumColumns.length > 0).map((t) => [t.table, t.months.length] as const));
     expect([...covered.keys()].sort()).toEqual(
       ["attendance", "bonuses", "cash_handover_items", "cash_handovers", "commission_rules", "commission_runs", "payment_items", "payments", "sales", "till_sessions", "validation_results"],
     );
     for (const [table, months] of covered) expect(months, table).toBeGreaterThanOrEqual(["attendance", "sales", "till_sessions", "validation_results"].includes(table) ? 4 : 1);
-    expect(compared).toBe(j.tables.reduce((n, t) => n + t.months.length * t.sumColumns.length, 0));
+    expect(compared).toBe(tables.reduce((n, t) => n + t.months.length * t.sumColumns.length, 0));
     // the tables only the new app has are counted, not compared; the checks are all ok
     expect((r.json() as { opsOnlyTables: { table: string }[] }).opsOnlyTables.map((o) => o.table).sort()).toEqual([...OPS_ONLY_TABLES].sort());
     expect((r.json() as { checks: { ok: boolean }[] }).checks.every((c) => c.ok)).toBe(true);
