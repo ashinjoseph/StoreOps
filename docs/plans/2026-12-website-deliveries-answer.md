@@ -166,8 +166,19 @@ photo ID (19 or older) and the name matches. If you could not, use Could not
 deliver.* So a `delivered` mark from Operations does mean "delivered, ID checked".
 The cash-or-card choice of check 11 is met.
 
-**Section 4.4 (a change at the door):** not built, as asked; its four questions
-are with the owner.
+**Section 4.4 (a change at the door): the owner's answers (Dec 30).** Not built on
+either side yet; Operations builds it once it is frozen in the contract.
+
+1. **What may change:** remove a line or lower a quantity only. No swap, nothing
+   added.
+2. **The delivery fee:** stays what the order was charged.
+3. **An order already paid by e-Transfer:** cannot be changed at the door. It is
+   delivered whole, or marked could not deliver. This differs from the till side's
+   proposal (a refund owed): with it, `refund_owed` is not needed, and `change` on a
+   paid order is refused (`422`) for a preview too.
+4. **Who may do it:** any staff member working the delivery; no manager needed. In
+   Operations that is whoever holds the *Deliveries* tick, since the screen shows
+   customers' details.
 
 **For the switchover:** tell us the day 1.3.0 is released. On the evening the
 first run is planned and driven through Operations, the owner revokes the

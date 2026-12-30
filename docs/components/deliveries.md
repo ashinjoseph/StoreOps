@@ -74,7 +74,7 @@ only*): an assistant with that key sees exactly two tools,
   remembered. A till that does not say (1.2.0) lets no assistant plan.
 - **A plan changes nothing until the driver uses it.** It is stored as order
   codes, times and postal prefixes only; its one line why is blanked of phones,
-  emails and the day's streets. A newer plan from the same key replaces a waiting
+  emails and the day's streets (whole, without the number, abbreviated, any case). A newer plan from the same key replaces a waiting
   one; a plan expires at the end of its day. *Use this plan* sends one request with
   the plan's own idempotency key, so a repeated tap sets nothing twice.
 - **Waiting, cancelled, done in the Office, or gone:** no mark at all, refused in

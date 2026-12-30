@@ -31,6 +31,29 @@ export function blank(text: string | null): string | null {
   return text.replace(EMAIL, "(email removed)").replace(PHONE, "(phone removed)");
 }
 
+const STREET_TYPES = "street|str|st|avenue|ave|av|road|rd|drive|dr|boulevard|blvd|crescent|cres|cr|court|crt|ct|lane|ln|place|pl|way|terrace|terr|trail|trl|circle|cir|square|sq|parkway|pkwy|gate|grove|gardens|gdns|heights|hts|highway|hwy";
+const DIRECTIONS = "north|south|east|west|n|s|e|w";
+const escapeRe = (t: string): string => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * An address taken out of an assistant's words, however it is said: whole, without its number, with its type
+ * abbreviated or left off, in any letter case. The street's own name is what is looked for.
+ */
+export function blankStreet(words: string, address: string | null): string {
+  const whole = (address ?? "").trim();
+  if (whole.length < 3) return words;
+  let out = words.replace(new RegExp(escapeRe(whole), "gi"), "(address removed)");
+  const name = whole
+    .replace(/^[#\d][\w-]*\s+/, "")
+    .replace(new RegExp(`(\\s+(${DIRECTIONS})\\.?)?$`, "i"), "")
+    .replace(new RegExp(`\\s+(${STREET_TYPES})\\.?$`, "i"), "")
+    .trim();
+  if (name.length >= 3 && /[a-z]/i.test(name)) {
+    out = out.replace(new RegExp(`(\\b\\d+[a-z]?\\s+)?\\b${escapeRe(name)}\\b(\\s+(${STREET_TYPES})\\b\\.?)?(\\s+(${DIRECTIONS})\\b\\.?)?`, "gi"), "(address removed)");
+  }
+  return out;
+}
+
 /** HH:MM, 24-hour, Toronto time. */
 export function torontoClock(at: Date): string {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(at);
@@ -197,7 +220,7 @@ export async function proposePlan(db: Tx, deps: TillDeps, key: PlanKey, input: {
   }
   // Nothing of an address is kept: the line why is blanked of emails, phones and today's streets.
   let kept = blank(why) ?? "";
-  for (const r of rows) for (const part of [r.address_line, r.unit]) if (part && part.length >= 4) kept = kept.split(part).join("(address removed)");
+  for (const r of rows) kept = blankStreet(blankStreet(kept, r.address_line), r.unit);
   // A waiting plan from the same key is closed first.
   await db.query(
     "update ops.delivery_plans set state = 'replaced', decided_by = $2, decided_at = $3, decided_note = 'Replaced by a newer plan' where made_by_key = $1 and business_day = $4 and state = 'waiting'",

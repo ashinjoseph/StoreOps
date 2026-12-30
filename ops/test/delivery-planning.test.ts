@@ -181,6 +181,17 @@ describe("a plan: proposed, then the driver's decision", () => {
     await c.close();
   });
 
+  it("check 8, a street said another way: without its number, abbreviated or in small letters, it is still not kept", async () => {
+    const { c } = await planner();
+    for (const why of ["Example Street is on the way out", "drop example st. first", "12 EXAMPLE STREET then home", "Go by Example, it is closest"]) {
+      const p = jsonOf(await c.callTool({ name: "delivery_plan_propose", arguments: { stops: [{ order: RO, eta: "18:45" }], why } })) as any;
+      const kept = (await w.owner.one<{ why: string }>("select why from ops.delivery_plans where plan_id = $1", [p.id])).why;
+      expect(kept, why).not.toMatch(/example/i);
+      expect(kept, why).toContain("(address removed)");
+    }
+    await c.close();
+  });
+
   it("Dismiss sends nothing; a plan the till refuses (a time has passed) is kept as refused, with the till's words", async () => {
     const { c } = await planner();
     const a = jsonOf(await c.callTool({ name: "delivery_plan_propose", arguments: { stops: [{ order: RO, eta: "18:45" }], why: "First" } })) as any;

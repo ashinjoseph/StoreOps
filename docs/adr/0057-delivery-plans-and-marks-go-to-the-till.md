@@ -80,5 +80,7 @@ contract 1.3.0 (`ops/contracts/till-api.v1.yaml`, with recorded answers in
 - Switching over: the owner revokes the Office's AI delivery key on the day the
   first run is planned and driven through Operations ("never both on the same
   day"); a later till release removes the Office's two tools.
-- A change at the door (removing a line or lowering a quantity, the till side's
-  section 4.4) is not built: it has open questions for the owner.
+- A change at the door (the till side's section 4.4) is not built: it waits for
+  the contract. The owner decided its questions on Dec 30: remove a line or lower
+  a quantity only, no swap; the delivery fee stays; an order already paid by
+  e-Transfer cannot be changed; any staff member working the delivery may do it.
