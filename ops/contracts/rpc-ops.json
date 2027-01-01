@@ -46,6 +46,7 @@
     { "name": "rpcRefreshDeliveries", "params": ["token"], "roles": ["admin", "manager"], "needs_session": true },
     { "name": "rpcSetDeliveryEta", "params": ["token", "input"], "roles": ["admin", "manager"], "needs_session": true },
     { "name": "rpcMarkDeliveryOut", "params": ["token", "input"], "roles": ["admin", "manager"], "needs_session": true },
+    { "name": "rpcChangeDelivery", "params": ["token", "input"], "roles": ["admin", "manager"], "needs_session": true },
     { "name": "rpcDecideDeliveryPlan", "params": ["token", "input"], "roles": ["admin", "manager"], "needs_session": true },
     { "name": "rpcMarkDelivered", "params": ["token", "input"], "roles": ["admin", "manager"], "needs_session": true },
     { "name": "rpcMarkDeliveryFailed", "params": ["token", "input"], "roles": ["admin", "manager"], "needs_session": true },

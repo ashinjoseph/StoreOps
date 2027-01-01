@@ -9,6 +9,7 @@
     "rpcApproveBonus": "pay",
     "rpcCancelBonus": "pay",
     "rpcCancelScheduledShift": "schedule.manage",
+    "rpcChangeDelivery": "deliveries",
     "rpcCheckPrice": "prices",
     "rpcCheckWhatsApp": "reconcile",
     "rpcCloseFromTill": null,

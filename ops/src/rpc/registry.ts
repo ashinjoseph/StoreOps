@@ -72,7 +72,7 @@ import {
 import { rpcGetReconciliation, rpcReconcileDay } from "./handlers/reconcile";
 import { rpcReconcilePastDay, rpcResendDayMessage } from "./handlers/reconcile-past";
 import { rpcGetSalesByChannel } from "./handlers/sales-channels";
-import { rpcDecideDeliveryPlan, rpcGetDeliveries, rpcMarkDelivered, rpcMarkDeliveryFailed, rpcMarkDeliveryOut, rpcRefreshDeliveries, rpcSetDeliveryEta } from "./handlers/deliveries";
+import { rpcChangeDelivery, rpcDecideDeliveryPlan, rpcGetDeliveries, rpcMarkDelivered, rpcMarkDeliveryFailed, rpcMarkDeliveryOut, rpcRefreshDeliveries, rpcSetDeliveryEta } from "./handlers/deliveries";
 import { rpcGetSalesDashboard } from "./handlers/sales-dashboard";
 import { rpcGetSettings, rpcMakeReportLink, rpcUpdateSetting } from "./handlers/settings";
 import { rpcGetAccess, rpcGetCorrectionNotices, rpcGetMyAccess, rpcMarkCorrectionsSeen, rpcSaveAccessLabel, rpcSetAccess, rpcSetAccessLabel } from "./handlers/access";
@@ -222,6 +222,7 @@ export const handlers: RpcHandlers = {
   rpcSetDeliveryEta,
   rpcMarkDeliveryOut,
   rpcDecideDeliveryPlan,
+  rpcChangeDelivery,
   rpcMarkDelivered,
   rpcMarkDeliveryFailed,
   rpcSetTillStore,

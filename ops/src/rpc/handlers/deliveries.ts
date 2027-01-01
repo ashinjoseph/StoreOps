@@ -7,6 +7,7 @@
 //   rpcSetDeliveryEta       the arrival time: a plan of one stop, sent to the till (it emails the customer)
 //   rpcMarkDeliveryOut      out for delivery
 //   rpcMarkDelivered        delivered (ID checked), cash or card at the door; sent to the till
+//   rpcChangeDelivery       part of a door order left with the driver: the new bill first (preview), then the change
 //   rpcDecideDeliveryPlan   use an assistant's plan (sent to the till) or dismiss it
 //   rpcMarkDeliveryFailed   could not deliver, with one of the till's four reasons (and a note)
 import * as planning from "../../deliveries/assistant";
@@ -65,4 +66,10 @@ export const rpcMarkDeliveryFailed: RpcHandler = async (ctx, input) => {
 export const rpcDecideDeliveryPlan: RpcHandler = async (ctx, input) => {
   const i = obj(input);
   return planning.decidePlan(ctx.db, { planId: i["planId"], use: i["use"] }, actor(who(ctx)), await tillDeps(ctx));
+};
+
+/** A change at the door: with `preview`, the till's new bill and nothing else; without, the change is made. */
+export const rpcChangeDelivery: RpcHandler = async (ctx, input) => {
+  const i = obj(input);
+  return deliveries.changeAtTheDoor(ctx.db, { deliveryId: i["deliveryId"], lines: i["lines"], preview: i["preview"] }, actor(who(ctx)), await tillDeps(ctx));
 };

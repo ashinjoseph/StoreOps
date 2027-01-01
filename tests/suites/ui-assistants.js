@@ -129,6 +129,13 @@ const KEY = 'ops_ak0123456789abcdef_SECRETsecretSECRETsecretSECRETsecret0123';
     t.ok('the subtitle and title do not hold it', (shown.title + shown.subtitle).indexOf(KEY) === -1);
     t.ok('the read cache does not hold it (and was cleared by the write)', JSON.stringify([...w.fns.rpcCache.entries()]).indexOf('SECRET') === -1 && w.fns.rpcCache.size === 0);
 
+    w.answers.rpcCreateAssistantKey = { record: { keyId: 'ak0123456789abcdee', label: 'Route planner', staffName: 'Cleo Marsh', right: 'plan' }, key: KEY };
+    w.els.assistantMakeBtn.onclick();
+    w.els.akRight.value = 'plan';
+    await w.els.akMakeBtn.onclick();
+    await tick();
+    t.ok('a planning key\'s new sheet says delivery planning only, not read only', /delivery planning only/.test(w.sheets[w.sheets.length - 1].bodyHTML) && !/read only/.test(w.sheets[w.sheets.length - 1].bodyHTML));
+
     w.els.akKey.value = KEY; // what the textarea holds in a browser
     await w.els.akCopyBtn.onclick();
     t.eq('Copy puts it on the clipboard', w.clipboard, [KEY]);

@@ -293,10 +293,10 @@ const bill = (subtotal: number, discount: number, fee: number, hst: number, tota
 });
 /** What each order holds and was charged (1.3.0): invented. The door totals equal `to_collect.amount`. */
 const FAKE_CONTENTS: Record<string, { contents: DeliveryLine[]; bill: DeliveryBill }> = {
-  "R261127-7K2M": { contents: [line(0, "Fictional Juice 10ml", 2, 9.99, "Mango Ice"), line(1, "Fictional Pod", 1, 19.0)], bill: bill(38.98, 3.98, 4.0, 5.07, 44.07, "cash_door", false) },
-  "R261127-8P3Q": { contents: [line(0, "Fictional Juice 10ml", 3, 9.99, "Berry")], bill: bill(29.97, 0, 0, 3.9, 33.87, "interac", true) },
-  "R261127-5B1X": { contents: [line(0, "Fictional Coil", 1, 12.0)], bill: bill(12.0, 0, 4.0, 2.08, 18.08, "interac", true) },
-  "R261127-9C4D": { contents: [line(0, "Fictional Pod", 1, 15.5)], bill: bill(15.5, 0, 4.0, 2.53, 22.03, "card_door", false) },
+  "R261127-7K2M": { contents: [line(1, "Fictional Juice 10ml", 2, 9.99, "Mango Ice"), line(2, "Fictional Pod", 1, 19.0)], bill: bill(38.98, 3.98, 4.0, 5.07, 44.07, "cash_door", false) },
+  "R261127-8P3Q": { contents: [line(1, "Fictional Juice 10ml", 3, 9.99, "Berry")], bill: bill(29.97, 0, 0, 3.9, 33.87, "interac", true) },
+  "R261127-5B1X": { contents: [line(1, "Fictional Coil", 1, 12.0)], bill: bill(12.0, 0, 4.0, 2.08, 18.08, "interac", true) },
+  "R261127-9C4D": { contents: [line(1, "Fictional Pod", 1, 15.5)], bill: bill(15.5, 0, 4.0, 2.53, 22.03, "card_door", false) },
 };
 
 function defaultPlanning(): Planning {
@@ -484,8 +484,8 @@ export interface FakeData {
   deliveries: Delivery[];
   /** GET /deliveries' `planning` (1.3.0). */
   planning: Planning;
-  /** Which contract the fake answers as: "1.2.0" leaves out planning, contents and bill, and has no POSTs. */
-  version: "1.2.0" | "1.3.0";
+  /** Which contract the fake answers as: "1.2.0" leaves out planning, contents and bill, and has no POSTs; "1.3.0" has no change at the door. */
+  version: "1.2.0" | "1.3.0" | "1.4.0";
 }
 
 export interface FakeTill {
@@ -530,7 +530,7 @@ const defaultData = (): FakeData => ({
   orders: defaultOrders(),
   deliveries: defaultDeliveries(),
   planning: defaultPlanning(),
-  version: "1.3.0",
+  version: "1.4.0",
 });
 
 export function createFakeTill(options: FakeTillOptions = {}): FakeTill {
@@ -619,12 +619,14 @@ export function createFakeTill(options: FakeTillOptions = {}): FakeTill {
 
   function write(path: string, body: unknown): Response {
     const markPath = /^\/deliveries\/([^/]+)\/mark$/.exec(path);
-    if (state.data.version === "1.2.0" || (path !== "/delivery-plans" && markPath === null)) return error(404, "not_found", "no such endpoint");
+    const changePath = state.data.version === "1.4.0" ? /^\/deliveries\/([^/]+)\/change$/.exec(path) : null;
+    if (state.data.version === "1.2.0" || (path !== "/delivery-plans" && markPath === null && changePath === null)) return error(404, "not_found", "no such endpoint");
     if (!isObjv(body)) return error(400, "bad_request", "the body must be a JSON object");
     const id = typeof body.store_id === "string" ? body.store_id.toLowerCase() : "";
     if (!UUID.test(id)) return error(400, "bad_request", "store_id is missing or is not a uuid");
     if (!state.data.visibleStoreIds.includes(id)) return error(403, "forbidden_store", "this key may not see that store");
     if (path === "/delivery-plans") return plan(body);
+    if (changePath !== null) return change(decodeURIComponent(changePath[1]!), body);
     return mark(decodeURIComponent(markPath![1]!), body);
   }
 
@@ -725,6 +727,50 @@ export function createFakeTill(options: FakeTillOptions = {}): FakeTill {
       return json(200, copy({ order, mark: which, delivery: null }));
     }
     return json(200, copy({ order, mark: which, delivery: d }));
+  }
+
+  /**
+   * 1.4.0, a change at the door, with the till's own words. The price is a stand-in for the till's engine: the order's
+   * discount stands only while some line still has two or more ("take 2"), the fee stays, HST is 13%.
+   */
+  function change(order: string, body: Record<string, unknown>): Response {
+    if (!ORDER_RE.test(order)) return error(400, "bad_request", "not an order code");
+    if (!isObjv(body.by) || typeof body.by.staff_id !== "string") return error(400, "bad_request", "by.staff_id is required");
+    if (body.preview !== undefined && typeof body.preview !== "boolean") return error(400, "bad_request", "preview: true or false.");
+    const asked = body.lines;
+    if (!Array.isArray(asked) || asked.length < 1 || asked.length > 50) return error(400, "bad_request", "lines: 1 to 50 lines.");
+    const keep = new Map<number, number>();
+    for (const l of asked) {
+      if (!isObjv(l) || !Number.isInteger(l.line) || !Number.isInteger(l.qty) || (l.qty as number) < 0) return error(400, "bad_request", "lines: line and qty are whole numbers.");
+      if (keep.has(l.line as number)) return error(400, "bad_request", "lines: each line once.");
+      keep.set(l.line as number, l.qty as number);
+    }
+    const d = state.data.deliveries.find((x) => x.order === order);
+    if (!d) return marksDone.get(order)?.mark === "not_delivered" ? error(422, "rejected", "This order is a pickup, not a delivery.") : error(404, "not_found", "There is no such order in this store.");
+    if (!allowedPerson(body.by.staff_id)) return error(422, "rejected", "by.staff_id: that person may not act on deliveries in this store.");
+    if (d.bill?.payment === "interac") return error(422, "rejected", "This order was paid by e-Transfer, so it cannot be changed at the door. Deliver it whole, or mark it could not deliver.");
+    if (d.state !== "out") return error(422, "rejected", `This delivery is ${d.state}: an order is changed at the door only while it is out for delivery.`);
+    const before = d.contents ?? [];
+    let changed = false;
+    for (const [n, qty] of keep) {
+      const has = before.find((l) => l.line === n);
+      if (has === undefined) {
+        if (qty > 0) return error(422, "rejected", `Line ${n} is not in this order. Read the delivery again.`);
+      } else if (qty > has.qty) return error(422, "rejected", `Line ${n}: the order has ${has.qty}. A quantity can only be lowered at the door; nothing can be added.`);
+      else if (qty < has.qty) changed = true;
+    }
+    const after = before.map((l) => ({ ...l, qty: keep.get(l.line) ?? l.qty })).filter((l) => l.qty > 0).map((l) => ({ ...l, line_total: cents(l.qty * l.unit_price) }));
+    if (after.length === 0) return error(422, "rejected", "Removing everything is not a change: mark the delivery could not deliver.");
+    const preview = body.preview === true;
+    if (!changed) return json(200, copy({ order, preview, changed, delivery: d }));
+    const old = d.bill!;
+    const subtotal = cents(after.reduce((n, l) => n + l.line_total, 0));
+    const discount = after.some((l) => l.qty >= 2) ? old.discount : 0;
+    const hst = cents((subtotal - discount + old.delivery_fee) * 0.13);
+    const total = cents(subtotal - discount + old.delivery_fee + hst);
+    const next: Delivery = { ...d, contents: after, items: after.reduce((n, l) => n + l.qty, 0), bill: { ...old, subtotal, discount, hst, total }, to_collect: { amount: total, method: d.to_collect!.method } };
+    if (!preview) Object.assign(d, next); // no email: the customer agreed at the door
+    return json(200, copy({ order, preview, changed, delivery: next }));
   }
 
   async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {

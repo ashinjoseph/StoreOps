@@ -43,6 +43,12 @@ manager on day one; a driver given the tick too):
     of Delivered). For an order paid at the door it shows the amount and asks only
     cash or card; the till records the order's total. Nothing is collected for one
     already paid.
+  - **Change the order** (contract 1.4.0), only while an order to be paid at the
+    door is out: the customer does not want part of it. Quantities go down only;
+    nothing is added or swapped. **Show the new bill** asks the till for the bill as
+    it would be and changes nothing; **Make the change** makes it. Delivered then
+    records the new total. No email goes out for the change: the till's Delivered
+    email is the receipt. An order paid by e-Transfer cannot be changed.
   - **Could not deliver**: one of the till's four reasons (nobody home, no ID,
     the name did not match, other), with a note kept in Operations; *Other* needs
     the note. An unpaid door order then becomes a pickup and leaves the list.
@@ -61,7 +67,12 @@ only*): an assistant with that key sees exactly two tools,
   approve; otherwise they are told so and nothing is sent.
 - **Delivered means ID checked**, with no extra tick (the owner, Dec 15 and Dec
   29). A driver who could not check uses *Could not deliver*.
-- **A door order is collected at its total:** cash or card only, no amount sent.
+- **A door order is collected at its total:** cash or card only, no amount sent;
+  what is recorded is the total in the till's answer, not the one last read.
+- **A change at the door is the till's price, shown first.** Nothing here works a
+  price out. An unanswered change may have been made: the person is told so, and
+  the same tap again never changes it twice. The audit row (`delivery.changed`)
+  holds line numbers, quantities and totals, never what was bought.
 - **The customer's details go nowhere** but this screen (the contract's ground
   rule): not to a third party, a log or an audit row (audit rows name the order
   code only), and the customer is never messaged from Operations.
@@ -106,6 +117,10 @@ sequenceDiagram
     P->>O: Use this plan
     O->>T: POST /delivery-plans (one request, the plan's idempotency key)
     T-->>O: set, unchanged, skipped; the till emails each changed customer
+    P->>O: Change the order (out, paid at the door): the quantities to keep
+    O->>T: POST /deliveries/{order}/change, preview: the new bill, nothing changed
+    P->>O: Make the change (the customer has seen the bill)
+    O->>T: the same request without preview
     P->>O: Out / Delivered (cash or card) / Could not deliver (one of 4 reasons)
     O->>T: POST /deliveries/{order}/mark, as the person
     T-->>O: the delivery as it now stands
@@ -131,7 +146,7 @@ Migrations 0029, 0034 and 0035, Operations only:
 The app may update only the columns `ops/src/db/app-updates.json` lists and may
 delete nothing.
 
-The till's contract is `ops/contracts/till-api.v1.yaml` (1.3.0), with the till
+The till's contract is `ops/contracts/till-api.v1.yaml` (1.4.0), with the till
 side's recorded answers in `ops/contracts/samples/`; the fake till's answers are
 checked against both. Until the till answers 1.3.0, a mark says *The till does not
 take this step from Operations yet: mark it in the Office*, and no assistant may
@@ -141,23 +156,23 @@ plan.
 
 | Part | Where |
 |---|---|
-| Reading and the marks | `ops/src/deliveries/deliveries.ts` (`refresh`, `writeDelivery`, `markOut`, `markDelivered`, `markFailed`, `wipeOld`) |
+| Reading and the marks | `ops/src/deliveries/deliveries.ts` (`refresh`, `writeDelivery`, `markOut`, `markDelivered`, `markFailed`, `changeAtTheDoor`, `wipeOld`) |
 | Plans sent to the till | `ops/src/deliveries/plans.ts` (`setArrivalTime`, `sendPlan`, `plansOn`) |
 | AI planning | `ops/src/deliveries/assistant.ts` (`deliveriesToPlan`, `proposePlan`, `decidePlan`, `blank`) |
 | The two tools | `ops/src/mcp/tools.ts`: `deliveries_to_plan`, `delivery_plan_propose` (right `plan`) |
-| Calls | `ops/src/rpc/handlers/deliveries.ts`: `rpcGetDeliveries`, `rpcRefreshDeliveries`, `rpcSetDeliveryEta`, `rpcMarkDeliveryOut`, `rpcMarkDelivered`, `rpcMarkDeliveryFailed`, `rpcDecideDeliveryPlan` |
-| The till client | `ops/src/till/client.ts`: `listDeliveries`, `sendDeliveryPlan`, `markDelivery` |
+| Calls | `ops/src/rpc/handlers/deliveries.ts`: `rpcGetDeliveries`, `rpcRefreshDeliveries`, `rpcSetDeliveryEta`, `rpcMarkDeliveryOut`, `rpcMarkDelivered`, `rpcMarkDeliveryFailed`, `rpcChangeDelivery`, `rpcDecideDeliveryPlan` |
+| The till client | `ops/src/till/client.ts`: `listDeliveries`, `sendDeliveryPlan`, `markDelivery`, `changeDelivery` |
 | The wipe | `wipeOld`, run by `wipeDeliveryDetails` in `ops/src/index.ts` after the nightly copy |
-| Screen | `src/Index.html`: `loadDeliveriesTab`, `deliveryCardHTML_`, `deliveryBagHTML_`, `deliveryPlanHTML_`, `openDeliveryEta_`, `openDeliveryCollected_`, `openDeliveryFailed_` |
+| Screen | `src/Index.html`: `loadDeliveriesTab`, `deliveryCardHTML_`, `deliveryBagHTML_`, `deliveryPlanHTML_`, `openDeliveryEta_`, `openDeliveryCollected_`, `openDeliveryFailed_`, `openDeliveryChange_` |
 
 ## Tests
 
 | Suite | Holds down |
 |---|---|
-| `ops/test/deliveries.test.ts` | the read, matched on the order code (contents and bill as given, no sku; the customer's name and phone; gone and back; unreadable rows left out); the marks sent to the till as the person, one POST each, the till's refusals in its words, Delivered cash or card with no amount, the four reasons, an unpaid door order becoming a pickup; the arrival time as a one-stop plan with its tap key; waiting, cancelled, Office-done and gone refused with nothing sent; not matched to a till login; a 1.2.0 till; no audit row holds the customer's details; the 7-day wipe of name, phone, address, note, contents and bill |
+| `ops/test/deliveries.test.ts` | the read, matched on the order code (contents and bill as given, no sku; the customer's name and phone; gone and back; unreadable rows left out); the marks sent to the till as the person, one POST each, the till's refusals in its words, Delivered cash or card with no amount, the four reasons, an unpaid door order becoming a pickup; the arrival time as a one-stop plan with its tap key; waiting, cancelled, Office-done and gone refused with nothing sent; not matched to a till login; a 1.2.0 till; a change at the door (the preview changes nothing, the till's price and refusals, a lost answer, the audit row without what was bought, Delivered at the till's total); no audit row holds the customer's details; the 7-day wipe of name, phone, address, note, contents and bill |
 | `ops/test/delivery-planning.test.ts` | the till side's checks 1 to 9: the gate refuses without an address; the answer holds no name, phone, email or price, the note blanked; waiting counted, never a stop; refusals in the contract's words; a newer plan replaces the waiting one; proposing sends nothing, using sends one POST with the plan's key, a second tap nothing; the till's times read again; nothing of an address stored, logged or audited. A planning key sees exactly the two tools; other keys never do |
-| `ops/test/till-client.test.ts`, `ops/test/till-fake.test.ts` | the client's two writes (GET plus exactly two POST paths); the recorded samples and the fake's answers validate against the contract; a 1.2.0 till |
-| `tests/suites/ui-deliveries.js` | the card's name, phone (Call, digits only), address, note, bag and bill, escaped; the buttons each state offers; Delivered names whom to hand it to, says it records the ID check, asks only cash or card; the four reasons; the plan card, Use this plan and Dismiss; the arrival time's tap key; the calls each tap sends |
+| `ops/test/till-client.test.ts`, `ops/test/till-fake.test.ts` | the client's three writes (GET plus exactly three POST paths); the recorded samples and the fake's answers validate against the contract; a 1.2.0 till |
+| `tests/suites/ui-deliveries.js` | the card's name, phone (Call, digits only), address, note, bag and bill, escaped; the buttons each state offers; Delivered names whom to hand it to, says it records the ID check, asks only cash or card; the four reasons; the plan card, Use this plan and Dismiss; the arrival time's tap key; Change the order (when it is offered, quantities between 0 and ordered, the bill before the change, an unanswered change); the calls each tap sends |
 | `tests/suites/ui-assistants.js` | the key form offers *Delivery planning only* |
 
 ## History
@@ -179,9 +194,13 @@ plan.
   accepted or out only, delivered at the order's total, four reasons for could
   not deliver. The name and phone are wiped with the address after 7 days.
   Delivered records the photo-ID check (the owner: Delivered implies ID checked).
-- **Dec 30, 2026: contract 1.3.0** (not live). Deliveries are worked in
+- **Dec 30, 2026: contract 1.3.0** (live the same day). Deliveries are worked in
   Operations: the marks and arrival times are sent to the till as the person, the
   till emails the customer; each delivery shows what is in the bag and its bill;
   an assistant with a planning-only key proposes the run and the driver uses or
   dismisses it. Delivered still means ID checked, with no extra tick. Migration
   0035. [ADR-0057](../adr/0057-delivery-plans-and-marks-go-to-the-till.md).
+- **Jan 1, 2027: a change at the door** (contract 1.4.0, not live): *Change the
+  order* while a door order is out, with the till's new bill shown first. Delivered
+  now records the total in the till's answer.
+  [ADR-0057, amended](../adr/0057-delivery-plans-and-marks-go-to-the-till.md).

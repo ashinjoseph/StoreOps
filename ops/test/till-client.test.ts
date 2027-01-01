@@ -853,20 +853,21 @@ const text = (file: string): string => readFileSync(join(TILL_DIR, file), "utf8"
 /** Source without its comments, so a comment may talk about what the code must not do. */
 const code = (file: string): string => text(file).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 
-describe("the client reads with GET and writes only the two 1.3.0 delivery steps, and takes time, waiting and the network from outside", () => {
-  it("a GET carries no body; a POST is used only for /delivery-plans and /deliveries/{order}/mark; no other method is named", () => {
+describe("the client reads with GET and writes only the three delivery steps, and takes time, waiting and the network from outside", () => {
+  it("a GET carries no body; a POST is used only for /delivery-plans, /deliveries/{order}/mark and /deliveries/{order}/change; no other method is named", () => {
     const src = code("client.ts");
     expect([...src.matchAll(/method:\s*([^,}]+)/g)].map((m) => m[1])).toEqual(['"GET"', '"POST"']);
     expect(src).not.toMatch(/\b(PUT|PATCH|DELETE)\b/);
     const getInit = /\{ method: "GET"[^}]*\}[^}]*\}/.exec(src)?.[0] ?? "";
     expect(getInit.length).toBeGreaterThan(20);
     expect(getInit).not.toMatch(/\bbody\b/);
-    // The only places a body is given: the two writes.
+    // The only places a body is given: the three writes.
     const calls = src.split(/(?=await get<)/).slice(1);
     const writes = calls.filter((c) => /\}, body\)/.test(c)).map((c) => [/SHAPES\.(\w+)/.exec(c)![1], /SHAPES\.\w+, ([^,]+),/.exec(c)![1]!.trim()]);
     expect(writes).toEqual([
       ["plan", '"/delivery-plans"'],
       ["mark", "`/deliveries/${encodeURIComponent(String(order))}/mark`"],
+      ["change", "`/deliveries/${encodeURIComponent(String(order))}/change`"],
     ]);
     expect(src).toMatch(/redirect:\s*"manual"/);
     expect(src).not.toMatch(/redirect:\s*"follow"/);
@@ -1028,7 +1029,7 @@ describe("1.3.0: the plan and the marks, as the contract and the recorded sample
   it("the recorded answers the client reads are what the contract says (200s validate; refusals carry the 1.1.0 error shape)", async () => {
     const { loadContract } = await import("../src/till/contract");
     const contract = loadContract();
-    for (const [file, schema] of [["delivery-plans", "DeliveryPlanResult"], ["delivery-marks", "DeliveryMarkResult"]] as const) {
+    for (const [file, schema] of [["delivery-plans", "DeliveryPlanResult"], ["delivery-marks", "DeliveryMarkResult"], ["delivery-changes", "DeliveryChangeResult"]] as const) {
       for (const [name, c] of Object.entries(samples(file).cases)) {
         if (c.status === 200) expect(contract.validate(schema, c.body).filter((d) => d.severity === "error"), `${file} ${name}`).toEqual([]);
         else expect((c.body as { error?: { code?: string } }).error?.code, `${file} ${name}`).toMatch(/^[a-z_]+$/);
@@ -1092,6 +1093,33 @@ describe("1.3.0: the plan and the marks, as the contract and the recorded sample
       const b = await client.markDelivery(order, body as never);
       expect(b.ok ? "sent" : b.error.kind, order).toBe("bad_input");
     }
+  });
+
+  it("a change goes out as one POST to the order's path; its answer and the fake's refusals are the contract's, word for word as recorded", async () => {
+    const { till, client } = setup({}, createFakeTill({ clock: createFakeClock("2026-11-27T21:00:00Z") }));
+    const by = { staff_id: FAKE_PEOPLE.daniel.staff_id };
+    const change = (order: string, lines: Array<{ line: number; qty: number }>, preview?: boolean) => client.changeDelivery(order, { store_id: FAKE_STORE_ID, by, lines, ...(preview === undefined ? {} : { preview }) });
+    const said = async (r: ReturnType<typeof change>) => { const x = await r; return x.ok ? "done" : x.error.message; };
+    const recorded = (name: string) => (samples("delivery-changes").cases[name]!.body as { error: { message: string } }).error.message;
+    expect(await said(change("R261127-7K2M", [{ line: 1, qty: 1 }]))).toBe(recorded("not_out"));
+    expect(await said(change("R261127-8P3Q", [{ line: 1, qty: 1 }], true))).toBe(recorded("paid_by_e_transfer"));
+    await client.markDelivery("R261127-7K2M", { store_id: FAKE_STORE_ID, by, mark: "out" });
+    const p = await change("R261127-7K2M", [{ line: 1, qty: 1 }], true);
+    const { loadContract } = await import("../src/till/contract");
+    expect(p.ok && loadContract().validate("DeliveryChangeResult", p.data)).toEqual([]);
+    expect(p.ok && [p.data.preview, p.data.changed]).toEqual([true, true]);
+    const made = await change("R261127-7K2M", [{ line: 1, qty: 1 }]);
+    const again = await change("R261127-7K2M", [{ line: 1, qty: 1 }]);
+    expect([made.ok && made.data.changed, again.ok && again.data.changed]).toEqual([true, false]);
+    expect(await said(change("R261127-7K2M", [{ line: 1, qty: 2 }]))).toBe(recorded("quantity_raised"));
+    expect(await said(change("R261127-7K2M", [{ line: 1, qty: 0 }, { line: 2, qty: 0 }]))).toBe(recorded("everything_removed"));
+    expect(await said(change("R261127-ZZZZ", [{ line: 1, qty: 1 }]))).toBe(recorded("not_this_store"));
+    const before = till.requests.length;
+    for (const bad of [[], [{ line: 1, qty: -1 }], [{ line: 1, qty: 1 }, { line: 1, qty: 0 }]]) {
+      const b = await change("R261127-7K2M", bad);
+      expect(b.ok ? "sent" : b.error.kind).toBe("bad_input");
+    }
+    expect(till.requests.length).toBe(before);
   });
 
   it("a till still answering 1.2.0: the deliveries read without planning; the two writes are 404 not_found", async () => {

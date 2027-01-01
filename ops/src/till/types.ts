@@ -294,6 +294,22 @@ export interface DeliveryMarkResult {
   delivery: Delivery | null;
 }
 
+/** POST /deliveries/{order}/change (1.4.0): `qty` is the quantity to KEEP (0 removes the line); a line not named stays. */
+export interface DeliveryChangeRequest {
+  store_id: Uuid;
+  by: { staff_id: Uuid };
+  /** True: nothing changes, and the answer is the delivery as it would be. */
+  preview?: boolean;
+  lines: Array<{ line: number; qty: number }>;
+}
+export interface DeliveryChangeResult {
+  order: string;
+  preview: boolean;
+  /** False: the order was already as asked, and nothing was changed. */
+  changed: boolean;
+  delivery: Delivery;
+}
+
 export interface DeliveriesAnswer {
   store_id: Uuid;
   from: Day;

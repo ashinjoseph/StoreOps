@@ -80,7 +80,28 @@ contract 1.3.0 (`ops/contracts/till-api.v1.yaml`, with recorded answers in
 - Switching over: the owner revokes the Office's AI delivery key on the day the
   first run is planned and driven through Operations ("never both on the same
   day"); a later till release removes the Office's two tools.
-- A change at the door (the till side's section 4.4) is not built: it waits for
-  the contract. The owner decided its questions on Dec 30: remove a line or lower
-  a quantity only, no swap; the delivery fee stays; an order already paid by
-  e-Transfer cannot be changed; any staff member working the delivery may do it.
+- A change at the door (the till side's section 4.4) came with contract 1.4.0:
+  see the amendment below.
+
+## Amended Jan 1, 2027: a change at the door (contract 1.4.0)
+
+The owner decided on Dec 30: remove a line or lower a quantity only, no swap; the
+delivery fee stays; an order already paid by e-Transfer cannot be changed; any
+staff member working the delivery may do it (in Operations, whoever holds the
+*Deliveries* tick). The till side froze it as `POST /deliveries/{order}/change`.
+
+- **The till prices it, and the driver sees the new bill first.** A discount that
+  needed two of something can fall away, so the change is asked for twice: once as
+  a preview, which changes nothing, and once for real. Operations works nothing
+  out.
+- **An unanswered change is not a "no".** The till may have made it. The driver is
+  told so and the sheet stays open; the same tap again is safe, because an order
+  already as asked is only answered. What moved is read from what Operations held,
+  so a change whose answer was lost is still kept and audited.
+- **The audit row** (`delivery.changed`) holds the order code, line numbers,
+  quantities and the two totals: never what was bought or who bought it.
+- **Delivered records the till's total**, not the amount last read: the Office will
+  get the same change button, so an order can change between two reads.
+- Rejected: working the new total out on the phone (it would miss a promotion);
+  changing in one tap without the bill (the customer agrees to a price, not to a
+  quantity).

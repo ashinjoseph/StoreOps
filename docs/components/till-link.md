@@ -464,7 +464,7 @@ the tests, which is also what keeps the hand-written `types.ts` honest.
   text that leaves the client is scrubbed, including what the till echoes. The
   client logs nothing.
 - **Never throws.** A caller reads `ok`.
-- **Reads are GETs; two writes only** (contract 1.3.0, Dec 30): `POST /delivery-plans` and `POST /deliveries/{order}/mark`, each sent when a person presses a button on the Deliveries screen ([deliveries](deliveries.md)). No other method or path sends a body; a test pins them.
+- **Reads are GETs; three writes only** (contracts 1.3.0 and 1.4.0): `POST /delivery-plans`, `POST /deliveries/{order}/mark` and `POST /deliveries/{order}/change`, each sent when a person presses a button on the Deliveries screen ([deliveries](deliveries.md)). No other method or path sends a body; a test pins them.
   A proposal is a later card with its own tests.
 - **A redirect is never followed** (`redirect: "manual"`), so the key cannot
   follow one.
@@ -553,3 +553,5 @@ the tests, which is also what keeps the hand-written `types.ts` honest.
   driver's plan and marks; `planning`, `contents` and `bill` read when the till
   gives them, so a till still on 1.2.0 is read too.
   [ADR-0057](../adr/0057-delivery-plans-and-marks-go-to-the-till.md).
+- **Jan 1, 2027: contract 1.4.0** (not live): a third write, the change at the
+  door, with a preview.

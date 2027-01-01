@@ -3184,7 +3184,13 @@ Save asks why; a label change offers its ticks without applying them silently; l
 you do not hold, or a person who holds what you lack, cannot be changed. In the Operations app the More menu now follows
 each person's own ticks: a manager given Pay sees Payroll.
 
-**Deliveries worked in Operations, contract 1.3.0 (Dec 30, not yet live).** The driver's marks now go to the till as
+**Change an order at the door, contract 1.4.0 (Jan 1, not yet live).** When a customer does not want part of an order
+to be paid at the door, the driver taps Change the order while it is out, lowers a quantity or sets it to 0, and sees
+the till's new bill before anything changes. Make the change then sends it, and Delivered records the new total.
+Nothing can be added or swapped, the delivery fee stays, and an order paid by e-Transfer cannot be changed. Delivered
+also records the total the till has at that moment, so an order changed in the Office since the last read is right.
+
+**Deliveries worked in Operations, contract 1.3.0 (Dec 30).** The driver's marks now go to the till as
 the person who pressed them, and the till emails the customer: Out for delivery, Delivered (cash or card at the door,
 and it records the photo-ID check) and Could not deliver. Setting an arrival time sends it to the till, which emails the
 customer the new time. Each delivery shows what is in the bag with the till's prices and the bill. AI route planning: an

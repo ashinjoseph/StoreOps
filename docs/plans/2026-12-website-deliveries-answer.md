@@ -183,3 +183,11 @@ either side yet; Operations builds it once it is frozen in the contract.
 **For the switchover:** tell us the day 1.3.0 is released. On the evening the
 first run is planned and driven through Operations, the owner revokes the
 Office's AI delivery key ("never both on the same day").
+
+## Operations on contract 1.4.0 (Jan 1, 2027)
+
+Built against the 1.4.0 file and its samples; not live yet, and nothing was called
+on the live till. Both calls are sent as agreed (`preview: true`, then the same
+lines without it), your `422` words are shown as they come, and an unanswered
+change tells the driver it may have been made and lets them tap again. Nothing is
+open from our side.

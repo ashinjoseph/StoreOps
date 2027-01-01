@@ -1,8 +1,9 @@
 // The till client: the ONE place the Operations app calls the till (ADR-0024).
 //
-// What the till is and what it gives: ops/contracts/till-api.v1.yaml (1.3.0). Every read is a GET. The only
-// two writes are the 1.3.0 delivery steps a person presses a button for: POST /delivery-plans (a plan the
-// driver approved) and POST /deliveries/{order}/mark (out, delivered, could not deliver). It runs in the
+// What the till is and what it gives: ops/contracts/till-api.v1.yaml (1.4.0). Every read is a GET. The only
+// three writes are the delivery steps a person presses a button for: POST /delivery-plans (a plan the driver
+// approved), POST /deliveries/{order}/mark (out, delivered, could not deliver) and POST /deliveries/{order}/change
+// (1.4.0: part of the order left with the driver at the door). It runs in the
 // Worker, so it imports nothing from `node:` and does not load the contract; the full schema check is the
 // Node tool's job (ops/tools/till-check.ts), and this client checks only what it needs to hand typed data on.
 //
@@ -30,6 +31,8 @@ import {
   TILL_ERROR_CODES,
   type DailySalesAnswer,
   type DeliveriesAnswer,
+  type DeliveryChangeRequest,
+  type DeliveryChangeResult,
   type DeliveryMarkRequest,
   type DeliveryMarkResult,
   type DeliveryPlanRequest,
@@ -98,6 +101,8 @@ export interface TillClient {
   sendDeliveryPlan(body: DeliveryPlanRequest): Promise<TillResult<DeliveryPlanResult>>;
   /** POST /deliveries/{order}/mark (1.3.0): out, delivered or could not deliver, as the person `by.staff_id` names. */
   markDelivery(order: string, body: DeliveryMarkRequest): Promise<TillResult<DeliveryMarkResult>>;
+  /** POST /deliveries/{order}/change (1.4.0): lower a quantity or remove a line at the door; with `preview`, only the new bill. */
+  changeDelivery(order: string, body: DeliveryChangeRequest): Promise<TillResult<DeliveryChangeResult>>;
 }
 
 /** GET /deliveries: the most days one request covers, both ends counted. */
@@ -188,6 +193,7 @@ export const SHAPES = {
   deliveries: { endpoint: "GET /deliveries", required: ["store_id", "from", "to", "deliveries"], arrays: ["deliveries"] },
   plan: { endpoint: "POST /delivery-plans", required: ["plan_id", "set", "unchanged", "skipped"], arrays: ["skipped"] },
   mark: { endpoint: "POST /deliveries/{order}/mark", required: ["order", "mark", "delivery"], arrays: [] },
+  change: { endpoint: "POST /deliveries/{order}/change", required: ["order", "preview", "changed", "delivery"], arrays: [] },
 } as const satisfies Record<string, Shape>;
 
 /** The order code (1.2.0): a delivery's id. */
@@ -427,6 +433,26 @@ export function createTillClient(options: TillClientOptions): TillClient {
           if (body.paid_method !== undefined && (body.mark !== "delivered" || (body.paid_method !== "cash" && body.paid_method !== "card"))) return "paid_method is cash or card, with delivered only";
           if (body.mark === "not_delivered" && !["nobody_home", "no_id", "name_mismatch", "other"].includes(String(body.reason))) return "not_delivered needs a reason";
           if (body.mark !== "not_delivered" && body.reason !== undefined) return "a reason goes with not_delivered only";
+          return null;
+        }, body),
+      ),
+    changeDelivery: async (order, body) =>
+      clean(
+        await get<DeliveryChangeResult>(SHAPES.change, `/deliveries/${encodeURIComponent(String(order))}/change`, [], undefined, () => {
+          if (typeof order !== "string" || !ORDER.test(order)) return "order must be an order code";
+          if (!isObj(body)) return "a change is needed";
+          const s = needStore(body.store_id);
+          if (s !== null) return s;
+          if (!isObj(body.by) || typeof body.by.staff_id !== "string" || !UUID.test(body.by.staff_id)) return "by.staff_id must be a uuid";
+          if (body.preview !== undefined && typeof body.preview !== "boolean") return "preview must be true or false";
+          if (!Array.isArray(body.lines) || body.lines.length < 1 || body.lines.length > 50) return "a change names 1 to 50 lines";
+          const seen = new Set<number>();
+          for (const l of body.lines) {
+            const whole = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 999;
+            if (!isObj(l) || !whole(l.line) || !whole(l.qty)) return "each line needs its number and the quantity to keep";
+            if (seen.has(l.line)) return "each line once";
+            seen.add(l.line);
+          }
           return null;
         }, body),
       ),

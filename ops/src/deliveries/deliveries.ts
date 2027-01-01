@@ -1,9 +1,10 @@
 // Deliveries (card P5-07; docs/components/deliveries.md; docs/adr/0056-deliveries-are-read-and-marked-not-planned.md).
 //
-// Operations reads a store's deliveries from the till (GET /deliveries, 1.3.0: the customer's name and phone, the
+// Operations reads a store's deliveries from the till (GET /deliveries, 1.4.0: the customer's name and phone, the
 // address, what is in the bag and its bill, what to collect, the time it is expected at the door; no location) and
 // sends the driver's marks to the till (POST /deliveries/{order}/mark: out, delivered, could not deliver), as the
-// person who pressed the button, under the till's own rules; the till emails the customer. An arrival time goes to
+// person who pressed the button, under the till's own rules; the till emails the customer. At the door, part of an
+// order can be left with the driver (POST /deliveries/{order}/change, previewed first; the till prices it). An arrival time goes to
 // the till as a plan of one stop (plans.ts). Nothing here sends a delivery's details to a third party, a log or an
 // audit row (an audit row names the order code only), and the customer is never messaged from Operations. ADR-0057.
 //
@@ -299,6 +300,11 @@ const SELECT = `select d.delivery_id::text, d.order_number, d.business_day::text
          c.name, c.phone, c.contents, c.bill, c.address_line, c.unit, c.city, c.note, c.wiped_at
     from ops.deliveries d left join ops.delivery_customers c on c.delivery_id = d.delivery_id`;
 
+/** The kept lines as the screen reads them. */
+function linesView(lines: Array<Omit<DeliveryLine, "sku">> | null): DeliveryView["contents"] {
+  return lines === null ? null : lines.map((l) => ({ line: l.line, name: l.name, flavour: l.flavour ?? null, qty: l.qty, unitPrice: Number(l.unit_price), lineTotal: Number(l.line_total) }));
+}
+
 function view(r: Row): DeliveryView {
   const collected = r.collected_method !== null && r.collected_amount !== null ? { amount: Number(r.collected_amount), method: r.collected_method } : null;
   return {
@@ -313,10 +319,7 @@ function view(r: Row): DeliveryView {
     collect: { amount: Number(r.collect_amount), method: r.collect_method },
     postalCode: r.postal_code,
     customer: r.wiped_at !== null ? null : { name: r.name, phone: r.phone },
-    contents:
-      r.wiped_at !== null || !Array.isArray(r.contents)
-        ? null
-        : r.contents.map((l) => ({ line: l.line, name: l.name, flavour: l.flavour ?? null, qty: l.qty, unitPrice: Number(l.unit_price), lineTotal: Number(l.line_total) })),
+    contents: r.wiped_at !== null || !Array.isArray(r.contents) ? null : linesView(r.contents),
     bill: r.wiped_at !== null || r.bill === null ? null : r.bill,
     address: r.wiped_at !== null ? null : { street: r.address_line, unit: r.unit, city: r.city, note: r.note },
     eta: r.eta_at && r.eta_set_by ? { at: r.eta_at.toISOString(), by: r.eta_set_by } : null,
@@ -392,14 +395,14 @@ async function sendMark(db: Tx, d: DeliveryView, actor: Actor, deps: TillDeps, m
   if (r.data.delivery !== null) await writeDelivery(db, tillStoreId, r.data.delivery, now);
   // An unpaid door order that could not be delivered became a pickup: it is no delivery any more.
   else await db.query("update ops.deliveries set website_state = 'gone', last_seen_at = $2 where delivery_id = $1", [d.id, now]);
-  return now;
+  return { now, delivery: r.data.delivery };
 }
 
 /** Out for delivery: from accepted (the till's rule; an order to be paid by e-Transfer must be paid first, the till says so). */
 export async function markOut(db: Tx, input: { deliveryId: unknown }, actor: Actor, deps: TillDeps): Promise<DeliveryView> {
   const d = await toMark(db, input.deliveryId, actor);
   if (d.out !== null || d.websiteState === "out") throw new Error(`Order ${d.orderCode} is already out for delivery.`);
-  const now = await sendMark(db, d, actor, deps, "out", {});
+  const { now } = await sendMark(db, d, actor, deps, "out", {});
   await db.query("update ops.deliveries set out_by = $2, out_at = $3 where delivery_id = $1 and out_at is null", [d.id, actor.staffId, now]);
   await audit.write(db, { actorId: actor.staffId, action: "delivery.out", targetType: "deliveries", targetId: d.id, after: { order: d.orderCode, sentToTill: true } }, { now });
   return (await deliveryById(db, d.id)) as DeliveryView;
@@ -417,8 +420,9 @@ export async function markDelivered(db: Tx, input: { deliveryId: unknown; paidMe
   const how = input.paidMethod;
   if (door && how !== "cash" && how !== "card") throw new Error("Say how it was paid at the door: cash or card.");
   if (!door && how !== undefined && how !== null && how !== "none") throw new Error(`Order ${d.orderCode} is paid already: nothing is collected at the door.`);
-  const now = await sendMark(db, d, actor, deps, "delivered", door ? { paid_method: how as "cash" | "card" } : {});
-  const amount = door ? d.collect.amount : 0;
+  const { now, delivery } = await sendMark(db, d, actor, deps, "delivered", door ? { paid_method: how as "cash" | "card" } : {});
+  // The till records the order's total as it stands now: an order changed since our last read is kept at that, not at what we held.
+  const amount = door ? (num(delivery?.bill?.total) ?? d.collect.amount) : 0;
   const method = door ? (how as string) : "none";
   await db.query(
     "update ops.deliveries set outcome = 'delivered', outcome_by = $2, outcome_at = $3, collected_amount = $4, collected_method = $5, id_checked_by = $2, id_checked_at = $3 where delivery_id = $1",
@@ -436,10 +440,79 @@ export async function markFailed(db: Tx, input: { deliveryId: unknown; reason: u
   const note = typeof input.note === "string" && input.note.trim() !== "" ? input.note.trim() : null;
   if (note !== null && note.length > 300) throw new Error("Keep the note to 300 characters.");
   if (reason === "other" && (note === null || note.length < 3)) throw new Error("Say in a few words why it could not be delivered.");
-  const now = await sendMark(db, d, actor, deps, "not_delivered", { reason: reason as DeliveryFailedReason });
+  const { now } = await sendMark(db, d, actor, deps, "not_delivered", { reason: reason as DeliveryFailedReason });
   await db.query("update ops.deliveries set outcome = 'failed', outcome_by = $2, outcome_at = $3, failed_reason = $4, failed_note = $5 where delivery_id = $1", [d.id, actor.staffId, now, reason, note]);
   await audit.write(db, { actorId: actor.staffId, action: "delivery.failed", targetType: "deliveries", targetId: d.id, after: { order: d.orderCode, reason, sentToTill: true } }, { now });
   return (await deliveryById(db, d.id)) as DeliveryView;
+}
+
+// ── A change at the door (contract 1.4.0) ───────────────────
+
+export interface ChangeView {
+  order: string;
+  preview: boolean;
+  /** False: the till's order was already as asked. */
+  changed: boolean;
+  /** The bag, the bill and what to collect, as the till gives them: as they would be (a preview), or as they now are. */
+  contents: DeliveryView["contents"];
+  bill: DeliveryBill | null;
+  collect: { amount: number; method: string };
+  /** The delivery as now kept; null for a preview, which changes nothing. */
+  delivery: DeliveryView | null;
+}
+
+/** The lines a change names: each once, its number and the quantity to keep; null when not in that shape. */
+function changeLines(v: unknown): Array<{ line: number; qty: number }> | null {
+  if (!Array.isArray(v) || v.length < 1 || v.length > 50) return null;
+  const whole = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 999;
+  const out: Array<{ line: number; qty: number }> = [];
+  for (const l of v as Array<{ line?: unknown; qty?: unknown } | null>) {
+    if (typeof l !== "object" || l === null || !whole(l.line) || !whole(l.qty) || out.some((o) => o.line === l.line)) return null;
+    out.push({ line: l.line, qty: l.qty });
+  }
+  return out;
+}
+
+/**
+ * The customer does not want part of the order (the owner, Dec 30): a quantity lowered or a line removed, never added
+ * or swapped; only an order paid at the door, only while it is out; the delivery fee stays. The till prices it: a
+ * discount can fall away, so a preview gives the new bill first and changes nothing. No email goes out for the change
+ * (the till's Delivered email is the receipt). Nothing here works a price out.
+ */
+export async function changeAtTheDoor(db: Tx, input: { deliveryId: unknown; lines: unknown; preview?: unknown }, actor: Actor, deps: TillDeps): Promise<ChangeView> {
+  const d = await toMark(db, input.deliveryId, actor);
+  const lines = changeLines(input.lines);
+  if (lines === null) throw new Error("Say which lines change, each once, with the quantity to keep.");
+  if (d.collect.method === "none" || d.paid === true) throw new Error(`Order ${d.orderCode} is paid already, so it cannot be changed at the door. Deliver it whole, or mark it could not deliver.`);
+  if (d.websiteState !== "out") throw new Error(`Order ${d.orderCode} is changed at the door only while it is out for delivery.`);
+  const preview = input.preview === true;
+  const { tillStoreId, tillStaffId } = await tillPerson(db, d.id, actor);
+  const r = await tillClient(deps).changeDelivery(d.orderCode, { store_id: tillStoreId, by: { staff_id: tillStaffId }, ...(preview ? { preview } : {}), lines });
+  if (!r.ok) {
+    // No answer is not "no": the till may have made the change. Asking again is safe (an order already as asked is only answered).
+    if (!preview && ["timeout", "network", "server", "bad_answer"].includes(r.error.kind) && r.error.status !== 503) {
+      throw new Error("The till did not answer, so the change may or may not have been made. Tap Make the change again: it is never made twice.");
+    }
+    if (r.error.status === 503) throw new Error("The till could not work out the price just now. Nothing was changed: try again.");
+    throw new Error(tillRefusal(r.error));
+  }
+  const t = r.data.delivery;
+  const collect = t.to_collect ? { amount: t.to_collect.amount, method: t.to_collect.method } : { amount: 0, method: "none" };
+  const shown = { order: d.orderCode, preview, changed: r.data.changed, contents: linesView(keptLines(t.contents)), bill: keptBill(t.bill), collect };
+  if (preview) return { ...shown, delivery: null };
+  const now = new Date(deps.now.getTime() + deps.elapsedMs());
+  await writeDelivery(db, tillStoreId, t, now);
+  const after = (await deliveryById(db, d.id)) as DeliveryView;
+  // What moved is read from what we held, not from `changed`: a change whose answer was lost is kept and audited on the next tap.
+  const moved = (d.contents ?? []).map((l) => ({ line: l.line, from: l.qty, to: after.contents?.find((x) => x.line === l.line)?.qty ?? 0 })).filter((l) => l.from !== l.to);
+  if (moved.length > 0) {
+    await audit.write(
+      db,
+      { actorId: actor.staffId, action: "delivery.changed", targetType: "deliveries", targetId: d.id, before: { total: d.bill?.total ?? null }, after: { order: d.orderCode, total: after.bill?.total ?? null, lines: moved } },
+      { now },
+    );
+  }
+  return { ...shown, delivery: after };
 }
 
 export { deliveryById, toMark };

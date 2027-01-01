@@ -8484,7 +8484,7 @@
     const address = location.origin + '/mcp';
     const bodyHTML =
       '<div style="font-size:12px;color:#4a4e59;margin-bottom:10px">' + esc(record.label) + ' for ' + esc(record.staffName) + ' · ' +
-        (record.right === 'propose' ? 'read and propose' : 'read only') + '</div>' +
+        (record.right === 'propose' ? 'read and propose' : record.right === 'plan' ? 'delivery planning only' : 'read only') + '</div>' +
       '<div style="background:#fef3c7;border:1px solid #f59e0b;border-radius:8px;padding:10px;font-size:12px;font-weight:600;margin-bottom:12px">' +
         'This key is shown once and will not be shown again. Paste it only into the assistant\'s own secure field for a key or token, never into a chat. ' +
         'If it is lost, withdraw it and make a new one.</div>' +
@@ -13821,7 +13821,8 @@
   //  in the bag with the till's prices and bill (shown as given, never worked out here), and the marks sent to the
   //  till as the person (contract 1.3.0): arrival time (a plan of one stop), out, delivered (ID checked; cash or
   //  card at a door order), could not deliver. A plan an assistant proposed waits above the run: Use this plan sends
-  //  it to the till, Dismiss sends nothing (ADR-0057).
+  //  it to the till, Dismiss sends nothing (ADR-0057). Change the order (1.4.0): a door order that is out, part of it
+  //  left with the driver; the till's new bill is shown before anything changes.
   const deliveryState_ = { day: null, data: null };
   function deliveryTime_(iso) { return iso ? new Date(iso).toLocaleTimeString('en-CA', { timeZone: 'America/Toronto', hour: 'numeric', minute: '2-digit' }) : ''; }
   function deliveryCollect_(d) {
@@ -13890,6 +13891,11 @@
     }
     return h + '</div>';
   }
+  /** A change at the door (1.4.0): only a door order, only while it is out; an order paid by e-Transfer never. */
+  function deliveryCanChange_(d) {
+    const c = d.collect || {};
+    return !d.outcome && d.websiteState === 'out' && d.paid !== true && !!c.method && c.method !== 'none' && Array.isArray(d.contents) && d.contents.length > 0;
+  }
   function deliveryCardHTML_(d) {
     const a = d.address;
     const c = d.customer;
@@ -13916,6 +13922,7 @@
       const row = ['<button class="payroll-btn payroll-btn-secondary" data-dl-eta="' + esc(d.id) + '" style="flex:1">' + (d.eta || d.arrivalAt ? 'Change arrival time' : 'Set arrival time') + '</button>'];
       if (!isOut) row.push('<button class="payroll-btn payroll-btn-primary" data-dl-out="' + esc(d.id) + '" style="flex:1">Out for delivery</button>');
       h += '<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">' + row.join('') + '</div>';
+      if (deliveryCanChange_(d)) h += '<button class="payroll-btn payroll-btn-secondary" data-dl-change="' + esc(d.id) + '" style="width:100%;margin-top:8px">Change the order</button>';
       h += '<div style="display:flex;gap:8px;margin-top:8px">' +
         '<button class="payroll-btn payroll-btn-secondary" data-dl-fail="' + esc(d.id) + '" style="flex:1">Could not deliver</button>' +
         '<button class="payroll-btn ' + (isOut ? 'payroll-btn-primary' : 'payroll-btn-secondary') + '" data-dl-done="' + esc(d.id) + '" style="flex:1">Delivered</button>' +
@@ -14019,6 +14026,7 @@
     view.querySelectorAll('[data-dl-done]').forEach(b => { b.onclick = () => { haptic(); openDeliveryCollected_(byId(b.dataset.dlDone), got => act('rpcMarkDelivered', Object.assign({ deliveryId: b.dataset.dlDone }, got), 'Delivered.')); }; });
     view.querySelectorAll('[data-dl-fail]').forEach(b => { b.onclick = () => { haptic(); openDeliveryFailed_(byId(b.dataset.dlFail), got => act('rpcMarkDeliveryFailed', Object.assign({ deliveryId: b.dataset.dlFail }, got), 'Recorded: could not deliver.')); }; });
     view.querySelectorAll('[data-dl-eta]').forEach(b => { b.onclick = () => { haptic(); openDeliveryEta_(byId(b.dataset.dlEta), (eta, tapKey) => act('rpcSetDeliveryEta', { deliveryId: b.dataset.dlEta, eta, tapKey }, 'Arrival time set: the till emails the customer.')); }; });
+    view.querySelectorAll('[data-dl-change]').forEach(b => { b.onclick = () => { haptic(); openDeliveryChange_(byId(b.dataset.dlChange), () => reload(true)); }; });
     const decide = async (planId, use, btn) => {
       haptic();
       if (btn) btn.disabled = true;
@@ -14211,6 +14219,79 @@
       if (!when) { $('dlEtaErr').textContent = 'Pick a time, or tap one of the buttons above.'; return; }
       send(when);
     };
+  }
+  /**
+   * A change at the door (1.4.0): the customer does not want part of the order. Quantities only go down; the till's
+   * new bill is shown first (a discount can fall away), and nothing changes until Make the change. An unanswered
+   * change keeps the sheet open: the same tap again is safe.
+   */
+  function openDeliveryChange_(d, done) {
+    if (!d) return;
+    const keep = {};
+    d.contents.forEach(l => { keep[l.line] = l.qty; });
+    const picked = () => d.contents.filter(l => keep[l.line] < l.qty).map(l => ({ line: l.line, qty: keep[l.line] }));
+    const fail = (e) => {
+      if (e.message && e.message.indexOf('NOT_LOGGED_IN') !== -1) { handleRpcError(e); return; }
+      $('dlChangeErr').textContent = deliveryErr_(e);
+    };
+    const errHTML = '<div id="dlChangeErr" style="color:#b91c1c;font-size:13px;margin-top:8px"></div>';
+    const ask = () => {
+      const step = (what, l, sign, words) => '<button class="payroll-btn payroll-btn-secondary" data-dl-' + what + '="' + l.line + '" aria-label="' + esc(words + ' ' + l.name) + '" style="flex:0 0 44px;min-height:44px;font-size:20px;padding:0">' + sign + '</button>';
+      openSheet({
+        title: 'Change the order',
+        subtitle: d.orderCode,
+        bodyHTML: '<div style="font-size:13px;margin-bottom:10px">Set how many the customer keeps. 0 leaves it with you. Nothing can be added or swapped.</div>' +
+          d.contents.map(l => '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid #e2e4ea"><div style="flex:1;min-width:0;font-size:14px;overflow-wrap:anywhere">' + esc(l.name + (l.flavour ? ' (' + l.flavour + ')' : '')) +
+            '<div style="font-size:12px;color:#6a6e79">Ordered ' + esc(l.qty) + '</div></div>' + step('less', l, '−', 'One fewer') +
+            '<strong id="dlKeep' + l.line + '" aria-live="polite" style="flex:0 0 28px;text-align:center;font-size:17px">' + esc(keep[l.line]) + '</strong>' + step('more', l, '+', 'One more') + '</div>').join('') + errHTML,
+        actionsHTML: '<button class="sheet-cancel" onclick="closeSheet()">Cancel</button><button class="btn-primary" id="dlChangeGo">Show the new bill</button>',
+      });
+      const move = (line, by) => {
+        haptic();
+        const l = d.contents.find(x => String(x.line) === String(line));
+        keep[l.line] = Math.max(0, Math.min(l.qty, keep[l.line] + by));
+        $('dlKeep' + l.line).textContent = String(keep[l.line]);
+        $('dlChangeErr').textContent = '';
+      };
+      document.querySelectorAll('[data-dl-less]').forEach(b => { b.onclick = () => move(b.dataset.dlLess, -1); });
+      document.querySelectorAll('[data-dl-more]').forEach(b => { b.onclick = () => move(b.dataset.dlMore, 1); });
+      $('dlChangeGo').onclick = async () => {
+        const lines = picked();
+        if (!lines.length) { $('dlChangeErr').textContent = 'Lower a quantity first, with the − button.'; return; }
+        if (d.contents.every(l => keep[l.line] === 0)) { $('dlChangeErr').textContent = 'If they want none of it, use Could not deliver.'; return; }
+        haptic();
+        const b = $('dlChangeGo');
+        b.disabled = true;
+        b.textContent = 'Asking the till…';
+        try { show(lines, await call('rpcChangeDelivery', state.token, { deliveryId: d.id, lines, preview: true })); }
+        catch (e) { fail(e); b.disabled = false; b.textContent = 'Show the new bill'; }
+      };
+    };
+    const show = (lines, r) => {
+      openSheet({
+        title: 'The new bill',
+        subtitle: d.orderCode,
+        bodyHTML: '<div style="font-size:15px;font-weight:700">Collect ' + esc(money(r.collect.amount)) + ' <span style="font-weight:400;color:#6a6e79">instead of ' + esc(money(d.collect.amount)) + '</span></div>' +
+          deliveryBagHTML_({ contents: r.contents, bill: r.bill }) +
+          '<div style="font-size:12px;color:#92400e;margin-top:10px">Show the customer this bill. Nothing has changed yet.</div>' + errHTML,
+        actionsHTML: '<button class="sheet-cancel" id="dlChangeBack">Back</button><button class="btn-primary" id="dlChangeMake">Make the change</button>',
+      });
+      $('dlChangeBack').onclick = () => { haptic(); ask(); };
+      $('dlChangeMake').onclick = async () => {
+        haptic();
+        const b = $('dlChangeMake');
+        b.disabled = true;
+        b.textContent = 'Changing…';
+        $('dlChangeErr').textContent = '';
+        try {
+          const made = await call('rpcChangeDelivery', state.token, { deliveryId: d.id, lines, preview: false });
+          closeSheet();
+          toast('Order changed. Collect ' + money(made.collect.amount) + ' now.', 'success');
+          done();
+        } catch (e) { fail(e); b.disabled = false; b.textContent = 'Make the change'; }
+      };
+    };
+    ask();
   }
   /** Delivered: the amount is the order's total (the till's rule), so the driver only says cash or card; nothing for one already paid. */
   function openDeliveryCollected_(d, done) {

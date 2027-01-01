@@ -14,7 +14,7 @@ const t = H.suite('Deliveries: the till\'s orders of a day, with the arrival tim
 
 const HOSTILE = '<img src=x onerror="alert(1)">';
 const NEEDED = ['esc', 'money', 'plainRpcMessage_', 'rpcCodeOf_', 'deliveryTime_', 'deliveryCollect_', 'deliveryStatus_', 'deliveryAddress_', 'deliveryMapsUrl_', 'deliveryEtaAt_',
-  'deliveryErr_', 'deliveryTel_', 'deliveryBagHTML_', 'deliveryPlanHTML_', 'deliveryPlanResultWords_', 'deliveryTapKey_', 'deliveryCardHTML_', 'deliveryDayNavHTML_', 'deliveryShiftDay_', 'loadDeliveriesTab', 'wireDeliveries_', 'openDeliveryFailed_', 'openDeliveryEta_', 'openDeliveryCollected_'];
+  'deliveryErr_', 'deliveryTel_', 'deliveryBagHTML_', 'deliveryPlanHTML_', 'deliveryPlanResultWords_', 'deliveryTapKey_', 'deliveryCanChange_', 'openDeliveryChange_', 'deliveryCardHTML_', 'deliveryDayNavHTML_', 'deliveryShiftDay_', 'loadDeliveriesTab', 'wireDeliveries_', 'openDeliveryFailed_', 'openDeliveryEta_', 'openDeliveryCollected_'];
 const ID = '33333333-cccc-4ccc-8ccc-000000000001';
 const dl = (o) => Object.assign({
   id: ID, orderCode: 'R261127-7K2M', day: '2026-11-27', placedAt: '2026-11-27T14:10:00.000Z', arrivalAt: '2026-11-27T23:30:00.000Z', websiteState: 'accepted',
@@ -165,7 +165,49 @@ H.uiScripts().forEach(([label, js]) => {
     const eta = w.calls.filter(c => c[0] === 'rpcSetDeliveryEta').map(c => c[2])[0];
     t.ok(label + ': Set the arrival time sends the time and a tap key', eta && eta.deliveryId === ID && typeof eta.eta === 'string' && /^tap-[0-9a-f]{20}$/.test(eta.tapKey));
   };
-  t.pending = (t.pending || []).concat([planFlow()]);
+  // ── A change at the door (contract 1.4.0) ──
+  {
+    const w = world({});
+    const has = o => /data-dl-change=/.test(fn(w, 'deliveryCardHTML_')(dl(o)));
+    t.eq(label + ': Change the order is offered only for a door order that is out, with its lines: not accepted, paid, done, or without contents',
+      [has({ websiteState: 'out' }), has({}), has({ websiteState: 'out', paid: true, collect: { amount: 0, method: 'none' } }), has({ websiteState: 'out', outcome: { kind: 'delivered', at: 'x', by: 'S_002', reason: null, note: null, collected: null } }), has({ websiteState: 'out', contents: null })],
+      [true, false, false, false, false]);
+  }
+  const changeFlow = async () => {
+    const bill = { subtotal: 28.99, discount: 0, delivery_fee: 4, hst: 4.29, total: 37.28, payment: 'cash_door', paid: false };
+    const contents = [{ line: 1, name: 'Fictional Juice 10ml', flavour: 'Mango Ice', qty: 1, unitPrice: 9.99, lineTotal: 9.99 }, { line: 2, name: 'Fictional Pod', flavour: null, qty: 1, unitPrice: 19, lineTotal: 19 }];
+    const order = dl({ websiteState: 'out', contents: [{ line: 1, name: HOSTILE, flavour: 'Mango Ice', qty: 2, unitPrice: 9.99, lineTotal: 19.98 }, { line: 2, name: 'Fictional Pod', flavour: null, qty: 1, unitPrice: 19, lineTotal: 19 }] });
+    const answers = { rpcGetDeliveries: { day: '2026-11-27', deliveries: [order], plans: [] }, rpcChangeDelivery: (a) => ({ order: 'R261127-7K2M', preview: !!a[1].preview, changed: true, contents, bill, collect: { amount: 37.28, method: 'cash' }, delivery: null }) };
+    const w = world(answers);
+    const sent = () => w.calls.filter(c => c[0] === 'rpcChangeDelivery').map(c => c[2]);
+    const top = () => w.sheets[w.sheets.length - 1];
+    const press = (what, line) => w.sheetEls['[data-dl-' + what + ']'].find(x => x.dataset[what === 'less' ? 'dlLess' : 'dlMore'] === String(line)).onclick();
+    await fn(w, 'loadDeliveriesTab')();
+    w.views['view-deliveries'].wired['[data-dl-change]'][0].onclick();
+    t.ok(label + ': the sheet lists each line with its quantity, escaped, and says nothing can be added', /Mango Ice/.test(top().bodyHTML) && top().bodyHTML.indexOf('<img') === -1 && /nothing can be added/i.test(top().bodyHTML));
+    await w.fields.dlChangeGo.onclick();
+    t.eq(label + ': nothing lowered: said, nothing sent', [w.fields.dlChangeErr.textContent, sent()], ['Lower a quantity first, with the − button.', []]);
+    press('more', 1);
+    press('less', 1); press('less', 1); press('less', 1);
+    t.eq(label + ': a quantity stops at 0', w.fields['dlKeep1'].textContent, '0');
+    press('less', 2);
+    await w.fields.dlChangeGo.onclick();
+    t.eq(label + ': everything refused is not a change: Could not deliver is named, nothing sent', [/use Could not deliver/.test(w.fields.dlChangeErr.textContent), sent()], [true, []]);
+    press('more', 2); press('more', 2); press('more', 1); press('more', 1); press('more', 1); press('less', 1);
+    t.eq(label + ': a quantity never goes above what was ordered', [w.fields['dlKeep1'].textContent, w.fields['dlKeep2'].textContent], ['1', '1']);
+    await w.fields.dlChangeGo.onclick();
+    t.eq(label + ': the new bill is asked for first, naming only the line that changes', sent(), [{ deliveryId: ID, lines: [{ line: 1, qty: 1 }], preview: true }]);
+    t.ok(label + ': the till\'s new bill is shown, and what to collect now instead of before; not made yet', /\$37\.28/.test(top().bodyHTML) && /instead of \$44\.07/.test(top().bodyHTML) && /Nothing has changed yet/.test(top().bodyHTML));
+    const closedBefore = w.closed;
+    answers.rpcChangeDelivery = new Error('The till did not answer, so the change may or may not have been made. Tap Make the change again: it is never made twice.');
+    await w.fields.dlChangeMake.onclick();
+    t.eq(label + ': an unanswered change keeps the sheet open, says so, and the button works again', [w.closed, /may or may not have been made/.test(w.fields.dlChangeErr.textContent), w.fields.dlChangeMake.disabled], [closedBefore, true, false]);
+    answers.rpcChangeDelivery = () => ({ order: 'R261127-7K2M', preview: false, changed: false, contents, bill, collect: { amount: 37.28, method: 'cash' }, delivery: null });
+    await w.fields.dlChangeMake.onclick();
+    t.eq(label + ': making the change sends the same lines without preview, and the toast says what to collect now', [sent().slice(-1)[0], w.toasts.slice(-1)[0]], [{ deliveryId: ID, lines: [{ line: 1, qty: 1 }], preview: false }, ['Order changed. Collect $37.28 now.', 'success']]);
+    t.ok(label + ': the list is drawn again after a change', w.calls[w.calls.length - 1][0] === 'rpcGetDeliveries');
+  };
+  t.pending = (t.pending || []).concat([planFlow(), changeFlow()]);
 
   // ── The screen and the marks ──
   const flow = async () => {

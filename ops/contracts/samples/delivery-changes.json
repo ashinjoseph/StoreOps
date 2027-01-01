@@ -1,0 +1,530 @@
+{
+  "note": "Recorded answers of POST /ops/v1/deliveries/{order}/change (contract 1.4.0) from the till side's database proof (tests/db/ops-api.proof.mjs, section 8e). Invented customers, addresses and 555 numbers only. The discount in \"preview\" and \"changed\" comes from a stand-in for the till's pricing engine (10% off the products that are left): the real engine applies the shop's own promotions.",
+  "recorded_on": "2026-12-30",
+  "cases": {
+    "preview": {
+      "what": "The new bill, before anything changes: 2 of line 1 lowered to 1",
+      "request": "POST /ops/v1/deliveries/R261230-SM05/change",
+      "request_body": {
+        "store_id": "00000000-0000-4000-b000-0000000000a2",
+        "by": {
+          "staff_id": "00000000-0000-4000-8000-00000000c0a1"
+        },
+        "preview": true,
+        "lines": [
+          {
+            "line": 1,
+            "qty": 1
+          }
+        ]
+      },
+      "status": 200,
+      "body": {
+        "order": "R261230-SM05",
+        "changed": true,
+        "preview": true,
+        "delivery": {
+          "eta": "2026-12-30T06:54:58Z",
+          "bill": {
+            "hst": 2.99,
+            "paid": false,
+            "total": 25.99,
+            "payment": "cash_door",
+            "discount": 2,
+            "subtotal": 20,
+            "delivery_fee": 5
+          },
+          "city": "Toronto",
+          "note": "Front desk.",
+          "paid": false,
+          "unit": "Unit 9",
+          "items": 2,
+          "order": "R261230-SM05",
+          "state": "out",
+          "out_at": "2026-12-30T06:04:59Z",
+          "street": "12 Invented Crescent",
+          "contents": [
+            {
+              "qty": 1,
+              "sku": "YV-90001",
+              "line": 1,
+              "name": "Invented flavour",
+              "line_total": 10,
+              "unit_price": 10
+            },
+            {
+              "qty": 1,
+              "sku": "YV-90001",
+              "line": 2,
+              "name": "Another invented flavour",
+              "line_total": 10,
+              "unit_price": 10
+            }
+          ],
+          "failed_at": null,
+          "placed_at": "2026-12-30T05:39:59Z",
+          "to_collect": {
+            "amount": 25.99,
+            "method": "cash"
+          },
+          "postal_code": "M1R 0A1",
+          "business_day": "2026-12-30",
+          "cancelled_at": null,
+          "delivered_at": null,
+          "customer_name": "Juno Example",
+          "failed_reason": null,
+          "customer_phone": "416-555-0161"
+        }
+      }
+    },
+    "changed": {
+      "what": "The same request without preview: the change is made",
+      "request": "POST /ops/v1/deliveries/R261230-SM05/change",
+      "request_body": {
+        "store_id": "00000000-0000-4000-b000-0000000000a2",
+        "by": {
+          "staff_id": "00000000-0000-4000-8000-00000000c0a1"
+        },
+        "lines": [
+          {
+            "line": 1,
+            "qty": 1
+          }
+        ]
+      },
+      "status": 200,
+      "body": {
+        "order": "R261230-SM05",
+        "changed": true,
+        "preview": false,
+        "delivery": {
+          "eta": "2026-12-30T06:54:58Z",
+          "bill": {
+            "hst": 2.99,
+            "paid": false,
+            "total": 25.99,
+            "payment": "cash_door",
+            "discount": 2,
+            "subtotal": 20,
+            "delivery_fee": 5
+          },
+          "city": "Toronto",
+          "note": "Front desk.",
+          "paid": false,
+          "unit": "Unit 9",
+          "items": 2,
+          "order": "R261230-SM05",
+          "state": "out",
+          "out_at": "2026-12-30T06:04:59Z",
+          "street": "12 Invented Crescent",
+          "contents": [
+            {
+              "qty": 1,
+              "sku": "YV-90001",
+              "line": 1,
+              "name": "Invented flavour",
+              "line_total": 10,
+              "unit_price": 10
+            },
+            {
+              "qty": 1,
+              "sku": "YV-90001",
+              "line": 2,
+              "name": "Another invented flavour",
+              "line_total": 10,
+              "unit_price": 10
+            }
+          ],
+          "failed_at": null,
+          "placed_at": "2026-12-30T05:39:59Z",
+          "to_collect": {
+            "amount": 25.99,
+            "method": "cash"
+          },
+          "postal_code": "M1R 0A1",
+          "business_day": "2026-12-30",
+          "cancelled_at": null,
+          "delivered_at": null,
+          "customer_name": "Juno Example",
+          "failed_reason": null,
+          "customer_phone": "416-555-0161"
+        }
+      }
+    },
+    "already_as_asked": {
+      "what": "The same request again: nothing is changed twice",
+      "request": "POST /ops/v1/deliveries/R261230-SM05/change",
+      "request_body": {
+        "store_id": "00000000-0000-4000-b000-0000000000a2",
+        "by": {
+          "staff_id": "00000000-0000-4000-8000-00000000c0a1"
+        },
+        "lines": [
+          {
+            "line": 1,
+            "qty": 1
+          }
+        ]
+      },
+      "status": 200,
+      "body": {
+        "order": "R261230-SM05",
+        "changed": false,
+        "preview": false,
+        "delivery": {
+          "eta": "2026-12-30T06:54:58Z",
+          "bill": {
+            "hst": 2.99,
+            "paid": false,
+            "total": 25.99,
+            "payment": "cash_door",
+            "discount": 2,
+            "subtotal": 20,
+            "delivery_fee": 5
+          },
+          "city": "Toronto",
+          "note": "Front desk.",
+          "paid": false,
+          "unit": "Unit 9",
+          "items": 2,
+          "order": "R261230-SM05",
+          "state": "out",
+          "out_at": "2026-12-30T06:04:59Z",
+          "street": "12 Invented Crescent",
+          "contents": [
+            {
+              "qty": 1,
+              "sku": "YV-90001",
+              "line": 1,
+              "name": "Invented flavour",
+              "line_total": 10,
+              "unit_price": 10
+            },
+            {
+              "qty": 1,
+              "sku": "YV-90001",
+              "line": 2,
+              "name": "Another invented flavour",
+              "line_total": 10,
+              "unit_price": 10
+            }
+          ],
+          "failed_at": null,
+          "placed_at": "2026-12-30T05:39:59Z",
+          "to_collect": {
+            "amount": 25.99,
+            "method": "cash"
+          },
+          "postal_code": "M1R 0A1",
+          "business_day": "2026-12-30",
+          "cancelled_at": null,
+          "delivered_at": null,
+          "customer_name": "Juno Example",
+          "failed_reason": null,
+          "customer_phone": "416-555-0161"
+        }
+      }
+    },
+    "line_removed": {
+      "what": "A second change: line 2 removed (qty 0); line 1 keeps its number",
+      "request": "POST /ops/v1/deliveries/R261230-SM05/change",
+      "request_body": {
+        "store_id": "00000000-0000-4000-b000-0000000000a2",
+        "by": {
+          "staff_id": "00000000-0000-4000-8000-00000000c0a1"
+        },
+        "lines": [
+          {
+            "line": 2,
+            "qty": 0
+          }
+        ]
+      },
+      "status": 200,
+      "body": {
+        "order": "R261230-SM05",
+        "changed": true,
+        "preview": false,
+        "delivery": {
+          "eta": "2026-12-30T06:54:58Z",
+          "bill": {
+            "hst": 1.95,
+            "paid": false,
+            "total": 16.95,
+            "payment": "cash_door",
+            "discount": 0,
+            "subtotal": 10,
+            "delivery_fee": 5
+          },
+          "city": "Toronto",
+          "note": "Front desk.",
+          "paid": false,
+          "unit": "Unit 9",
+          "items": 1,
+          "order": "R261230-SM05",
+          "state": "out",
+          "out_at": "2026-12-30T06:04:59Z",
+          "street": "12 Invented Crescent",
+          "contents": [
+            {
+              "qty": 1,
+              "sku": "YV-90001",
+              "line": 1,
+              "name": "Invented flavour",
+              "line_total": 10,
+              "unit_price": 10
+            }
+          ],
+          "failed_at": null,
+          "placed_at": "2026-12-30T05:39:59Z",
+          "to_collect": {
+            "amount": 16.95,
+            "method": "cash"
+          },
+          "postal_code": "M1R 0A1",
+          "business_day": "2026-12-30",
+          "cancelled_at": null,
+          "delivered_at": null,
+          "customer_name": "Juno Example",
+          "failed_reason": null,
+          "customer_phone": "416-555-0161"
+        }
+      }
+    },
+    "quantity_raised": {
+      "what": "A quantity can only go down",
+      "request": "POST /ops/v1/deliveries/R261230-SM05/change",
+      "request_body": {
+        "store_id": "00000000-0000-4000-b000-0000000000a2",
+        "by": {
+          "staff_id": "00000000-0000-4000-8000-00000000c0a1"
+        },
+        "lines": [
+          {
+            "line": 1,
+            "qty": 2
+          }
+        ]
+      },
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "rejected",
+          "message": "Line 1: the order has 1. A quantity can only be lowered at the door; nothing can be added."
+        }
+      }
+    },
+    "line_not_there": {
+      "what": "A line that is not (or no longer) in the order, with a quantity to keep",
+      "request": "POST /ops/v1/deliveries/R261230-SM05/change",
+      "request_body": {
+        "store_id": "00000000-0000-4000-b000-0000000000a2",
+        "by": {
+          "staff_id": "00000000-0000-4000-8000-00000000c0a1"
+        },
+        "lines": [
+          {
+            "line": 2,
+            "qty": 1
+          }
+        ]
+      },
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "rejected",
+          "message": "Line 2 is not in this order. Read the delivery again."
+        }
+      }
+    },
+    "everything_removed": {
+      "what": "Removing everything is not a change: that is could not deliver",
+      "request": "POST /ops/v1/deliveries/R261230-SM05/change",
+      "request_body": {
+        "store_id": "00000000-0000-4000-b000-0000000000a2",
+        "by": {
+          "staff_id": "00000000-0000-4000-8000-00000000c0a1"
+        },
+        "lines": [
+          {
+            "line": 1,
+            "qty": 0
+          }
+        ]
+      },
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "rejected",
+          "message": "Removing everything is not a change: mark the delivery could not deliver."
+        }
+      }
+    },
+    "paid_by_e_transfer": {
+      "what": "An order paid by e-Transfer cannot be changed at the door (a preview is refused too)",
+      "request": "POST /ops/v1/deliveries/R261230-SM06/change",
+      "request_body": {
+        "store_id": "00000000-0000-4000-b000-0000000000a2",
+        "by": {
+          "staff_id": "00000000-0000-4000-8000-00000000c0a1"
+        },
+        "preview": true,
+        "lines": [
+          {
+            "line": 1,
+            "qty": 1
+          }
+        ]
+      },
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "rejected",
+          "message": "This order was paid by e-Transfer, so it cannot be changed at the door. Deliver it whole, or mark it could not deliver."
+        }
+      }
+    },
+    "not_out": {
+      "what": "A delivery that is not out yet",
+      "request": "POST /ops/v1/deliveries/R261230-SM07/change",
+      "request_body": {
+        "store_id": "00000000-0000-4000-b000-0000000000a2",
+        "by": {
+          "staff_id": "00000000-0000-4000-8000-00000000c0a1"
+        },
+        "lines": [
+          {
+            "line": 1,
+            "qty": 1
+          }
+        ]
+      },
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "rejected",
+          "message": "This delivery is accepted: an order is changed at the door only while it is out for delivery."
+        }
+      }
+    },
+    "delivered": {
+      "what": "A delivery that is delivered already",
+      "request": "POST /ops/v1/deliveries/R261230-DC04/change",
+      "request_body": {
+        "store_id": "00000000-0000-4000-b000-0000000000a2",
+        "by": {
+          "staff_id": "00000000-0000-4000-8000-00000000c0a1"
+        },
+        "lines": [
+          {
+            "line": 1,
+            "qty": 1
+          }
+        ]
+      },
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "rejected",
+          "message": "This delivery is delivered: an order is changed at the door only while it is out for delivery."
+        }
+      }
+    },
+    "a_pickup": {
+      "what": "An order that is a pickup",
+      "request": "POST /ops/v1/deliveries/R261215-DV14/change",
+      "request_body": {
+        "store_id": "00000000-0000-4000-b000-0000000000a2",
+        "by": {
+          "staff_id": "00000000-0000-4000-8000-00000000c0a1"
+        },
+        "lines": [
+          {
+            "line": 1,
+            "qty": 1
+          }
+        ]
+      },
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "rejected",
+          "message": "This order is a pickup, not a delivery."
+        }
+      }
+    },
+    "person_not_allowed": {
+      "what": "A person who may not act on deliveries in this store",
+      "request": "POST /ops/v1/deliveries/R261230-SM05/change",
+      "request_body": {
+        "store_id": "00000000-0000-4000-b000-0000000000a2",
+        "by": {
+          "staff_id": "00000000-0000-4000-8000-00000000c0a2"
+        },
+        "lines": [
+          {
+            "line": 1,
+            "qty": 0
+          }
+        ]
+      },
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "rejected",
+          "message": "by.staff_id: that person may not act on deliveries in this store."
+        }
+      }
+    },
+    "not_this_store": {
+      "what": "An order that is not this store's",
+      "request": "POST /ops/v1/deliveries/R261229-PL06/change",
+      "request_body": {
+        "store_id": "00000000-0000-4000-b000-0000000000a2",
+        "by": {
+          "staff_id": "00000000-0000-4000-8000-00000000c0a1"
+        },
+        "lines": [
+          {
+            "line": 1,
+            "qty": 1
+          }
+        ]
+      },
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "not_found",
+          "message": "There is no such order in this store."
+        }
+      }
+    },
+    "wrong_shape": {
+      "what": "A line named twice",
+      "request": "POST /ops/v1/deliveries/R261230-SM05/change",
+      "request_body": {
+        "store_id": "00000000-0000-4000-b000-0000000000a2",
+        "by": {
+          "staff_id": "00000000-0000-4000-8000-00000000c0a1"
+        },
+        "lines": [
+          {
+            "line": 1,
+            "qty": 1
+          },
+          {
+            "line": 1,
+            "qty": 0
+          }
+        ]
+      },
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "bad_request",
+          "message": "lines: each line once."
+        }
+      }
+    }
+  }
+}

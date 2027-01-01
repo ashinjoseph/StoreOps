@@ -66,7 +66,7 @@ to call `fetch` for itself.
   [ADR-0057](0057-delivery-plans-and-marks-go-to-the-till.md)): two writes, each a
   button a person presses, `POST /delivery-plans` and
   `POST /deliveries/{order}/mark`; every read is still a GET, and a test pins the
-  two paths.
+  paths. *Jan 1, 2027* (contract 1.4.0): a third, `POST /deliveries/{order}/change`.
 - **A fake till built from the contract** (`ops/src/till/fake.ts`) serves the
   GET endpoints from fictional data, with switches for every failure, so no
   test ever calls the real till.

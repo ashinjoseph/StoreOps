@@ -46,11 +46,15 @@ let till: FakeTill;
 let outbound: string[] = [];
 /** When set, the till answers 404 for /deliveries: it does not offer the call yet. */
 let notOffered = false;
+/** When set, the till does what a POST asks and its answer is lost on the way back. */
+let loseAnswer = false;
 const fetchBoth: typeof fetch = async (input, init) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
   outbound.push(url);
   if (notOffered && new URL(url).pathname.endsWith("/deliveries")) return new Response(JSON.stringify({ error: { code: "not_found", message: "no such endpoint" } }), { status: 404, headers: { "content-type": "application/json" } });
-  return till.fetch(input, init);
+  const res = await till.fetch(input, init);
+  if (loseAnswer && init?.method === "POST") throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNRESET" } });
+  return res;
 };
 
 const contract = parseRpcContract(
@@ -101,6 +105,7 @@ beforeEach(async () => {
   }
   outbound = [];
   notOffered = false;
+  loseAnswer = false;
 });
 
 const RO = FAKE_ORDERS.rowanToday; // accepted: collect $44.07 in cash, 3 units, expected 6:30 p.m.
@@ -189,8 +194,8 @@ describe("2. the marks and the arrival time go to the till, as the person who pr
   it("contents and bill are read and shown as the till gave them, never worked out again", async () => {
     const r = (await ok("rpcGetDeliveries", "tok-manager", { day: DAY })).deliveries.find((d: any) => d.orderCode === RO);
     expect(r.contents).toEqual([
-      { line: 0, name: "Fictional Juice 10ml", flavour: "Mango Ice", qty: 2, unitPrice: 9.99, lineTotal: 19.98 },
-      { line: 1, name: "Fictional Pod", flavour: null, qty: 1, unitPrice: 19, lineTotal: 19 },
+      { line: 1, name: "Fictional Juice 10ml", flavour: "Mango Ice", qty: 2, unitPrice: 9.99, lineTotal: 19.98 },
+      { line: 2, name: "Fictional Pod", flavour: null, qty: 1, unitPrice: 19, lineTotal: 19 },
     ]);
     expect(r.bill).toEqual({ subtotal: 38.98, discount: 3.98, delivery_fee: 4, hst: 5.07, total: 44.07, payment: "cash_door", paid: false });
     expect(JSON.stringify(r)).not.toContain("sku");
@@ -305,6 +310,84 @@ describe("2. the marks and the arrival time go to the till, as the person who pr
     TOKENS["tok-cleo"] = (await createSession(db, "S_003", Config.fromRows([]), new Date(NOW.getTime() - 60_000))).token;
     expect((await ok("rpcMarkDeliveryOut", "tok-cleo", { deliveryId: R })).out.by).toBe("S_003");
     expect((posts()[0]!.body as any).by.staff_id).toBe(FAKE_PEOPLE.maya.staff_id);
+  });
+});
+
+describe("2b. a change at the door (contract 1.4.0): only down, previewed first, priced by the till", () => {
+  const posts = () => till.requests.filter((q) => q.method === "POST");
+  const change = (deliveryId: string, lines: unknown, preview?: boolean) => ({ deliveryId, lines, ...(preview === undefined ? {} : { preview }) });
+  let R = "";
+  beforeEach(async () => {
+    await ok("rpcRefreshDeliveries", "tok-admin");
+    R = await idOf(RO);
+    await ok("rpcMarkDeliveryOut", "tok-manager", { deliveryId: R });
+    till.requests.length = 0;
+    till.emails.length = 0;
+  });
+
+  it("a preview shows the till's new bill and changes nothing, here or at the till (the take-two discount falls away)", async () => {
+    const p = await ok("rpcChangeDelivery", "tok-manager", change(R, [{ line: 1, qty: 1 }], true));
+    expect(p).toMatchObject({ order: RO, preview: true, changed: true, collect: { amount: 37.28, method: "cash" }, bill: { subtotal: 28.99, discount: 0, delivery_fee: 4, hst: 4.29, total: 37.28 } });
+    expect(p.contents.map((l: any) => [l.line, l.qty, l.lineTotal])).toEqual([[1, 1, 9.99], [2, 1, 19]]);
+    expect(JSON.stringify(p)).not.toMatch(/Rowan|416-555|Example Street|sku/);
+    expect(posts().map((q) => [new URL(q.url).pathname, q.body])).toEqual([[`/ops/v1/deliveries/${RO}/change`, { store_id: FAKE_STORE_ID, by: { staff_id: FAKE_PEOPLE.daniel.staff_id }, preview: true, lines: [{ line: 1, qty: 1 }] }]]);
+    expect(onTill(RO).bill!.total).toBe(44.07);
+    expect([Number((await delivery(RO)).collect_amount), (await customer(RO)).bill.total]).toEqual([44.07, 44.07]);
+    expect(await db.query("select 1 from ops.audit_log where action = 'delivery.changed'")).toEqual([]);
+  });
+
+  it("the change is made at the till as the person, kept here, audited without what was bought; Delivered then records the new total; no email for the change", async () => {
+    const c = await ok("rpcChangeDelivery", "tok-manager", change(R, [{ line: 1, qty: 1 }]));
+    expect([c.preview, c.changed, c.collect, c.delivery.bill.total, c.delivery.itemCount]).toEqual([false, true, { amount: 37.28, method: "cash" }, 37.28, 2]);
+    expect(till.emails).toEqual([]);
+    // Again, a second change: line 1 removed; line 2 keeps its number.
+    const c2 = await ok("rpcChangeDelivery", "tok-manager", change(R, [{ line: 1, qty: 0 }]));
+    expect(c2.delivery.contents.map((l: any) => [l.line, l.qty])).toEqual([[2, 1]]);
+    const rows = await db.query<any>("select actor_id, before, after from ops.audit_log where action = 'delivery.changed' order by seq");
+    expect(rows.map((r: any) => [r.actor_id, JSON.parse(r.before), JSON.parse(r.after)])).toEqual([
+      ["S_002", { total: 44.07 }, { order: RO, total: 37.28, lines: [{ line: 1, from: 2, to: 1 }] }],
+      ["S_002", { total: 37.28 }, { order: RO, total: 25.99, lines: [{ line: 1, from: 1, to: 0 }] }],
+    ]);
+    expect(JSON.stringify(await owner.query("select * from ops.audit_log"))).not.toMatch(/Fictional Juice|Fictional Pod|Rowan Example|Example Street/);
+    expect((await ok("rpcMarkDelivered", "tok-manager", { deliveryId: R, paidMethod: "cash" })).outcome.collected).toEqual({ amount: 25.99, method: "cash" });
+  });
+
+  it("the till's refusals in its own words; ours before anything is sent: paid by e-Transfer, not out yet, a wrong shape", async () => {
+    const say = async (id: string, lines: unknown, preview = true) => (await call("rpcChangeDelivery", "tok-manager", change(id, lines, preview))).message;
+    expect(await say(R, [{ line: 1, qty: 3 }])).toBe("Line 1: the order has 2. A quantity can only be lowered at the door; nothing can be added.");
+    expect(await say(R, [{ line: 9, qty: 1 }])).toBe("Line 9 is not in this order. Read the delivery again.");
+    expect(await say(R, [{ line: 1, qty: 0 }, { line: 2, qty: 0 }])).toBe("Removing everything is not a change: mark the delivery could not deliver.");
+    const sent = posts().length;
+    for (const bad of [[], "all", [{ line: 1 }], [{ line: 1, qty: -1 }], [{ line: 1, qty: 1.5 }], [{ line: 1, qty: 1 }, { line: 1, qty: 0 }]]) expect(await say(R, bad), JSON.stringify(bad)).toMatch(/Say which lines change/);
+    expect(await say(await idOf(RT), [{ line: 1, qty: 0 }])).toMatch(/changed at the door only while it is out for delivery/);
+    Object.assign(onTill(IO), { state: "out", eta: "2026-11-27T23:45:00Z" });
+    await ok("rpcRefreshDeliveries", "tok-admin");
+    expect(await say(await idOf(IO), [{ line: 1, qty: 1 }])).toBe(`Order ${IO} is paid already, so it cannot be changed at the door. Deliver it whole, or mark it could not deliver.`);
+    expect(posts().length).toBe(sent);
+    expect((await call("rpcChangeDelivery", "tok-dara", change(R, [{ line: 1, qty: 1 }], true))).message).toMatch(/FORBIDDEN/);
+    till.state.data.version = "1.3.0";
+    expect(await say(R, [{ line: 1, qty: 1 }])).toBe("The till does not take this step from Operations yet: mark it in the Office.");
+  });
+
+  it("the till's answer lost on the way back: the person is told it may have been made; the same tap again never changes it twice, and is then kept and audited", async () => {
+    loseAnswer = true;
+    const lost = await call("rpcChangeDelivery", "tok-manager", change(R, [{ line: 1, qty: 1 }]));
+    expect(lost.message).toMatch(/may or may not have been made\. Tap Make the change again: it is never made twice/);
+    expect((await call("rpcChangeDelivery", "tok-manager", change(R, [{ line: 2, qty: 0 }], true))).message).not.toMatch(/may or may not/); // a preview changes nothing
+    expect([onTill(RO).bill!.total, Number((await delivery(RO)).collect_amount)]).toEqual([37.28, 44.07]);
+    loseAnswer = false;
+    const again = await ok("rpcChangeDelivery", "tok-manager", change(R, [{ line: 1, qty: 1 }]));
+    expect([again.changed, again.collect.amount, onTill(RO).bill!.total]).toEqual([false, 37.28, 37.28]);
+    expect(Number((await delivery(RO)).collect_amount)).toBe(37.28);
+    expect(await db.query("select 1 from ops.audit_log where action = 'delivery.changed'")).toHaveLength(1);
+  });
+
+  it("an order changed in the Office since the last read: Delivered records what the till says was paid, not the old amount", async () => {
+    const t = onTill(RO);
+    t.contents = t.contents!.slice(1);
+    t.bill = { ...t.bill!, subtotal: 19, discount: 0, hst: 2.99, total: 25.99 };
+    t.to_collect = { amount: 25.99, method: "cash" };
+    expect((await ok("rpcMarkDelivered", "tok-manager", { deliveryId: R, paidMethod: "cash" })).outcome.collected).toEqual({ amount: 25.99, method: "cash" });
   });
 });
 
